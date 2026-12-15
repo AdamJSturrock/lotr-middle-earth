@@ -1,0 +1,47 @@
+{
+  "name": "lotr-middle-earth",
+  "version": "0.1.0",
+  "description": "Interactive WebGPU Middle-earth world & 1:1 Isengard Muster cinema built with Next.js and Three.js WebGPU.",
+  "author": "Adam Sturrock",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3055",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint",
+    "test": "node --import tsx --test src/app/muster-lab/*.test.ts src/app/crossing-lab/*.test.ts tools/crossing/*.test.mjs",
+    "sync:r2": "node tools/sync-crossing-r2.mjs",
+    "sync:r2:dry": "node tools/sync-crossing-r2.mjs --dry-run"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.3.0",
+    "@gltf-transform/extensions": "^4.3.0",
+    "@gltf-transform/functions": "^4.3.0",
+    "@takram/three-atmosphere": "^0.19.1",
+    "@takram/three-clouds": "^0.7.6",
+    "@takram/three-geospatial": "^0.9.1",
+    "@types/three": "^0.187.0",
+    "meshoptimizer": "1.1.1",
+    "next": "16.1.6",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "sharp": "^0.34.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@oneidentity/zstd-js": "^1.0.3",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.1.6",
+    "ktx-parse": "^1.1.0",
+    "pngjs": "^7.0.0",
+    "puppeteer-core": "^24.42.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}

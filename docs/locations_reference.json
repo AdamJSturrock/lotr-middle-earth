@@ -1,0 +1,2459 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "lotr-middle-earth",
+  "sources": [
+    "Peter Jackson — The Lord of the Rings Trilogy (2001–2003)",
+    "Peter Jackson — The Hobbit Trilogy (2012–2014)",
+    "Amazon Prime — The Lord of the Rings: The Rings of Power (Seasons 1 & 2, 2022–2024)"
+  ],
+  "locationCount": 25,
+  "groups": [
+    {
+      "id": "group_a",
+      "label": "Group A — Gondor, Mordor, Southlands, Pelargir & Númenor"
+    },
+    {
+      "id": "group_b",
+      "label": "Group B — Rohan, Isengard, Fangorn, Misty Mountains, Khazad-dûm, Rivendell & Lothlórien"
+    },
+    {
+      "id": "group_c",
+      "label": "Group C — Lindon, Grey Havens, Eregion, Eriador, Shire, Wilderland, Erebor & Rhûn"
+    }
+  ],
+  "locations": [
+    {
+      "group": "group_a",
+      "id": "minas_tirith",
+      "name": "Minas Tirith",
+      "alternateNames": [
+        "Minas Anor",
+        "The White City",
+        "Tower of Guard"
+      ],
+      "era": "Third Age",
+      "media": [
+        "LOTR: The Return of the King"
+      ],
+      "silhouette": "7 concentric stepped white-stone tiers pinned to Mount Mindolluin, bisected by a dramatic ship-prow rock keel rising to the Citadel and slender White Tower of Ecthelion.",
+      "materials": [
+        "Bleached ivory Gondorian limestone ashlar",
+        "Polished pale marble (Citadel court)",
+        "Fractured dark blue-grey Mindolluin shale/granite",
+        "Iron-bound dark oak & cast steel (Great Gate)"
+      ],
+      "palette": {
+        "primaryStone": "#EAE6DC",
+        "shadowStone": "#9C9A93",
+        "bedrockCliff": "#42484F",
+        "metalTrim": "#2B2E33",
+        "terrain": "#7D8458",
+        "skyClear": "#87A8C4",
+        "skySiege": "#39383E"
+      },
+      "scale": {
+        "totalHeightMeters": 305,
+        "citadelTerraceHeightMeters": 213,
+        "whiteTowerHeightMeters": 91,
+        "baseDiameterMeters": 1200,
+        "greatGateHeightMeters": 8.5,
+        "bigatureScale": "1:72 master (~7m tall x 6.5m wide), 1:4 hero sections"
+      },
+      "lightingMood": {
+        "default": "Crisp low-angle eastern sunlight (16-24 deg), cool blue shadows on Mindolluin, light Pelennor haze",
+        "siege": "Volcanic overcast ash cloud advancing from east, orange trebuchet/brazier firelights across 7 tiers"
+      },
+      "productionCredits": [
+        "Alan Lee",
+        "John Howe",
+        "Wētā Workshop (Christy Hennah / Bigature Unit)"
+      ],
+      "sightlines": [
+        "Low Pelennor approach looking NW up the 1000-ft white pyramid",
+        "Keel prow overlook looking due east across Pelennor to Osgiliath and Mordor",
+        "Spiral aerial ascent from Great Gate to White Tree Court",
+        "Ground-level 24mm vertical lookup at the 700-ft sheer keel prow above Great Gate"
+      ],
+      "heroProps": [
+        "White Tree of Gondor in stone fountain basin",
+        "Great Gate iron-bound double doors (Tree & Stars relief)",
+        "Tower of Ecthelion spire & Gondor banner",
+        "Gondorian counterweight trebuchets",
+        "Rammas Echor outer perimeter wall segments"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Minas_Tirith",
+        "https://en.wikipedia.org/wiki/Minas_Tirith",
+        "https://www.wetanz.com/us/minas-tirith",
+        "https://lynbaileyreflectivejournal.wordpress.com/2012/11/20/weta-workshop-on-the-lord-of-the-rings-take-2/"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "osgiliath",
+      "name": "Osgiliath",
+      "alternateNames": [
+        "Citadel of the Stars"
+      ],
+      "era": "Third Age (Ruined)",
+      "media": [
+        "LOTR: The Two Towers",
+        "LOTR: The Return of the King"
+      ],
+      "silhouette": "War-shattered dual-bank classical marble city split by the Great River Anduin, anchored by severed arched stone bridges and the skeletal ruins of the Dome of Stars.",
+      "materials": [
+        "Ash-stained weathered Gondorian limestone & marble",
+        "Crushed stone rubble & blast-scored mortar",
+        "Turbid dark slate-green Anduin river water",
+        "Charred wooden barricades & rusted iron grates"
+      ],
+      "palette": {
+        "primaryStone": "#B7B3A8",
+        "shadowStone": "#5E5D58",
+        "riverWater": "#2E3D42",
+        "battleSmoke": "#899296",
+        "dampMoss": "#4A543E",
+        "skyOvercast": "#6E7880",
+        "fireAccent": "#E87C2F"
+      },
+      "scale": {
+        "riverWidthMeters": 220,
+        "bridgeDeckHeightMeters": 22,
+        "ruinedDomeHeightMeters": 65,
+        "bigatureScale": "1:50 wide aerial miniature + 1:10 live-action extension/destruction miniature"
+      },
+      "lightingMood": {
+        "default": "Desaturated steel-grey overcast warzone, volumetric river mist and battle smoke",
+        "nightAssault": "Deep slate-blue moonlight pierced by flaming arrows and Orc raft torches"
+      },
+      "productionCredits": [
+        "Alan Lee",
+        "John Howe",
+        "Wētā Workshop Miniature Unit"
+      ],
+      "sightlines": [
+        "Elevated Anduin river axis framing both ruined banks and broken central bridge",
+        "Cracked Gothic bell-tower arch overlooking misty domed rooftops",
+        "Pelennor causeway western vista toward distant Minas Tirith"
+      ],
+      "heroProps": [
+        "Shattered ribbed Dome of Stars rotunda",
+        "Severed central stone bridge pier & broken voussoirs",
+        "Orc river assault rafts",
+        "Chipped/headless Gondorian stone statues"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Osgiliath",
+        "https://lotr.fandom.com/wiki/Dome_of_Stars",
+        "https://www.encyclopedia-of-arda.com/d/domeofstars.php",
+        "https://lynbaileyreflectivejournal.wordpress.com/2012/11/20/weta-workshop-on-the-lord-of-the-rings-take-2/"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "pelargir",
+      "name": "Pelargir",
+      "alternateNames": [
+        "Haven of the Ships"
+      ],
+      "era": "Second Age (Colonial Decay) / Third Age",
+      "media": [
+        "The Rings of Power Season 2",
+        "Tolkien Gondor Lore"
+      ],
+      "silhouette": "Ancient Númenórean colonial port in damp estuary decline—multi-tiered classical white-stone aqueducts, overgrown colonnaded arches, boathouses, and stranded dry-docked ship hulks.",
+      "materials": [
+        "Weathered tidal-stained white/grey colonial limestone",
+        "Mossy cut ashlar aqueduct masonry",
+        "Salt-bleached oak ship timbers & exposed hull ribs",
+        "Faded linen refugee awnings & muddy estuary silt"
+      ],
+      "palette": {
+        "primaryStone": "#D2CBBF",
+        "mossCrevice": "#5D6652",
+        "estuarySilt": "#4E473D",
+        "estuaryWater": "#495E5E",
+        "shipTimber": "#8A7E6E",
+        "refugeeAccent": "#B57C56",
+        "coastalMist": "#BFC8CC"
+      },
+      "scale": {
+        "aqueductHeightMeters": 24,
+        "colonnadeHeightMeters": 8,
+        "strandedShipLengthMeters": 35,
+        "estuaryChannelWidthMeters": 200,
+        "productionNotes": "In-camera practical multi-level stone sets at Shepperton Studios + Tenerife coastal/mountain plates"
+      },
+      "lightingMood": {
+        "default": "Humid coastal overcast-warm daylight filtered through sea haze, mossy ambient occlusion, grittier than S1 Númenor"
+      },
+      "productionCredits": [
+        "Kristian Milsted (S2 Production Designer)",
+        "Tina Jones (Set Decorator)",
+        "Ramsey Avery (S1 Númenórean Blueprint)"
+      ],
+      "sightlines": [
+        "Low estuary shoreline through dry-docked ship ribs toward crumbling colonnades & aqueduct",
+        "Upward vertical tilt from refugee market basin across stacked ivy-draped stone arches",
+        "Weathered breakwater pier watching imperial white-sailed ships emerge from estuary fog"
+      ],
+      "heroProps": [
+        "Beached/dry-docked Númenórean wooden ship hulk",
+        "Multi-arch stone aqueduct & public water sluice basin",
+        "Weathered Númenórean sea-star heraldic stone reliefs",
+        "Saddled-roof harbor boathouses & timber refugee stalls"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Pelargir",
+        "https://ringsofpowerworld.com/places/pelargir",
+        "https://awards.britishfilmdesigners.com/wp-content/uploads/2024/11/Rings-of-Power-S2_BFDG-d4d0c9877cd153beeb570580fe029770.pdf",
+        "https://www.dezeen.com/2022/09/16/rings-of-power-amazon-production-set-design-architecture-interview/"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "minas_morgul_cirith_ungol",
+      "name": "Minas Morgul & Cirith Ungol",
+      "alternateNames": [
+        "Minas Ithil",
+        "Tower of Dark Sorcery",
+        "Cleft of the Spider"
+      ],
+      "era": "Third Age",
+      "media": [
+        "LOTR: The Return of the King"
+      ],
+      "silhouette": "Spiraling, fluted pale-green luminous dead-city spires encrusted with rusted iron spikes in a sheer mountain canyon, paired with the hairline Secret Stair and grim cliff-wedged Tower of Cirith Ungol.",
+      "materials": [
+        "Corrupted luminous pale-jade Gondorian marble",
+        "Jagged rusted Mordor iron fortifications & Fell Beast perches",
+        "Wet razor-sharp black Ephel Dúath basalt rock",
+        "Dark Cirith Ungol stonework overlaid with crooked Orc timber & leather lashings"
+      ],
+      "palette": {
+        "corpseLightEmissive": "#8EFF9B",
+        "morgulStone": "#7D9B84",
+        "toxicMist": "#3A5447",
+        "ephelDuathBasalt": "#1B1E22",
+        "rustedIron": "#3B2C26",
+        "cirithUngolStone": "#2E3135",
+        "beaconBeamCore": "#D9FFE0"
+      },
+      "scale": {
+        "minasMorgulTowerHeightMeters": 250,
+        "morgulBridgeLengthMeters": 120,
+        "ephelDuathPeaksHeightMeters": 1000,
+        "cirithUngolTowerHeightMeters": 85,
+        "secretStairWidthMeters": 1.6,
+        "bigatureScale": "Wētā Workshop internally lit green-glow Minas Morgul & Cirith Ungol bigatures"
+      },
+      "lightingMood": {
+        "default": "Eternal indigo-black twilight under-lit from below by sickly green corpse-light emissives and poison valley fog",
+        "beacon": "Sky-piercing vertical volumetric pale-green beam illuminating Secret Stair cliffs"
+      },
+      "productionCredits": [
+        "John Howe",
+        "Alan Lee",
+        "Wētā Workshop (Gary Hunt, Leonard Ellis, David Tremont)"
+      ],
+      "sightlines": [
+        "Symmetrical low view down sentinel-flanked Morgul bridge into glowing fluted spires",
+        "Vertigo high-angle along the hairline Secret Stair looking down at the green beacon eruption",
+        "Upward cleft view past the Two Watchers gate toward the cliff-wedged Tower of Cirith Ungol"
+      ],
+      "heroProps": [
+        "Minas Morgul fluted crown-tower with Fell Beast iron eyrie",
+        "Grotesque weeping stone causeway sentinels",
+        "Two Watchers multi-headed seated gate statues (Cirith Ungol)",
+        "Hairline rock-cut Secret Stair cliff modules"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Minas_Morgul",
+        "https://lotr.fandom.com/wiki/Cirith_Ungol",
+        "https://www.wetanz.com/us/minas-morgul",
+        "https://www.wetanz.com/us/cirith-ungol-limited-edition"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "black_gate_dagorlad",
+      "name": "The Black Gate (Morannon) & Dagorlad",
+      "alternateNames": [
+        "Morannon",
+        "Cirith Gorgor",
+        "Towers of the Teeth"
+      ],
+      "era": "Third Age",
+      "media": [
+        "LOTR: The Two Towers",
+        "LOTR: The Return of the King"
+      ],
+      "silhouette": "Brutalist horizontal iron-and-obsidian spiked barricade spanning Cirith Gorgor between jagged volcanic cliffs, flanked by the Twin Towers of the Teeth (Carchost & Narchost) fronting barren Dagorlad slag mounds.",
+      "materials": [
+        "Hammered soot-blackened wrought iron plates & vertical pikes",
+        "Rough-hewn black volcanic basalt masonry (Carchost/Narchost)",
+        "Fractured black-brown scoria cliffs & gravel scree",
+        "Ash plains & stagnant dark marsh water"
+      ],
+      "palette": {
+        "forgedIron": "#1E1F22",
+        "basaltTowers": "#2D2C30",
+        "dagorladScree": "#585552",
+        "rustedChains": "#4A3329",
+        "ashSky": "#62656A",
+        "mordorHorizonGlow": "#9E361C",
+        "marshWater": "#3B4240"
+      },
+      "scale": {
+        "ironDoorsHeightMeters": 30,
+        "ironDoorsWidthMeters": 45,
+        "towersOfTeethHeightMeters": 100,
+        "surroundingCragsHeightMeters": 450,
+        "filmingLocation": "Tukino Access Road / Desert Road (Mt. Ruapehu volcanic plateau, NZ)"
+      },
+      "lightingMood": {
+        "default": "Harsh desaturated ash-grey overcast daylight, wind-blown dust, bruised red-orange backlight bleeding through Cirith Gorgor"
+      },
+      "productionCredits": [
+        "Wētā Workshop (Richard Taylor, Charlotte Key)",
+        "John Howe",
+        "Alan Lee"
+      ],
+      "sightlines": [
+        "Elevated scree cliff overlook watching Easterling armies pass through opening iron teeth",
+        "Hero ground-level 24mm dead-on parley view of colossal double doors creaking open",
+        "High aerial over Dagorlad slag mounds surrounded by Mordor hosts beneath the gate"
+      ],
+      "heroProps": [
+        "Twin spiked iron-and-obsidian Morannon double doors",
+        "Colossal troll-driven winch wheels & iron anchor chains",
+        "Towers of the Teeth (Carchost & Narchost)",
+        "Dagorlad slag mounds & broken battlefield debris"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Black_Gate",
+        "https://the-middle-earth-cinematic-universe.fandom.com/wiki/Black_Gate",
+        "https://www.wetanz.com/us/the-black-gate",
+        "https://newzealandfilmmap.com/locations/tukino-gates-of-mordor/"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "mount_doom_gorgoroth",
+      "name": "Mount Doom (Orodruin) & Gorgoroth",
+      "alternateNames": [
+        "Orodruin",
+        "Amon Amarth",
+        "Sammath Naur"
+      ],
+      "era": "Second Age (Eruption) & Third Age",
+      "media": [
+        "LOTR Trilogy",
+        "The Rings of Power Season 1 (Episodes 6-7)"
+      ],
+      "silhouette": "Isolated jagged black stratovolcano cone rising 4,500 ft out of a flat black slag plateau, furrowed with radial gullies, thin incandescent lava fissures, Sammath Naur fissure portal, and a towering anvil pyroclastic ash plume.",
+      "materials": [
+        "Charcoal-black pulverized volcanic scoria & basalt",
+        "Crusted black lava splitting into white-orange magma fissures",
+        "Heat-blistered cavern basalt (Sammath Naur)",
+        "Dense volumetric pyroclastic ash & sulfur-stained slag floor"
+      ],
+      "palette": {
+        "volcanicCone": "#19181B",
+        "gorgorothSlag": "#2E2C30",
+        "magmaCore": "#FF8C1A",
+        "magmaEdge": "#9E1F09",
+        "lavaBloom": "#FFE38C",
+        "pyroclasticPlume": "#232026",
+        "eruptionSkyCrimson": "#A62C14"
+      },
+      "scale": {
+        "totalHeightMeters": 1370,
+        "lowerShoulderHeightMeters": 915,
+        "upperConeHeightMeters": 455,
+        "baseDiameterMeters": 11000,
+        "realWorldTemplate": "Mount Ngauruhoe (Tongariro National Park, NZ)"
+      },
+      "lightingMood": {
+        "lotrSmolder": "Zero blue sky, thick low charcoal ash ceiling under-lit by caldera & lava veins",
+        "ropEruption": "Pulsing 360-deg crimson-amber volcanic backlight (ARRI SkyPanel tech-bubble aesthetic), falling glowing cinders, pyroclastic surge"
+      },
+      "productionCredits": [
+        "Wētā Workshop & Wētā Digital (LOTR)",
+        "Rising Sun Pictures (RoP S1 50-shot eruption)",
+        "DNEG (RoP Gorgoroth extensions)",
+        "Jason Smith (VFX Supervisor)",
+        "Alex Disenhof (Cinematographer)"
+      ],
+      "sightlines": [
+        "Low Gorgoroth slag crossing with symmetrical black volcanic cone dead-center",
+        "Sammath Naur rock-cut causeway suspended above incandescent magma abyss",
+        "Eye-level RoP S1 crimson pyroclastic surge sweeping burning village roofs",
+        "High aerial caldera rim eruption with volcanic lightning"
+      ],
+      "heroProps": [
+        "Orodruin stratovolcano hero mesh & Sammath Naur fissure entrance",
+        "Overhanging Sammath Naur interior stone catwalk tongue",
+        "Animated blackbody crusted lava fissure channels",
+        "Volumetric pyroclastic ash plume & lava bomb craters"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Mount_Doom",
+        "https://www.encyclopedia-of-arda.com/m/mountdoom.html",
+        "https://newzealandfilmmap.com/locations/ngauruhoe-mount-doom/",
+        "https://www.rsp.com.au/our-work/filmography/the-lord-of-the-rings-the-rings-of-power/",
+        "https://www.tvbeurope.com/production-post/watch-behind-the-scenes-of-mount-dooms-eruption-in-the-rings-of-power",
+        "https://80.lv/articles/dneg-released-a-vfx-breakdown-for-season-3-of-the-lord-of-the-rings-the-rings-of-power"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "barad_dur",
+      "name": "Barad-dûr",
+      "alternateNames": [
+        "The Dark Tower",
+        "Lugbúrz",
+        "Fortress of Sauron"
+      ],
+      "era": "Second & Third Ages",
+      "media": [
+        "LOTR Trilogy"
+      ],
+      "silhouette": "Impossibly colossal mountain-sized obsidian spire fused to a volcanic crag—cascading stepped Gothic-iron flying buttresses, spiked battlements, southwest viaduct bridge, and twin curved obsidian horns framing the blazing Lidless Eye.",
+      "materials": [
+        "Matte obsidian & black adamant volcanic masonry",
+        "Dark forged Gothic steel buttresses, fins & iron spikes",
+        "Micro-scale incandescent forge slits across mid-tiers",
+        "Volumetric solar-plasma Lidless Eye shader"
+      ],
+      "palette": {
+        "obsidianCore": "#121215",
+        "forgedIron": "#25262B",
+        "slateHighlight": "#3E3F46",
+        "forgeBounce": "#D9480F",
+        "eyeOuterFlame": "#FF5E00",
+        "eyeInnerCorona": "#FFD859",
+        "stormZenith": "#1D1A21"
+      },
+      "scale": {
+        "cinematicHeightMeters": 1350,
+        "heightRangeMeters": "1000-1500",
+        "bigatureScale": "1:166 modular bigature (~8m assembled sections) + ~2.7-3m upper hero shooting tower"
+      },
+      "lightingMood": {
+        "default": "Dark charcoal storm sky where the fiery Lidless Eye acts as summit lighthouse casting harsh orange rim light and sweeping volumetric searchlight beams through mid-altitude smog"
+      },
+      "productionCredits": [
+        "John Howe",
+        "Richard Taylor (Wētā Workshop)",
+        "David Tremont (Senior Model Maker)"
+      ],
+      "sightlines": [
+        "Extreme 24mm ground tilt from the viaduct bridge up 1,350m of receding iron buttresses",
+        "Orbital aerial circling the twin horned crown and rotating Lidless Eye",
+        "Telephoto twin-peak vista from Orodruin slopes across Gorgoroth to Barad-dûr"
+      ],
+      "heroProps": [
+        "Twin Horned Obsidian Crown pinnacle",
+        "Animated volumetric Lidless Eye + sweeping light cone",
+        "Fortified southwest viaduct bridge toward Mount Doom",
+        "Modular Gothic-iron flying buttress & micro-window trim kits"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/Barad-d%C3%BBr",
+        "https://www.encyclopedia-of-arda.com/b/baraddur.html",
+        "https://en.wikipedia.org/wiki/Mordor",
+        "https://www.wetanz.com/us/barad-dur",
+        "https://www.wetanz.com/us/tower-of-barad-dur"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "southlands_tirharad_ostirith",
+      "name": "Southlands — Tirharad & Ostirith",
+      "alternateNames": [
+        "Pre-Eruption Mordor",
+        "Watchtower of Ostirith"
+      ],
+      "era": "Second Age (Pre-Eruption)",
+      "media": [
+        "The Rings of Power Season 1"
+      ],
+      "silhouette": "Lush terraced alpine valley dotted with low-slung timber-and-thatch frontier cottages (Tirharad), overlooked by the slender dark-stone Watchtower of Ostirith atop a rocky spur concealing a monolithic columnar-basalt dam.",
+      "materials": [
+        "Uneven earthen mud-plaster & drystone cottage walls",
+        "Shaggy moss-flecked straw/reed thatch roofs",
+        "Aged dark grey-brown hewn Elven watchtower stone",
+        "Dark hexagonal columnar basalt dam wall & deep mountain lake water",
+        "Rich emerald alpine grass & valley pine forests"
+      ],
+      "palette": {
+        "emeraldPasture": "#4B6B3B",
+        "pineRidge": "#293D2D",
+        "mudPlaster": "#A6967E",
+        "weatheredThatch": "#6E624A",
+        "basaltDamStone": "#383A3E",
+        "reservoirWater": "#2E4A52",
+        "temperateSky": "#9FBAD0"
+      },
+      "scale": {
+        "tirharadDiameterMeters": 220,
+        "cottageRidgeHeightMeters": 5.5,
+        "ostirithTowerHeightMeters": 40,
+        "basaltDamWidthMeters": 115,
+        "basaltDamHeightMeters": 52,
+        "productionNotes": "Full-scale practical New Zealand exterior village & tower builds"
+      },
+      "lightingMood": {
+        "default": "Temperate New Zealand pastoral daylight (30-45 deg sun) with drifting cloud shadows and valley morning mist",
+        "nightSiege": "Cool slate-blue moonlight pierced by village torches and Orc hillside trench fires"
+      },
+      "productionCredits": [
+        "Ramsey Avery (Production Designer)",
+        "Rick Heinrichs (Early Concept Production Design)",
+        "Rodolfo Damaggio (Ostirith Concept Art)",
+        "Julien Gauthier (Tirharad Concept Art)",
+        "Haroun Barazanchi (Set Designer)"
+      ],
+      "sightlines": [
+        "Ostirith parapet overlook across emerald Tirharad valley toward dormant Mount Doom",
+        "Eye-level Tirharad lane framed past the root-wrapped ancient village well",
+        "Low-angle beneath the towering columnar-basalt dam as floodwaters breach into the gorge"
+      ],
+      "heroProps": [
+        "Watchtower of Ostirith on rocky ridge spur",
+        "Columnar-basalt dam wall with hilt-key lock relief & breach state",
+        "Root-wrapped stone Tirharad village well",
+        "Tirharad timber tavern & modular thatch frontier cottages",
+        "Orc subterranean trench & sun-canopy kits"
+      ],
+      "referenceUrls": [
+        "https://www.ramseyaverydesign.com/work/the-lord-of-the-rings-the-rings-of-power",
+        "https://www.dezeen.com/2022/09/16/rings-of-power-amazon-production-set-design-architecture-interview/",
+        "https://damaggio.artstation.com/projects/klbGJK",
+        "https://www.artstation.com/artwork/JeK3Qz",
+        "https://www.artstation.com/artwork/kQb0k6",
+        "https://terramedia.fandom.com/wiki/Tirharad"
+      ]
+    },
+    {
+      "group": "group_a",
+      "id": "numenor_armenelos_romenna",
+      "name": "Númenor — Armenelos & Rómenna",
+      "alternateNames": [
+        "Elenna-nórë",
+        "Westernesse",
+        "City of the Kings"
+      ],
+      "era": "Second Age (Golden Age)",
+      "media": [
+        "The Rings of Power Seasons 1 & 2"
+      ],
+      "silhouette": "Sunlit Mediterranean-meets-Atlantis amphitheater of white Istrian marble and burnished gold—colossal welcoming sea-king harbor statues (Eärendil & Ulmo), Vertical Venice tiered canal aqueducts, gilded royal palace domes, Meneltarma backdrop, and white-sailed caravels.",
+      "materials": [
+        "Luminous warm-white Istrian marble masonry & fluted columns",
+        "Burnished imperial gold dome ribs, friezes & ship figureheads",
+        "Terracotta roof tiles & azure mosaic inlays",
+        "Crystal turquoise-to-cobalt bay & canal water",
+        "Polished cedar caravel hulls & backlit ivory linen sails"
+      ],
+      "palette": {
+        "istrianMarble": "#F4EFE4",
+        "marbleShadow": "#9EABB8",
+        "imperialGold": "#D6A849",
+        "terracottaAccent": "#C26B4A",
+        "bayCobalt": "#1E5B78",
+        "canalAqua": "#3A8D9E",
+        "goldenSky": "#4A8CC7",
+        "blossomIvory": "#FAF7F0"
+      },
+      "scale": {
+        "harborColossiHeightMeters": 140,
+        "harborBayWidthMeters": 3200,
+        "citadelTerraceHeightMeters": 280,
+        "meneltarmaPeakMeters": 4200,
+        "caravelHullLengthMeters": 45,
+        "productionNotes": "Massive physical dock/plaza/ship sets blended with ILM & Wētā FX digital cityscape extensions"
+      },
+      "lightingMood": {
+        "default": "Crisp sunlit Mediterranean golden-hour (22-35 deg sun), bright water glints, warm marble bounce and light salt-air haze",
+        "twilight": "Violet-indigo dusk lit by warm amber canal lanterns with Eärendil's statue aligned to the evening star"
+      },
+      "productionCredits": [
+        "Ramsey Avery (S1 Production Designer)",
+        "Kristian Milsted (S2 Production Designer)",
+        "Pablo Dominguez (ILM Concept Art)",
+        "ILM & Wētā Workshop / Wētā FX"
+      ],
+      "sightlines": [
+        "Ship-bow arrival passing between the colossal welcoming statues of Eärendil and Ulmo",
+        "Vertical Venice canal canyon crisscrossed by stacked marble aqueduct overpasses and sky-gondolas",
+        "Backlit golden-hour White Tree (Nimloth) palace balcony overlooking the bay and white-sailed fleet",
+        "Twilight wharf view up Eärendil's outstretched arm aligned to Eärendil's Star"
+      ],
+      "heroProps": [
+        "Colossus of Eärendil (Silmaril brow & Elwing white bird on shoulder)",
+        "Colossus of Ulmo (Lord of Waters)",
+        "White-sailed Númenórean caravel/galley with swan-wing prow",
+        "Gilded Armenelos Royal Palace dome & Nimloth White Tree courtyard",
+        "Tiered classical marble aqueduct & canal-lock modules",
+        "Uinen sea-maia relief carving"
+      ],
+      "referenceUrls": [
+        "https://lotr.fandom.com/wiki/N%C3%BAmenor",
+        "https://en.wikipedia.org/wiki/N%C3%BAmenor",
+        "https://www.slashfilm.com/1005383/numenors-design-in-the-rings-of-power-mixes-myth-with-real-life-history-exclusive/",
+        "https://www.gamesradar.com/the-rings-of-power-numenor-statues-earendil-ulmo/",
+        "https://www.awn.com/vfxworld/massive-creative-fellowship-behind-lord-rings-rings-power",
+        "https://www.artstation.com/artwork/VJdKqP",
+        "https://www.artstation.com/artwork/qeG13e",
+        "https://www.artstation.com/artwork/KevVVx"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "isengard_orthanc",
+      "name": "Isengard & Tower of Orthanc",
+      "canonical_aliases": [
+        "Angrenost",
+        "Ring of Isengard",
+        "Nan Curunír",
+        "Orthanc"
+      ],
+      "screen_appearances": [
+        "LOTR: FOTR",
+        "LOTR: TTT",
+        "LOTR: ROTK"
+      ],
+      "architectural_silhouette": "500-ft seamless black monolithic spire of four fused multi-faceted piers splitting into four razor-sharp cleft horns at the summit, centered within a 1-mile circular black-stone Ring Wall featuring a southern tunnel gate, NE River Isen iron portcullis, concentric subterranean forge caverns, and a northern timber-crib hydro-dam.",
+      "scene_variants": [
+        "pre_ruin_green_gardens",
+        "industrial_forge_caverns",
+        "post_ent_flooded_ruin"
+      ],
+      "scale_metrics": {
+        "orthanc_height_ft": 500,
+        "orthanc_height_m": 152,
+        "ring_wall_diameter_m": 1609,
+        "entry_stair_steps": 27,
+        "weta_bigature_scale": "1:35 Orthanc (hand-sculpted wax cast in resin); ~100-ft diameter ring valley layout"
+      },
+      "materials": [
+        {
+          "name": "Orthanc Obsidian-Basalt",
+          "albedo": "#14171D",
+          "roughness": [
+            0.22,
+            0.38
+          ],
+          "metalness": 0.08
+        },
+        {
+          "name": "Ring Wall Basalt",
+          "albedo": "#2C313A",
+          "roughness": [
+            0.72,
+            0.85
+          ],
+          "metalness": 0.02
+        },
+        {
+          "name": "Churned Industrial Mud",
+          "albedo": "#332B26",
+          "roughness": [
+            0.25,
+            0.45
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Forged Iron Grates & Chains",
+          "albedo": "#383C42",
+          "roughness": [
+            0.45,
+            0.55
+          ],
+          "metalness": 0.88
+        }
+      ],
+      "color_palette": {
+        "obsidian_monolith": "#14171D",
+        "ring_basalt": "#2C313A",
+        "pre_ruin_foliage": "#3E5C35",
+        "scorched_ash_mud": "#332B26",
+        "forge_ember": "#FF5A1F",
+        "storm_slate_mist": "#6A7885"
+      },
+      "lighting_mood": "Contrast between dappled afternoon garden light (FOTR) and oppressive soot-laden slate overcast under-lit by fiery orange subterranean forge caverns (TTT), culminating in misty reflective floodwaters.",
+      "production_design": {
+        "lead_artists": [
+          "Grant Major",
+          "Alan Lee",
+          "John Howe",
+          "Weta Workshop"
+        ],
+        "nz_filming_locations": [
+          "Harcourt Park (Upper Hutt, Wellington)",
+          "Dart River Valley (Glenorchy / Paradise, South Island)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Vertigo aerial dive past the four horns of Orthanc straight down into a fiery cavern shaft",
+        "Symmetrical low-angle approach from South Gate tunnel framing the 500-ft spire",
+        "Saruman's eastern balcony overlooking 10,000 Uruk-hai inside the blackened ring",
+        "Northern mountain rim wide as the breached hydro-dam floods the ring"
+      ],
+      "hero_props": [
+        "Four-horned Orthanc spire & star-platform",
+        "27-step eastern stair & iron door",
+        "South Gate tunnel & steel-hinged gates",
+        "NE River Isen grated portcullis",
+        "Subterranean timber furnace scaffolding & pulley hoists",
+        "Northern timber-crib hydro-dam",
+        "Palantír obsidian pedestal"
+      ],
+      "reference_urls": [
+        "https://www.wetanz.com/us/orthanc",
+        "https://en.wikipedia.org/wiki/Isengard",
+        "https://en.wikipedia.org/wiki/Production_of_The_Lord_of_the_Rings_film_series",
+        "https://newzealandfilmmap.com/films/fellowship-of-the-ring/",
+        "https://www.awaywithmaja.com/lord-of-the-rings-film-locations-visit-new-zealand/"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "helms_deep_hornburg",
+      "name": "Helm's Deep (Hornburg & Deeping Wall)",
+      "canonical_aliases": [
+        "Deeping-coomb",
+        "The Hornburg",
+        "Deeping Wall",
+        "Glittering Caves of Aglarond"
+      ],
+      "screen_appearances": [
+        "LOTR: TTT"
+      ],
+      "architectural_silhouette": "Fortified horseshoe gorge in the White Mountains sealed by a sweeping concave-curved stone Deeping Wall with a barred stream culvert at its base, anchored into the cliff-wedged Hornburg keep and Horn Tower via a long steeply ascending stone causeway ramp, with the crystalline Glittering Caves behind.",
+      "scale_metrics": {
+        "deeping_wall_lore_height_ft": 20,
+        "deeping_wall_film_height_m": 12,
+        "hornburg_tower_height_m": 40,
+        "weta_bigature_scale": "1:35 master layout (~40,000 toy soldiers for choreography) and 1:4 partial bigature (~50 ft wide, ~20 ft tall)"
+      },
+      "materials": [
+        {
+          "name": "Rain-Slicked Gondorian Limestone",
+          "albedo": "#3E454C",
+          "roughness": [
+            0.22,
+            0.38
+          ],
+          "metalness": 0.02
+        },
+        {
+          "name": "Horseshoe Gorge Shale",
+          "albedo": "#262B31",
+          "roughness": [
+            0.75,
+            0.85
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Iron-Banded Oak Gate",
+          "albedo": "#36281E",
+          "roughness": [
+            0.6,
+            0.72
+          ],
+          "metalness": 0.2
+        },
+        {
+          "name": "Bronze Horn of Helm",
+          "albedo": "#8C6D3F",
+          "roughness": [
+            0.3,
+            0.38
+          ],
+          "metalness": 0.9
+        }
+      ],
+      "color_palette": {
+        "wet_hornburg_slate": "#3E454C",
+        "gorge_shale": "#262B31",
+        "storm_indigo_night": "#182330",
+        "brazier_amber": "#FF9638",
+        "blasting_powder_flare": "#FFCF6B",
+        "dawn_relief_gold": "#F2C063"
+      },
+      "lighting_mood": "Torrential rain-lashed blue-indigo night storm lit by cold moonlight, flickering orange wall braziers, seas of Uruk torches, and explosive culvert flashes, resolving into blinding golden dawn god-rays over the eastern scree ridge.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "John Howe",
+          "Grant Major",
+          "Dan Hennah",
+          "Leonard Ellis (Weta)"
+        ],
+        "nz_filming_locations": [
+          "Dry Creek Quarry (Lower Hutt, near Wellington — ~120 night shoots, demolished post-wrap)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Valley-floor wide looking up at the curved Deeping Wall and Hornburg framed in the horseshoe gorge",
+        "Lengthwise parapet enfilade tracking shot down the rain-slick curved battlements",
+        "Low kinetic sprint toward the iron-grated culvert drain",
+        "High eastern scree slope sunrise overlook as Gandalf & Éomer charge"
+      ],
+      "hero_props": [
+        "Curved Deeping Wall parapet modules (intact & breached)",
+        "Arched iron-grated culvert drain",
+        "Long ascending stone causeway ramp",
+        "Hornburg Gatehouse & Great Horn of Helm Hammerhand",
+        "Wall braziers & Uruk-hai barbed siege ladders",
+        "Glittering Caves calcite stalactite formations"
+      ],
+      "reference_urls": [
+        "https://www.wetanz.com/us/helms-deep",
+        "https://lotr.fandom.com/wiki/Helm%27s_Deep",
+        "https://lotr.fandom.com/wiki/Deeping_Wall",
+        "https://en.wikipedia.org/wiki/Battle_of_Helm%27s_Deep",
+        "https://newzealandfilmmap.com/locations/dry-creek-helms-deep/"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "edoras_meduseld",
+      "name": "Edoras & Meduseld",
+      "canonical_aliases": [
+        "The Golden Hall",
+        "Harrowdale",
+        "Snowbourn",
+        "Barrowfields"
+      ],
+      "screen_appearances": [
+        "LOTR: TTT",
+        "LOTR: ROTK"
+      ],
+      "architectural_silhouette": "Isolated wind-swept rocky tussock knoll rising from golden braided-river plains, ringed by a sharpened-log timber palisade and terraced turf-roofed cottages leading up to Meduseld—an Anglo-Saxon/Norse timber mead-hall crowned with gleaming golden reed thatch and carved crossed horse-head gables.",
+      "scale_metrics": {
+        "mount_sunday_elevation_m": 611,
+        "mount_sunday_elevation_ft": 2005,
+        "meduseld_length_m": 50,
+        "meduseld_length_ft": 160,
+        "exterior_set_scale": "Approx. 2/3 forced-perspective practical set built on Mount Sunday summit over 9 months"
+      },
+      "materials": [
+        {
+          "name": "Golden Reed Thatch",
+          "albedo": "#C99D44",
+          "roughness": [
+            0.88,
+            0.95
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Smoked Carved Oak Timber",
+          "albedo": "#523B29",
+          "roughness": [
+            0.55,
+            0.8
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Gilded Sun Trim",
+          "albedo": "#D4A43C",
+          "roughness": [
+            0.28,
+            0.35
+          ],
+          "metalness": 0.85
+        },
+        {
+          "name": "Canterbury Tussock & Turf",
+          "albedo": "#9E8B52",
+          "roughness": [
+            0.9,
+            0.96
+          ],
+          "metalness": 0
+        }
+      ],
+      "color_palette": {
+        "meduseld_sun_thatch": "#C99D44",
+        "smoked_rohirrim_oak": "#523B29",
+        "canterbury_tussock": "#9E8B52",
+        "riddermark_green": "#2A4B34",
+        "alpine_snow_slate": "#8A99A8",
+        "high_plain_azure": "#A9C2D9"
+      },
+      "lighting_mood": "Crisp, wind-whipped high-altitude sunlight sweeping across golden tussock plains and braided rivers; warm dusty chiaroscuro sunbeams and amber hearth firelight inside Meduseld.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "Grant Major",
+          "Dan Hennah",
+          "Charlotte Key (Weta)"
+        ],
+        "nz_filming_locations": [
+          "Mount Sunday, Upper Rangitata Valley, Hakatere Conservation Park (Canterbury, South Island)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Sweeping aerial push from the braided plain up to the sunlit Golden Hall with snapping Rohan flag",
+        "Telephoto approach down the simbelmynë-carpeted Barrowfields",
+        "Meduseld carved timber portico overlooking the empty plains toward snow peaks",
+        "Symmetrical interior nave axial view toward Théoden's throne dais"
+      ],
+      "hero_props": [
+        "Carved crossed horse-head gable finials",
+        "Meduseld sun-carved double doors & portico pillars",
+        "Wind-tattered green-and-white Rohan horse banner",
+        "Théoden's carved wooden throne & sun-burst dais",
+        "Stepped turf-roof timber cottages & log palisade gate",
+        "King burial barrows & white simbelmynë flower clusters"
+      ],
+      "reference_urls": [
+        "https://www.wetanz.com/us/golden-hall-of-edoras",
+        "https://www.wetanz.com/us/limited-edition-edoras",
+        "https://lotr.fandom.com/wiki/Meduseld",
+        "https://en.wikipedia.org/wiki/Mount_Sunday",
+        "https://en.wikipedia.org/wiki/Architecture_in_Middle-earth",
+        "https://newzealandfilmmap.com/locations/mount-sunday-edoras/"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "fangorn_forest",
+      "name": "Fangorn Forest",
+      "canonical_aliases": [
+        "Entwood",
+        "Wellinghall",
+        "Derndingle",
+        "Entwash (Onodló)"
+      ],
+      "screen_appearances": [
+        "LOTR: TTT"
+      ],
+      "architectural_silhouette": "Entirely organic primeval cathedral canopy of colossal, gnarled multi-trunked beech, oak, and bog-pine trees with tangled buttress roots, moss-draped boulders, damp misty Entwash pools, Treebeard's waterfall-curtained rock hollow (Wellinghall), and the birch-centered Entmoot bowl (Derndingle).",
+      "scale_metrics": {
+        "canopy_height_m": [
+          25,
+          45
+        ],
+        "root_buttress_span_m": [
+          4,
+          8
+        ],
+        "treebeard_height_ft": 14,
+        "treebeard_height_m": 4.3
+      },
+      "materials": [
+        {
+          "name": "Gnarled Wet Bog-Pine Bark",
+          "albedo": "#3B3128",
+          "roughness": [
+            0.75,
+            0.9
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Fiordland Pillow Moss",
+          "albedo": "#2F5A2B",
+          "roughness": [
+            0.9,
+            0.96
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Hanging Sage Lichen",
+          "albedo": "#8FA088",
+          "roughness": [
+            0.88,
+            0.95
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Dark Tannin Entwash Pool",
+          "albedo": "#0F1D18",
+          "roughness": [
+            0.04,
+            0.08
+          ],
+          "metalness": 0.05
+        }
+      ],
+      "color_palette": {
+        "primeval_pine_shadow": "#122119",
+        "fiordland_pillow_moss": "#2F5A2B",
+        "ancient_bark": "#3B3128",
+        "hanging_lichen_sage": "#8FA088",
+        "twilight_volumetric_shaft": "#C5DEC8",
+        "gandalf_white_bloom": "#F5FAFF"
+      },
+      "lighting_mood": "Brooding, humid emerald-teal twilight with low ground mist and scattered pale green volumetric god-rays piercing dense boughs; stark pure-white bloom contrast during Gandalf the White's reveal.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "Grant Major",
+          "Weta Workshop",
+          "Weta Digital"
+        ],
+        "nz_filming_locations": [
+          "Snowdon Forest / Takaro Road ('Bog Pine Paddock', ~15 km NE of Te Anau, Fiordland)",
+          "Mavora Lakes (forest edges)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Root-level Hobbit tracking shot weaving under mossy buttress arches",
+        "Low upward tilt through twisted trunks into blinding white canopy shafts",
+        "Wellinghall stone cave looking outward through the backlit silver spring curtain",
+        "High crane spiral down into the three-birch Entmoot hollow of Derndingle"
+      ],
+      "hero_props": [
+        "Multi-trunk gnarled bog-pine & beech hero trees",
+        "Moss-capped wet boulders & fallen hollow nurse-logs",
+        "Hanging lichen curtains & giant forest fern clusters",
+        "Entwash stream pools & rocky cascades",
+        "Treebeard / Ent living-wood variants",
+        "Wellinghall silver water-curtain emitter & three Derndingle silver birches"
+      ],
+      "reference_urls": [
+        "https://newzealandfilmmap.com/locations/snowdon-fangorn/",
+        "https://www.encyclopedia-of-arda.com/f/fangornforest.html",
+        "https://www.encyclopedia-of-arda.com/d/derndingle.html",
+        "https://middle-earthcinematicuniverse.fandom.com/wiki/Fangorn"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "khazad_dum_moria",
+      "name": "Khazad-dûm / Moria",
+      "canonical_aliases": [
+        "Dwarrowdelf",
+        "Hadhodrond",
+        "The Black Pit",
+        "Doors of Durin",
+        "Twenty-first Hall",
+        "Chamber of Mazarbul",
+        "Bridge of Khazad-dûm"
+      ],
+      "screen_appearances": [
+        "Rings of Power S1",
+        "Rings of Power S2",
+        "LOTR: FOTR"
+      ],
+      "eras": {
+        "second_age_rop": {
+          "era_label": "Second Age Golden Age (The Rings of Power S1 & S2)",
+          "architectural_silhouette": "Monumental brutalist-faceted Dwarven metropolis carved into sunlit vertical chasms beneath the Misty Mountains, featuring angled silver/crystal mirror light-shafts feeding lush terraced hanging gardens, indoor waterfalls, soaring arched stone suspension bridges, chain-driven glowing forge lifts, and gold-veined granite halls.",
+          "scale_metrics": {
+            "vertical_chasm_drop_m": [
+              300,
+              500
+            ],
+            "levels_structure": "Seven levels above the gates and seven deeps below",
+            "vfx_scope": "90% practical foreground stages extended into vast full-CG chasms by Wētā FX (S1) and The Yard VFX (S2, ~250 shots)"
+          },
+          "materials": [
+            {
+              "name": "Gold-Veined Faceted Granite",
+              "albedo": "#484540",
+              "roughness": [
+                0.55,
+                0.75
+              ],
+              "metalness": 0.15
+            },
+            {
+              "name": "Hammered Brass & Gold Trim",
+              "albedo": "#D19D3E",
+              "roughness": [
+                0.25,
+                0.4
+              ],
+              "metalness": 0.9
+            },
+            {
+              "name": "Solar Shaft Silver/Crystal Mirror",
+              "albedo": "#E8EEF5",
+              "roughness": [
+                0.04,
+                0.08
+              ],
+              "metalness": 0.98
+            },
+            {
+              "name": "Terraced Cave-Garden Moss",
+              "albedo": "#3D6E34",
+              "roughness": [
+                0.78,
+                0.88
+              ],
+              "metalness": 0
+            },
+            {
+              "name": "Mithril Ore Vein",
+              "albedo": "#DCEEFF",
+              "roughness": [
+                0.15,
+                0.25
+              ],
+              "metalness": 0.75,
+              "emissive": "#8CC8FF"
+            }
+          ],
+          "color_palette": {
+            "khazad_granite": "#484540",
+            "forged_gold_brass": "#D19D3E",
+            "solar_shaft_gold": "#FFE3A3",
+            "hanging_garden_moss": "#3D6E34",
+            "molten_forge_amber": "#FF6E1A",
+            "waterfall_chasm_mist": "#39505C"
+          },
+          "lighting_mood": "S1: Vibrant humid spectacle of piercing golden-white solar shafts through mining dust, shimmering waterfall caustics, and warm forge glow. S2: Grittier, darker crisis lighting when blocked solar vents plunge terraces into cold slate shadow until reopened.",
+          "production_design": {
+            "lead_artists": [
+              "Ramsey Avery (S1 Production Designer)",
+              "Kristian Milsted (S2 Production Designer)",
+              "Tina Jones (S2 Set Decorator)",
+              "Wētā FX",
+              "The Yard VFX"
+            ]
+          },
+          "hero_props": [
+            "Angled silver & crystal solar mirror rigs",
+            "Chain-driven mechanical stone forge lifts",
+            "Soaring faceted stone suspension bridges",
+            "Terraced hanging-garden planters & indoor waterfall channels",
+            "Durin's faceted granite throne & gold-veined columns",
+            "Glowing deep-vein Mithril seam"
+          ]
+        },
+        "third_age_lotr": {
+          "era_label": "Third Age Ruined Moria (LOTR: FOTR)",
+          "architectural_silhouette": "Cliff-carved West-gate (Doors of Durin) with moonlight-reactive ithildin inlay over a dark pool, opening into an endless blackened hypostyle forest of colossal petrified-tree stone columns (Dwarrowdelf / 21st Hall), the tight sunbeam-pierced Chamber of Mazarbul (Balin's Tomb), and the razor-narrow un-railed Bridge of Khazad-dûm over a fiery abyss.",
+          "scale_metrics": {
+            "doors_of_durin_height_m": 4.8,
+            "dwarrowdelf_column_height_m": [
+              30,
+              50
+            ],
+            "bridge_width_m": 1.8,
+            "bridge_span_m": 22,
+            "weta_bigature_scale": "Multi-meter forced-perspective polystyrene/balsa pillar hall and chasm bridge bigatures"
+          },
+          "materials": [
+            {
+              "name": "Soot-Blackened Basalt Masonry",
+              "albedo": "#242830",
+              "roughness": [
+                0.78,
+                0.92
+              ],
+              "metalness": 0.02
+            },
+            {
+              "name": "Ithildin Starlight Inlay",
+              "albedo": "#A8D8FF",
+              "roughness": [
+                0.15,
+                0.25
+              ],
+              "metalness": 0.85,
+              "emissive": "#8EC8FF"
+            },
+            {
+              "name": "Balin's Pale Tomb Limestone",
+              "albedo": "#8F8C84",
+              "roughness": [
+                0.78,
+                0.85
+              ],
+              "metalness": 0
+            }
+          ],
+          "color_palette": {
+            "black_pit_void": "#090B0E",
+            "dwarrowdelf_slate": "#242830",
+            "ithildin_starlight_blue": "#8EC8FF",
+            "mazarbul_daylight_shaft": "#9CB4C9",
+            "fellowship_torch_amber": "#F59B38",
+            "balrog_abyss_inferno": "#FF3B08"
+          },
+          "lighting_mood": "Extreme oppressive pitch-black chiaroscuro punctuated by cold blue staff/ithildin light, flickering hand torches, a solitary dusty shaft of daylight on Balin's Tomb, and terrifying pulsing furnace-orange under-glow rising from the Balrog's abyss.",
+          "production_design": {
+            "lead_artists": [
+              "Alan Lee",
+              "John Howe",
+              "Grant Major",
+              "Weta Workshop",
+              "Weta Digital"
+            ]
+          },
+          "hero_props": [
+            "Doors of Durin cliff portal with ithildin emissive mask & twin holly trees",
+            "Colossal fluted Dwarrowdelf column & shattered rubble kit",
+            "Balin's rune-carved white sarcophagus & Book of Mazarbul",
+            "Un-railed arched Bridge of Khazad-dûm (intact & collapsing)",
+            "Dwarven skeletons, rusted axes & goblin war drums"
+          ]
+        }
+      },
+      "iconic_sightlines": [
+        "RoP S1: Sweeping bridge dolly across sunlit chasm with angled mirror rays, hanging gardens, waterfalls, and glowing forge lifts",
+        "FOTR: Symmetrical wide across dark Sirannon pool as blue-silver ithildin runes ignite on the Doors of Durin",
+        "FOTR: Crane pull-back from Fellowship as Gandalf's staff briefly unveils an infinite grid of Dwarrowdelf columns",
+        "FOTR: Low side-profile standoff on the narrow un-railed Bridge of Khazad-dûm against the glowing fiery chasm"
+      ],
+      "reference_urls": [
+        "https://www.dezeen.com/2022/09/16/rings-of-power-amazon-production-set-design-architecture-interview/",
+        "https://www.awn.com/vfxworld/massive-creative-fellowship-behind-lord-rings-rings-power",
+        "https://www.wetafx.co.nz/articles/our-work-on-the-rings-of-power",
+        "http://theyard-vfx.com/2025/04/08/behind-the-fx-of-the-rings-of-power-season2/",
+        "https://awards.britishfilmdesigners.com/wp-content/uploads/2024/11/Rings-of-Power-S2_BFDG-d4d0c9877cd153beeb570580fe029770.pdf",
+        "https://www.cultureslate.com/explained/this-is-how-they-crafted-the-sets-of-the-rings-of-power",
+        "https://www.wetanz.com/eu/the-doors-of-durin",
+        "https://www.wetanz.com/eu/balrog-in-moria",
+        "https://www.wetanz.com/eu/gandalf-in-moria-art-print",
+        "https://en.wikipedia.org/wiki/Moria,_Middle-earth",
+        "https://www.encyclopedia-of-arda.com/t/twentyfirsthall.html",
+        "https://middle-earthcinematicuniverse.fandom.com/wiki/Moria"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "caradhras_misty_mountains_mirrormere",
+      "name": "Caradhras, Misty Mountains & Mirrormere (Kheled-zâram)",
+      "canonical_aliases": [
+        "Barazinbar",
+        "Redhorn Pass",
+        "Hithaeglir",
+        "Dimrill Dale (Azanulbizar)",
+        "Kheled-zâram",
+        "Durin's Stone"
+      ],
+      "screen_appearances": [
+        "LOTR: FOTR",
+        "LOTR: TTT (Zirakzigil)"
+      ],
+      "architectural_silhouette": "Razor-edged snow-plumed pyramidal alpine peaks streaked with red-iron schist, knife-edge blizzard ledges overhanging vertical precipices, glacier-scoured barren marble-karst fissures in Dimrill Dale, and the windless oval glacial tarn of Mirrormere reflecting stars beside cracked Durin's Stone.",
+      "scale_metrics": {
+        "canonical_peak_elevation_m": [
+          3000,
+          4000
+        ],
+        "mount_earnslaw_proxy_m": 2830,
+        "mount_owen_karst_proxy_m": 1875,
+        "lake_alta_cirque_proxy_m": 1800,
+        "pass_ledge_width_m": [
+          1,
+          2
+        ]
+      },
+      "materials": [
+        {
+          "name": "Redhorn Alpine Schist",
+          "albedo": "#473A3A",
+          "roughness": [
+            0.78,
+            0.9
+          ],
+          "metalness": 0.02
+        },
+        {
+          "name": "Wind-Packed Glacial Snow",
+          "albedo": "#ECF3FA",
+          "roughness": [
+            0.35,
+            0.55
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Mount Owen Marble Karst",
+          "albedo": "#8E9394",
+          "roughness": [
+            0.72,
+            0.82
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Mirrormere Star-Glass Water",
+          "albedo": "#091526",
+          "roughness": [
+            0.01,
+            0.02
+          ],
+          "metalness": 0.15
+        }
+      ],
+      "color_palette": {
+        "glacial_crest_white": "#ECF3FA",
+        "crevasse_ice_blue": "#6A91B8",
+        "redhorn_iron_schist": "#473A3A",
+        "dimrill_karst_limestone": "#8E9394",
+        "mirrormere_deep_indigo": "#091526",
+        "durins_crown_starlight": "#E8F4FF"
+      },
+      "lighting_mood": "Hostile high-contrast alpine blizzard with whipping snow-plumes and cold blue ambient light (7500K–9000K) on Caradhras, contrasting with crisp clear sunlight on pale Dimrill karst and uncanny daytime star-reflections inside the dark shadow-bowl of Mirrormere.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "John Howe",
+          "Weta Digital"
+        ],
+        "nz_filming_locations": [
+          "Mount Earnslaw / Pikirakatahi (Caradhras)",
+          "Mount Owen, Kahurangi National Park (Dimrill Dale karst)",
+          "Lake Alta & The Remarkables (alpine cirque / Dimrill vistas)",
+          "Mount Olympus, Kahurangi National Park (foothills)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Helicopter ridge-crest flyover over single-file Fellowship silhouettes on a razor snow spine",
+        "Tight blizzard-ledge framing under an avalanche cornice",
+        "Stark wide daylight over pale fissured Mount Owen karst outside Moria's East-gate",
+        "Downward POV beside cracked Durin's Stone showing inverted peaks and Durin's Seven Stars in black mirror water"
+      ],
+      "hero_props": [
+        "Razor alpine peak horns & volumetric snow-plume ribbons",
+        "Overhanging snow cornice ledges",
+        "Fissured marble-karst rock slabs & scree",
+        "Moria East-gate rocky portal",
+        "Windless oval cirque tarn with daytime starfield reflection shader",
+        "Weathered rune-carved Durin's Stone pillar"
+      ],
+      "reference_urls": [
+        "https://newzealandfilmmap.com/locations/earnslaw-caradhras/",
+        "https://newzealandfilmmap.com/locations/mount-owen-dimrill-dale/",
+        "https://www.doc.govt.nz/parks-and-recreation/places-to-go/lord-of-the-rings-locations/",
+        "https://lotr.fandom.com/wiki/Kheled-z%C3%A2ram",
+        "https://www.encyclopedia-of-arda.com/d/durinsstone.html",
+        "https://www.awaywithmaja.com/lord-of-the-rings-film-locations-visit-new-zealand/"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "rivendell_imladris",
+      "name": "Rivendell (Imladris)",
+      "canonical_aliases": [
+        "Imladris",
+        "The Last Homely House East of the Sea",
+        "Valley of the Bruinen"
+      ],
+      "screen_appearances": [
+        "LOTR: FOTR",
+        "LOTR: ROTK",
+        "The Hobbit: AUJ"
+      ],
+      "architectural_silhouette": "Hidden emerald waterfall gorge inspired by Lauterbrunnen Valley, terraced with asymmetrical Art Nouveau / Alphonse Mucha-inspired open pavilions, curved honey-timber ribs, cream-stone arches, cantilevered balconies, slender footbridges, golden autumn beech canopies, and the semicircular open-air Council of Elrond stone patio.",
+      "scale_metrics": {
+        "gorge_depth_m": [
+          120,
+          250
+        ],
+        "terraced_complex_vertical_span_m": [
+          50,
+          80
+        ],
+        "weta_bigature_scale": "1:24 physical bigature (hand-painted by Alan Lee) for LOTR; full-CG rebuild by Wētā FX for The Hobbit"
+      },
+      "materials": [
+        {
+          "name": "Imladris Cream Limestone",
+          "albedo": "#DFD5C0",
+          "roughness": [
+            0.65,
+            0.78
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Curved Elven Cedar Timber",
+          "albedo": "#6C462C",
+          "roughness": [
+            0.45,
+            0.58
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Aged Copper-Verdigris Shingles",
+          "albedo": "#5C7368",
+          "roughness": [
+            0.45,
+            0.55
+          ],
+          "metalness": 0.45
+        },
+        {
+          "name": "Autumn Golden Beech Foliage",
+          "albedo": "#D98D2B",
+          "roughness": [
+            0.6,
+            0.75
+          ],
+          "metalness": 0
+        }
+      ],
+      "color_palette": {
+        "cream_limestone": "#DFD5C0",
+        "elven_cedar_timber": "#6C462C",
+        "autumn_beech_amber": "#D98D2B",
+        "kaitoke_moss_emerald": "#2C5234",
+        "bruinen_silver_mist": "#B8D4DC",
+        "golden_twilight_peach": "#F5C78E"
+      },
+      "lighting_mood": "Perpetual golden-hour autumn twilight (3400K–4000K) grazing backlit waterfall mist and blazing amber beech leaves, softened by cool lavender-slate gorge shadow fill and warm amber pavilion lanterns at dusk.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "Grant Major",
+          "Dan Hennah",
+          "Weta Workshop",
+          "Wētā FX"
+        ],
+        "nz_filming_locations": [
+          "Kaitoke Regional Park & Hutt River Gorge (Upper Hutt, near Wellington)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Elevated cleft establishing vista over cream pavilions, autumn gold trees, and cascading waterfalls",
+        "Semicircular tracking arc around the Council of Elrond patio and central Ring plinth",
+        "Low-angle framing across an Art Nouveau stone bridge veiled in dusk river mist",
+        "Gallery of Narsil backlit through tall organic lancet arches"
+      ],
+      "hero_props": [
+        "Art Nouveau curved timber-and-stone pavilion kit",
+        "Slender arched stone bridges & wrought-iron leaf railings",
+        "Council of Elrond central carved Ring plinth & curved stone benches",
+        "Shards of Narsil pedestal & mural of Isildur",
+        "Tall Elven standing lanterns",
+        "Golden autumn beech trees & multi-tier waterfall mist emitters"
+      ],
+      "reference_urls": [
+        "https://www.wetanz.com/us/rivendell-environment",
+        "https://www.wetanz.com/us/shop/environments",
+        "https://en.wikipedia.org/wiki/Rivendell",
+        "https://newzealandfilmmap.com/locations/kaitoke-rivendell/",
+        "https://tolkien-middle-earth-cinematic-universe.fandom.com/wiki/Rivendell"
+      ]
+    },
+    {
+      "group": "group_b",
+      "id": "lothlorien_caras_galadhon",
+      "name": "Lothlórien (Caras Galadhon)",
+      "canonical_aliases": [
+        "Lórien",
+        "The Golden Wood",
+        "Caras Galadhon",
+        "City of the Trees",
+        "Mirror of Galadriel"
+      ],
+      "screen_appearances": [
+        "LOTR: FOTR"
+      ],
+      "architectural_silhouette": "Arboreal canopy metropolis with zero ground-level masonry buildings—colossal silver-barked Mallorn trees support tiered, weightless timber talans (flets), trunk-hugging spiral staircases, delicate acid-etched filigree arch screens, luminous suspended star-lanterns, and a secluded garden glade housing the silver Mirror of Galadriel.",
+      "scale_metrics": {
+        "mallorn_height_m": [
+          60,
+          100
+        ],
+        "mallorn_trunk_diameter_m": [
+          5,
+          10
+        ],
+        "talan_elevation_m": [
+          25,
+          65
+        ],
+        "weta_bigature_scale": "1:12 architectural bigature with acid-etched tin tracery & wax-molded Art Nouveau details; 8-meter practical tree trunk builds on stage"
+      },
+      "materials": [
+        {
+          "name": "Mallorn Silver-Grey Bark",
+          "albedo": "#B6C2CC",
+          "roughness": [
+            0.58,
+            0.7
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Bleached Birch Filigree Timber",
+          "albedo": "#CBD3D8",
+          "roughness": [
+            0.42,
+            0.52
+          ],
+          "metalness": 0
+        },
+        {
+          "name": "Acid-Etched Silver-Tin Tracery",
+          "albedo": "#DCE4EC",
+          "roughness": [
+            0.25,
+            0.35
+          ],
+          "metalness": 0.72
+        },
+        {
+          "name": "Burnished Silver Mirror Basin",
+          "albedo": "#E4EBF2",
+          "roughness": [
+            0.08,
+            0.14
+          ],
+          "metalness": 0.96
+        }
+      ],
+      "color_palette": {
+        "galadhrim_night_indigo": "#0B1A2E",
+        "moonlit_silver_cyan": "#5D8FB8",
+        "mallorn_silver_bark": "#B6C2CC",
+        "daytime_golden_wood": "#D8AE48",
+        "elven_lantern_warm_glow": "#FFEBC2",
+        "nenya_luminous_bloom": "#F0F8FF"
+      },
+      "lighting_mood": "Ethereal, heavily diffused moonlit cyan-blue and silver nocturnal glow (soft halation/bloom) anchored by constellations of warm pearlescent canopy lanterns; sunlit pale-gold leaf glow along grassy wildflower glades by day.",
+      "production_design": {
+        "lead_artists": [
+          "Alan Lee",
+          "Gus Hunter",
+          "Grant Major",
+          "Weta Workshop",
+          "Weta Digital"
+        ],
+        "nz_filming_locations": [
+          "Paradise & Glenorchy beech forests (Lake Wakatipu, Otago)",
+          "Fernside (Wairarapa)"
+        ]
+      },
+      "iconic_sightlines": [
+        "Slow upward crane tilt from forest floor unveiling soaring silver Mallorn trunks and glowing tiered lanterns",
+        "Curved dolly climbing a spiral staircase hugging a colossal silver trunk",
+        "Symmetrical wide of Celeborn & Galadriel's vaulted treetop pavilion bathed in white-silver bloom",
+        "Intimate misty low-angle view down curving stone garden stairs to the glowing Mirror of Galadriel"
+      ],
+      "hero_props": [
+        "Colossal silver-barked Mallorn hero trunks & root buttresses",
+        "Suspended Art Nouveau timber talans (flets) & spiral staircases",
+        "Acid-etched silver-tin filigree arch screens",
+        "Teardrop / blossom hanging Elven lanterns",
+        "Mirror of Galadriel silver basin & tree-carved pedestal",
+        "Swan-prowed Elven riverboats & elanor/niphredil wildflowers"
+      ],
+      "reference_urls": [
+        "https://www.wetanz.com/us/lothlorien",
+        "https://middle-earthcinematicuniverse.fandom.com/wiki/Lothl%C3%B3rien",
+        "https://en.wikipedia.org/wiki/Architecture_in_Middle-earth",
+        "https://en.wikipedia.org/wiki/Production_of_The_Lord_of_the_Rings_film_series"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "lindon_grey_havens",
+      "name": "Lindon & The Grey Havens (Mithlond)",
+      "region": "Lindon / Gulf of Lhun",
+      "screen_sources": [
+        "The Rings of Power S1-S2",
+        "The Lord of the Rings: The Return of the King"
+      ],
+      "design_leads": [
+        "Ramsey Avery (RoP S1)",
+        "Kristian Milsted (RoP S2)",
+        "Alan Lee (LOTR)",
+        "Grant Major (LOTR)",
+        "Weta Workshop"
+      ],
+      "sub_zones": [
+        "Lindon Golden Woodland Glades (RoP)",
+        "Cirdan's Coastal Shipyard (RoP S2)",
+        "Mithlond White-Stone Quays & Harbor (ROTK)"
+      ],
+      "silhouette": "Flowing Art Nouveau living-tree vaulted alcoves and pale limestone colonnades atop golden-leaved sea cliffs (RoP); curved crescent white-stone harbor quays, fluted sea-towers, and swan-prowed White Ships facing the golden western horizon (ROTK).",
+      "palette": {
+        "primary": "#E8B84B",
+        "secondary": "#EAE6DC",
+        "sea_stone": "#C7CED1",
+        "foliage_deep": "#3C5E47",
+        "water": "#5A7280",
+        "horizon_gold": "#F3C87B",
+        "alt_blight": "#2F2B29"
+      },
+      "pbr_materials": [
+        {
+          "name": "elven_ivory_limestone",
+          "albedo": "#EAE6DC",
+          "roughness": 0.5,
+          "metallic": 0
+        },
+        {
+          "name": "gold_filigree_inlay",
+          "albedo": "#C8A24A",
+          "roughness": 0.28,
+          "metallic": 0.85
+        },
+        {
+          "name": "golden_mallorn_canopy",
+          "albedo": "#E8B84B",
+          "roughness": 0.65,
+          "metallic": 0,
+          "sss": true
+        },
+        {
+          "name": "salt_weathered_quay_stone",
+          "albedo": "#C7CED1",
+          "roughness": 0.58,
+          "metallic": 0
+        },
+        {
+          "name": "steam_bent_ship_timber",
+          "albedo": "#9B8F7E",
+          "roughness": 0.62,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "lindon_glade_footprint": [
+          220,
+          180
+        ],
+        "cliff_elevation": 60,
+        "great_tree_height": 60,
+        "grey_havens_bay_width": 600,
+        "departure_pier_length": 95,
+        "white_ship_length": 32
+      },
+      "lighting_moods": [
+        {
+          "state": "lindon_golden_noon",
+          "key_kelvin": 5200,
+          "fog_hex": "#DCE2C8",
+          "notes": "Backlit golden leaf canopy god-rays and dappled warm caustics"
+        },
+        {
+          "state": "lindon_s2_blight",
+          "key_kelvin": 7500,
+          "fog_hex": "#6E767A",
+          "notes": "Cool overcast twilight, blackened leaves, warm 2600K ground lanterns"
+        },
+        {
+          "state": "grey_havens_farewell",
+          "key_kelvin": 3200,
+          "fog_hex": "#B8C4CC",
+          "notes": "Low golden western sunset piercing silver sea-mist with intense water specular path"
+        }
+      ],
+      "camera_sightlines": [
+        "Elevated aerial glide over golden cliff woods toward sunlit colonnades and Western Sea",
+        "Low-angle upward inside living vaulted tree-arch glade with drifting golden leaves",
+        "Pier-level tracking shot down curved white-stone quay toward swan-prowed White Ship in golden mist"
+      ],
+      "hero_props": [
+        "Great Golden Tree of Lindon (healthy & blighted)",
+        "Art Nouveau open-tracery limestone pavilions",
+        "Carved floral marble benches & braziers",
+        "Cirdan's curved boat-rib cradles & woodworking benches",
+        "Swan-prowed White Ship with billowing sails",
+        "Fluted coastal harbor watchtowers"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Lindon",
+        "https://tolkiengateway.net/wiki/Grey_Havens",
+        "https://lotr.fandom.com/wiki/Lindon",
+        "https://lotr.fandom.com/wiki/Grey_Havens",
+        "https://www.dezeen.com/2022/09/16/rings-of-power-amazon-production-set-design-architecture-interview/",
+        "https://www.ramseyaverydesign.com/work/the-lord-of-the-rings-the-rings-of-power",
+        "https://awards.britishfilmdesigners.com/wp-content/uploads/2024/11/Rings-of-Power-S2_BFDG-d4d0c9877cd153beeb570580fe029770.pdf",
+        "https://www.wetanz.com/us/grey-havens",
+        "https://ringsofpowerworld.com/places/grey-havens",
+        "https://www.artstation.com/artwork/9N9GAq"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "eregion_ost_in_edhil",
+      "name": "Eregion (Ost-in-Edhil)",
+      "region": "Eregion / Eastern Eriador",
+      "screen_sources": [
+        "The Rings of Power S1",
+        "The Rings of Power S2"
+      ],
+      "design_leads": [
+        "Ramsey Avery (RoP S1)",
+        "Kristian Milsted (RoP S2)",
+        "Weta Workshop Design Studio",
+        "DNEG (Greg Butler & Jason Smith)"
+      ],
+      "sub_zones": [
+        "Celebrimbor's Domed Forge Tower",
+        "Arched River-Bridge Aqueduct (Sirannon/Glanduin)",
+        "Terraced Craft Workshops & Plazas",
+        "S2 Defensive Walls & Dammed Riverbed Siege Zone"
+      ],
+      "silhouette": "Soaring domed Celebrimbor forge tower with bronze/verdigris cupola perched beside a multi-tiered semicircular arched stone river-bridge aqueduct, terraced pale limestone workshops, pine foothills, plus S2 outer curtain walls and diverted dry riverbed.",
+      "palette": {
+        "primary": "#DDD7C9",
+        "bronze_brass": "#A8824A",
+        "verdigris": "#4E7B6E",
+        "pine_hills": "#354C3B",
+        "river": "#4B6E78",
+        "siege_fire": "#C85A24",
+        "siege_smoke": "#525054"
+      },
+      "pbr_materials": [
+        {
+          "name": "eregion_ashlar_limestone",
+          "albedo": "#DDD7C9",
+          "roughness": 0.55,
+          "metallic": 0
+        },
+        {
+          "name": "burnished_bronze_filigree",
+          "albedo": "#A8824A",
+          "roughness": 0.26,
+          "metallic": 0.9
+        },
+        {
+          "name": "verdigris_copper_dome",
+          "albedo": "#4E7B6E",
+          "roughness": 0.62,
+          "metallic": 0.35
+        },
+        {
+          "name": "dwarven_basalt_foundation",
+          "albedo": "#5C5A57",
+          "roughness": 0.72,
+          "metallic": 0
+        },
+        {
+          "name": "siege_scorched_rubble",
+          "albedo": "#231F1E",
+          "roughness": 0.9,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "city_footprint": [
+          900,
+          650
+        ],
+        "forge_tower_height": 80,
+        "forge_rotunda_diameter": 28,
+        "aqueduct_bridge_span": 180,
+        "aqueduct_height": 32,
+        "s2_outer_wall_height": 18
+      },
+      "lighting_moods": [
+        {
+          "state": "peaceful_craft_noon",
+          "key_kelvin": 5600,
+          "fog_hex": "#A9C4D6",
+          "notes": "Crisp alpine sun on pale limestone, metallic dome glints, warm interior forge bounce"
+        },
+        {
+          "state": "s2_siege_inferno",
+          "key_kelvin": 6200,
+          "fog_hex": "#4D4A4E",
+          "notes": "Overcast smoke canopy blocking sun for Orcs, punctured by 2100K trebuchet fireballs and embers"
+        }
+      ],
+      "camera_sightlines": [
+        "Elevated southern pine-ridge vista framing arched aqueduct foreground and domed Forge Tower",
+        "Forge rotunda arched lancet window look-out (S2 illusion transition from gold peace to burning ruin)",
+        "Low-angle riverbed assault looking up breached curtain wall under flaming trebuchet arcs"
+      ],
+      "hero_props": [
+        "Celebrimbor's central anvil & rotating brass-ring mithril forge",
+        "Crucibles, astrolabe gauges & gem-smith workbenches",
+        "Verdigris ribbed cupola finial & arched lattice windows",
+        "Elven teal/gold civic banners",
+        "S2 Orc rolling battering ram & counterweight trebuchets",
+        "Fractured aqueduct arches & river dam debris"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Ost-in-Edhil",
+        "https://lotr.fandom.com/wiki/Ost-in-Edhil",
+        "https://beforesandafters.com/2024/12/23/how-dneg-crafted-the-troll-and-the-eregion-battle-in-s2-of-the-rings-of-power/",
+        "https://beforesandafters.com/2024/10/04/mike-ehrmantraut-from-breaking-bad-was-the-inspiration-for-the-hill-troll-in-the-rings-of-power-siege/",
+        "https://wetaworkshopdesignstudio.artstation.com/projects/KevVVx",
+        "https://awards.britishfilmdesigners.com/wp-content/uploads/2024/11/Rings-of-Power-S2_BFDG-d4d0c9877cd153beeb570580fe029770.pdf",
+        "https://ringsofpowerworld.com/places/eregion",
+        "https://www.artstation.com/artwork/4X4kLn"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "shire_hobbiton",
+      "name": "The Shire & Hobbiton",
+      "region": "Westfarthing / Eriador",
+      "screen_sources": [
+        "The Lord of the Rings: FOTR & ROTK",
+        "The Hobbit: AUJ & BOTFA"
+      ],
+      "design_leads": [
+        "Alan Lee",
+        "John Howe",
+        "Grant Major (LOTR)",
+        "Dan Hennah & Ra Vincent (The Hobbit)"
+      ],
+      "sub_zones": [
+        "Bag End & The Hill",
+        "Bagshot Row & Party Field",
+        "The Water, Double-Arch Bridge, Mill & Green Dragon"
+      ],
+      "silhouette": "Soft emerald rolling pastures (Matamata NZ) dotted with turf-roofed hillside smials featuring circular painted doors and chimneys, anchored by the spreading Party Tree, double-arch stone bridge, timber-and-stone Watermill, and thatched Green Dragon Inn.",
+      "palette": {
+        "primary": "#4B7F3A",
+        "bag_end_door": "#2E5E3E",
+        "ochre_accent": "#C78A3B",
+        "terracotta_brick": "#9A5640",
+        "lime_plaster": "#DDD3BE",
+        "sunset_haze": "#E8A85A",
+        "brass_knob": "#D4AF37"
+      },
+      "pbr_materials": [
+        {
+          "name": "pasture_turf",
+          "albedo": "#4B7F3A",
+          "roughness": 0.85,
+          "metallic": 0
+        },
+        {
+          "name": "bag_end_painted_oak",
+          "albedo": "#2E5E3E",
+          "roughness": 0.42,
+          "metallic": 0
+        },
+        {
+          "name": "polished_brass_knob",
+          "albedo": "#D4AF37",
+          "roughness": 0.18,
+          "metallic": 0.95
+        },
+        {
+          "name": "hand_molded_brick",
+          "albedo": "#9A5640",
+          "roughness": 0.82,
+          "metallic": 0
+        },
+        {
+          "name": "reed_thatch_roof",
+          "albedo": "#8C7B5B",
+          "roughness": 0.95,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "village_footprint": [
+          450,
+          350
+        ],
+        "hill_elevation_rise": 38,
+        "hobbit_door_diameter": 1.45,
+        "party_tree_height": 22,
+        "stone_bridge_span": 14
+      },
+      "lighting_moods": [
+        {
+          "state": "spring_morning",
+          "key_kelvin": 5400,
+          "fog_hex": "#DCE8EE",
+          "notes": "Crisp pastoral sunlight with thin morning mist hovering over The Water"
+        },
+        {
+          "state": "amber_golden_hour",
+          "key_kelvin": 3100,
+          "fog_hex": "#E8A85A",
+          "notes": "Warm amber sunset haze, glowing 2400K leaded windows and party lanterns"
+        }
+      ],
+      "camera_sightlines": [
+        "Across The Water pond framing Double-Arch Stone Bridge, Mill, and tiered smials climbing to Bag End",
+        "Hobbit eye-level (1.1m) at Bag End wicket gate facing the round green door and brick arch",
+        "Sunken hedgerow lane looking toward sunlit patchwork meadows and Party Tree"
+      ],
+      "hero_props": [
+        "Bag End circular green door with centered brass knob",
+        "No Admittance Except on Party Business wooden stake sign",
+        "Bilbo's porch bench, carved smoking pipes & writing desk",
+        "Oversized garden pumpkins, wheelbarrows & terracotta pots",
+        "Mill wooden waterwheel & grain sacks",
+        "Green Dragon tavern sign & Party Field paper lanterns"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Hobbiton",
+        "https://lotr.fandom.com/wiki/Hobbiton",
+        "https://en.wikipedia.org/wiki/Hobbiton_Movie_Set",
+        "https://www.wetanz.com/us/bag-end",
+        "https://newboards.theonering.net/threads/pre-order-weta-bag-end-environment.248182/"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "bree_weathertop",
+      "name": "Bree & Weathertop (Amon Sul)",
+      "region": "Eriador / Weather Hills",
+      "screen_sources": [
+        "The Lord of the Rings: The Fellowship of the Ring"
+      ],
+      "design_leads": [
+        "Alan Lee",
+        "John Howe",
+        "Grant Major",
+        "Weta Workshop"
+      ],
+      "sub_zones": [
+        "Bree Walled Frontier Town & West Gate",
+        "The Prancing Pony Inn",
+        "Weathertop (Amon Sul) Summit Ruins & Hollow"
+      ],
+      "silhouette": "Claustrophobic rain-slicked half-timbered medieval village with jettied gables, muddy cobbled lanes, and sprawling hillside coaching inn (Bree); stark conical grassy karst hill crowned by a shattered circular tooth-like ring of ancient Arnorian watchtower columns (Weathertop).",
+      "palette": {
+        "wet_timber": "#3A342E",
+        "muddy_cobble": "#4A3A2D",
+        "hearth_glow": "#D47A2A",
+        "arnor_stone": "#6F7478",
+        "karst_grass": "#3E4F3D",
+        "storm_night": "#1F2B38",
+        "campfire_ember": "#E86B25"
+      },
+      "pbr_materials": [
+        {
+          "name": "rain_wet_oak_timber",
+          "albedo": "#3A2D23",
+          "roughness": 0.34,
+          "metallic": 0
+        },
+        {
+          "name": "wet_rutted_mud_cobble",
+          "albedo": "#2E261F",
+          "roughness": 0.16,
+          "metallic": 0
+        },
+        {
+          "name": "wattle_daub_plaster",
+          "albedo": "#8F8372",
+          "roughness": 0.85,
+          "metallic": 0
+        },
+        {
+          "name": "arnorian_weathered_stone",
+          "albedo": "#6F7478",
+          "roughness": 0.82,
+          "metallic": 0
+        },
+        {
+          "name": "highland_tussock_grass",
+          "albedo": "#4A533D",
+          "roughness": 0.88,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "bree_village_footprint": [
+          280,
+          220
+        ],
+        "prancing_pony_footprint": [
+          36,
+          24
+        ],
+        "weathertop_hill_elevation": 160,
+        "watchtower_ring_diameter": 35,
+        "ruined_column_height": 7.5
+      },
+      "lighting_moods": [
+        {
+          "state": "bree_downpour_night",
+          "key_kelvin": 7200,
+          "fog_hex": "#1F2B38",
+          "notes": "Torrential rain, specular puddle reflections of 2300K leaded tavern windows and peat smoke"
+        },
+        {
+          "state": "weathertop_nazgul_midnight",
+          "key_kelvin": 7800,
+          "fog_hex": "#222E3A",
+          "notes": "Cold moonlight rim-lighting shattered stone ring vs isolated 2000K campfire in lower hollow"
+        }
+      ],
+      "camera_sightlines": [
+        "Low Hobbit POV at dripping timber Bree West Gate with glowing iron peephole",
+        "Wet cobbled lane sloping toward Prancing Pony illuminated archway and creaking pony sign",
+        "Moorland wide silhouette of conical Weathertop topped by jagged broken watchtower ring"
+      ],
+      "hero_props": [
+        "Bree West Gate iron peephole grate & lantern pole",
+        "Prancing Pony painted rearing-pony swinging sign",
+        "Smoky low-beam tavern trestle tables, pewter tankards & clay pipes",
+        "Shattered Arnorian fluted columns & fallen cyclopean lintels",
+        "Weathertop hollow campfire ring & cast-iron skillet"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Bree",
+        "https://tolkiengateway.net/wiki/Weathertop",
+        "https://lotr.fandom.com/wiki/Bree",
+        "https://lotr.fandom.com/wiki/Weathertop",
+        "https://www.wetanz.com/us/the-prancing-pony-inn",
+        "https://www.wetanz.com/us/weathertop-environment",
+        "https://www.thewetamuseum.com/lotr_ssw/environments/sswenviro_prancingpony.html",
+        "https://newzealandfilmmap.com/locations/port-waikato-weathertop/"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "erebor_dale",
+      "name": "Erebor (The Lonely Mountain) & Dale",
+      "region": "Wilderland / Rhovanion",
+      "screen_sources": [
+        "The Hobbit: An Unexpected Journey",
+        "The Hobbit: The Desolation of Smaug",
+        "The Hobbit: The Battle of the Five Armies"
+      ],
+      "design_leads": [
+        "Dan Hennah",
+        "Alan Lee",
+        "John Howe",
+        "Weta Workshop (Nick Keller, David Tremont, Leonard Ellis)",
+        "Weta FX"
+      ],
+      "sub_zones": [
+        "Erebor Front Gate & Causeway",
+        "Hall of Kings, Throne of Thror & Treasury Hoard",
+        "Great Forges & Molten Gold Foundry",
+        "Dale Southern Valley City (Prosperous & Ruined)",
+        "Ravenhill Outpost"
+      ],
+      "silhouette": "Solitary jagged snow-capped volcanic-profile mountain peak; colossal twin Dwarf-king monoliths flanking a recessed geometric green-slate Front Gate; cavernous gold-pillared interior halls; terraced Romanesque arched stone city of Dale nestled in the southern vale along the River Running.",
+      "palette": {
+        "erebor_green_slate": "#2A3634",
+        "mountain_granite": "#495252",
+        "hoard_gold": "#D9A438",
+        "dale_limestone": "#8C7A6B",
+        "ruin_ash": "#332F2D",
+        "alpine_snow": "#B7C4CC",
+        "forge_ember": "#E85D1A"
+      },
+      "pbr_materials": [
+        {
+          "name": "dwarven_green_veined_granite",
+          "albedo": "#2F3D3B",
+          "roughness": 0.48,
+          "metallic": 0
+        },
+        {
+          "name": "treasury_hoard_gold",
+          "albedo": "#D9A438",
+          "roughness": 0.22,
+          "metallic": 0.98
+        },
+        {
+          "name": "dale_romanesque_limestone",
+          "albedo": "#8C7A6B",
+          "roughness": 0.8,
+          "metallic": 0
+        },
+        {
+          "name": "dale_slate_shingles",
+          "albedo": "#4B535C",
+          "roughness": 0.68,
+          "metallic": 0
+        },
+        {
+          "name": "alpine_wind_snow",
+          "albedo": "#DCE4EA",
+          "roughness": 0.6,
+          "metallic": 0,
+          "sss": true
+        }
+      ],
+      "scale_meters": {
+        "mountain_elevation": 1800,
+        "gate_monolith_height": 82,
+        "gate_portal_height": 28,
+        "hall_of_kings_dimensions": [
+          140,
+          280,
+          95
+        ],
+        "dale_city_footprint": [
+          650,
+          500
+        ],
+        "dale_bell_tower_height": 34
+      },
+      "lighting_moods": [
+        {
+          "state": "prologue_golden_age",
+          "key_kelvin": 5500,
+          "fog_hex": "#CEDAE3",
+          "notes": "Crisp northern daylight on sunlit Dale markets and torch-gilded Erebor halls"
+        },
+        {
+          "state": "smaug_treasury_dark",
+          "key_kelvin": 7200,
+          "fog_hex": "#1B2226",
+          "notes": "Cold skylight shafts piercing cavern darkness against golden bounce and 2200K dragon fire"
+        },
+        {
+          "state": "winter_battle_overcast",
+          "key_kelvin": 6500,
+          "fog_hex": "#A8B2B8",
+          "notes": "Leaden snowy sky, freezing valley mist, stark silhouette contrast"
+        }
+      ],
+      "camera_sightlines": [
+        "Centered causeway low-angle looking straight up twin 82m Dwarf-king monoliths and Front Gate",
+        "High vertical plunge inside Hall of Kings past gold-banded pillars toward coin dunes and Throne of Thror",
+        "Framed through a ruined Romanesque arch in snow-dusted Dale looking north to Erebor's gate"
+      ],
+      "hero_props": [
+        "Twin colossal seated/standing Dwarf-king gate statues",
+        "Throne of Thror with Arkenstone socket dais",
+        "Gold-inlaid geometric pillars & un-railed zig-zag stone stairs",
+        "Molten gold foundry channels & giant golden statue mold",
+        "Dale Bell Tower & iron Windlance ballista",
+        "Romanesque arched river bridges & scorched market stalls"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Erebor",
+        "https://tolkiengateway.net/wiki/Dale",
+        "https://lotr.fandom.com/wiki/Erebor",
+        "https://lotr.fandom.com/wiki/Dale",
+        "https://www.wetanz.com/us/front-gate-to-erebor",
+        "https://www.wetanz.com/nz/chronicles-1-art-and-design",
+        "https://www.theonering.net/torwp/2012/07/26/59897-dale-and-laketown-the-tale-of-two-cities/"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "laketown_esgaroth",
+      "name": "Lake-town (Esgaroth)",
+      "region": "Long Lake / Wilderland",
+      "screen_sources": [
+        "The Hobbit: The Desolation of Smaug",
+        "The Hobbit: The Battle of the Five Armies"
+      ],
+      "design_leads": [
+        "Dan Hennah",
+        "Alan Lee",
+        "Weta Workshop",
+        "Weta FX"
+      ],
+      "sub_zones": [
+        "Water Sluice Gate & Outer Pilings",
+        "Narrow Plank Canals & Leaning Timber Tenements",
+        "Master's Town Hall & Central Market Plaza",
+        "Bard's Bell/Windlance Tower"
+      ],
+      "silhouette": "Crowded, leaning weathered timber pile-dwelling stilt city spanning icy Long Lake; labyrinthine narrow plank canals, fog-draped wooden gables, iron pulleys, windmills, and Master's town hall dwarfed by the looming snowy cone of Erebor behind.",
+      "palette": {
+        "weathered_timber": "#5B4C41",
+        "bleached_plank": "#7B7066",
+        "rusted_iron": "#8B4D2E",
+        "icy_lake_slate": "#4E626E",
+        "winter_fog": "#DCE5EA",
+        "oil_lamp_amber": "#E2923B",
+        "dragon_firestorm": "#FF5A14"
+      },
+      "pbr_materials": [
+        {
+          "name": "waterlogged_piling_wood",
+          "albedo": "#342B24",
+          "roughness": 0.28,
+          "metallic": 0
+        },
+        {
+          "name": "frosted_weathered_planks",
+          "albedo": "#7B7066",
+          "roughness": 0.84,
+          "metallic": 0
+        },
+        {
+          "name": "corroded_sluice_iron",
+          "albedo": "#6E3D26",
+          "roughness": 0.76,
+          "metallic": 0.7
+        },
+        {
+          "name": "slush_ice_lake_water",
+          "albedo": "#2C3E4A",
+          "roughness": 0.12,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "town_footprint": [
+          420,
+          360
+        ],
+        "piling_clearance_above_water": 2.8,
+        "main_canal_width": 9,
+        "tenement_gable_height": 12,
+        "masters_hall_height": 25
+      },
+      "lighting_moods": [
+        {
+          "state": "freezing_lake_fog",
+          "key_kelvin": 6800,
+          "fog_hex": "#BCCBD4",
+          "notes": "Flat desaturated winter overcast, heavy volumetric lake mist, 2400K oil lamp reflections in canals"
+        },
+        {
+          "state": "smaug_night_inferno",
+          "key_kelvin": 2000,
+          "fog_hex": "#3B1C12",
+          "notes": "Pitch-black winter night torn open by dragon-fire cones and raining sparks"
+        }
+      ],
+      "camera_sightlines": [
+        "Waterline barge POV passing mossy pilings through rusted Water Sluice Gate into misty canals",
+        "Rooftop panorama over frosted wooden gables and windmills with Erebor looming in the northern haze",
+        "Central plank market square facing the ornate timber facade of Master's Town Hall"
+      ],
+      "hero_props": [
+        "Rusted iron-and-timber Water Sluice Gate with chain winches",
+        "Flat-bottomed wooden trading barges & pole skiffs",
+        "Herring barrels, hanging dried-fish racks & tattered fishing nets",
+        "Timber hoist cranes, wooden bilge windmills & sagging footbridges",
+        "Master's gilded hall trim & civic banners",
+        "Roof-mounted Windlance & Black Arrow"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Lake-town",
+        "https://lotr.fandom.com/wiki/Lake-town",
+        "https://en.wikipedia.org/wiki/Esgaroth",
+        "https://www.theonering.net/torwp/2014/04/03/88295-see-how-weta-brought-lake-town-to-life-for-the-hobbit-the-desolation-of-smaug/",
+        "https://www.theonering.net/torwp/2012/07/26/59897-dale-and-laketown-the-tale-of-two-cities/"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "mirkwood_thranduils_halls",
+      "name": "Mirkwood & Thranduil's Halls (Felegoth)",
+      "region": "Northern Mirkwood / Wilderland",
+      "screen_sources": [
+        "The Hobbit: The Desolation of Smaug"
+      ],
+      "design_leads": [
+        "Alan Lee",
+        "Dan Hennah",
+        "Weta Workshop",
+        "Weta FX"
+      ],
+      "sub_zones": [
+        "Corrupted Mirkwood Spider-Webbed Forest",
+        "Waterfall Bridge & Magic-Sealed Entrance Gates",
+        "Subterranean Root-Carved Bridges & Thranduil's Throne",
+        "Dungeon Alcoves, Wine Cellars & River Water-Gate"
+      ],
+      "silhouette": "Suffocating dark tangled forest of colossal twisted oaks veiled in cobwebs; subterranean Woodland Realm palace hewn from honeycombed grey caverns interlaced with petrified tree roots, sweeping Art Nouveau organic bridges, waterfall gates, and stag-antler throne.",
+      "palette": {
+        "mirkwood_shadow": "#1A241B",
+        "gnarled_bark": "#3A2F2A",
+        "cavern_slate": "#5C646B",
+        "amber_lantern": "#D98A2B",
+        "river_caustic": "#8AB4BD",
+        "autumn_bronze": "#A66D36",
+        "twilight_fog": "#3A3846"
+      },
+      "pbr_materials": [
+        {
+          "name": "corrupted_oak_bark",
+          "albedo": "#231E1A",
+          "roughness": 0.9,
+          "metallic": 0
+        },
+        {
+          "name": "wet_karst_cavern_slate",
+          "albedo": "#5C646B",
+          "roughness": 0.45,
+          "metallic": 0
+        },
+        {
+          "name": "carved_petrified_root_wood",
+          "albedo": "#5A402E",
+          "roughness": 0.62,
+          "metallic": 0
+        },
+        {
+          "name": "burnished_autumn_bronze",
+          "albedo": "#B87D3B",
+          "roughness": 0.3,
+          "metallic": 0.88
+        },
+        {
+          "name": "glowing_amber_lantern_glass",
+          "albedo": "#E89A34",
+          "roughness": 0.15,
+          "metallic": 0,
+          "emissive": true
+        }
+      ],
+      "scale_meters": {
+        "mirkwood_tree_height": 55,
+        "elf_path_width": 2.5,
+        "central_cavern_dimensions": [
+          160,
+          220,
+          110
+        ],
+        "root_bridge_span": 35,
+        "throne_dais_height": 18
+      },
+      "lighting_moods": [
+        {
+          "state": "mirkwood_corrupted_gloom",
+          "key_kelvin": 6500,
+          "fog_hex": "#262D27",
+          "notes": "Oppressive canopy darkness, bruised twilight fog, floating spores and eerie phantom lights"
+        },
+        {
+          "state": "thranduil_subterranean_amber",
+          "key_kelvin": 2500,
+          "fog_hex": "#3B4A52",
+          "notes": "Warm amber hanging lanterns vs cold 7400K waterfall fissure skylight and rippling water caustics"
+        }
+      ],
+      "camera_sightlines": [
+        "Breaking up through dense black cobwebbed canopy into blinding golden sunlight above treetops",
+        "Symmetrical exterior shot across curved stone bridge toward waterfall-flanked cavern entrance doors",
+        "Vertical subterranean crane revealing layered root-carved bridges ascending to antler throne"
+      ],
+      "hero_props": [
+        "Stag-antler & twisted-branch Throne of Thranduil",
+        "Organic Art Nouveau hanging amber glass lanterns",
+        "Curved branchwork bronze-and-iron dungeon cell gates",
+        "Colossal twin magic-sealed entrance doors & river Water-Gate portcullis",
+        "Oak wine barrels & cellar river chute trapdoor",
+        "Giant backlit spider webs, silk cocoons & mossy trail waymarkers"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Thranduil%27s_Halls",
+        "https://lotr.fandom.com/wiki/Thranduil%27s_Halls",
+        "https://the-middle-earth-cinematic-universe.fandom.com/wiki/Elvenking%27s_Halls",
+        "https://www.wetanz.com/eu/masters-collection-thranduil-the-woodland-king",
+        "https://stevensaunders.artstation.com/projects/Gamed1"
+      ]
+    },
+    {
+      "group": "group_c",
+      "id": "rhun_stoor_canyon_caras_gaer",
+      "name": "Rhun (Eastern Lands, Stoor Canyon & Caras Gaer)",
+      "region": "Western Rhun / Eastern Middle-earth",
+      "screen_sources": [
+        "The Rings of Power S2"
+      ],
+      "design_leads": [
+        "Kristian Milsted (RoP S2)",
+        "Tina Jones (Set Decorator)",
+        "Weta Workshop Design Studio"
+      ],
+      "sub_zones": [
+        "Crimson/Ochre Volcanic Desert Mesas (Tenerife / Teide)",
+        "Stoor Canyon Oasis Cliff Village",
+        "Caras Gaer (Dark Wizard Megalithic Citadel)"
+      ],
+      "silhouette": "Sun-baked crimson and ochre volcanic desert mesas cut by narrow wind-sculpted sandstone slot canyons; hidden terraced oasis village of rounded adobe cliff-dwellings linked by rope bridges and reed canopies (Stoors); forbidding brutalist megalithic citadel of sharp skeletal stone pylons and severe geometric walls (Caras Gaer).",
+      "palette": {
+        "crimson_mesa": "#B55835",
+        "ochre_sandstone": "#D4955A",
+        "bleached_linen": "#C9BFA8",
+        "oasis_foliage": "#5B7344",
+        "caras_gaer_basalt": "#3B3A3D",
+        "desert_sky_haze": "#C8D6DE",
+        "ritual_brazier": "#D96420"
+      },
+      "pbr_materials": [
+        {
+          "name": "crimson_ochre_sandstone",
+          "albedo": "#B55835",
+          "roughness": 0.9,
+          "metallic": 0
+        },
+        {
+          "name": "stoor_adobe_mudbrick",
+          "albedo": "#C2885C",
+          "roughness": 0.92,
+          "metallic": 0
+        },
+        {
+          "name": "woven_reed_sunshade",
+          "albedo": "#C9BFA8",
+          "roughness": 0.88,
+          "metallic": 0
+        },
+        {
+          "name": "caras_gaer_megalith_basalt",
+          "albedo": "#3B3A3D",
+          "roughness": 0.82,
+          "metallic": 0
+        },
+        {
+          "name": "oasis_spring_water",
+          "albedo": "#3D6B5E",
+          "roughness": 0.08,
+          "metallic": 0
+        }
+      ],
+      "scale_meters": {
+        "stoor_canyon_length": 180,
+        "stoor_canyon_wall_height": 55,
+        "stoor_canyon_width": 32,
+        "caras_gaer_footprint": [
+          320,
+          260
+        ],
+        "caras_gaer_pylon_height": 62,
+        "caras_gaer_hall_height": 26
+      },
+      "lighting_moods": [
+        {
+          "state": "rhun_blistering_zenith",
+          "key_kelvin": 5800,
+          "fog_hex": "#DFB98A",
+          "notes": "Harsh overhead desert sun, airborne ochre dust scatter, heat shimmer"
+        },
+        {
+          "state": "stoor_canyon_oasis_shade",
+          "key_kelvin": 4800,
+          "fog_hex": "#C99A72",
+          "notes": "Warm terracotta bounced canyon shade pierced by narrow shafts of sun through reed canopies"
+        },
+        {
+          "state": "caras_gaer_ritual_chiaroscuro",
+          "key_kelvin": 5400,
+          "fog_hex": "#454246",
+          "notes": "Pitch-black monolithic interiors sliced by razor-thin window slits and 2100K ritual braziers"
+        }
+      ],
+      "camera_sightlines": [
+        "Ultra-wide low-horizon sweep across cracked ochre desert toward jagged crimson mesas",
+        "Upward vertical reveal from green Stoor oasis well through stacked mudbrick cliff doors and rope bridges",
+        "Foreboding low-angle approach along stone causeway flanked by jagged Caras Gaer monolith pylons"
+      ],
+      "hero_props": [
+        "Stoor rounded mudbrick cliff doors & wooden lattice shutters",
+        "Canyon rope suspension bridges, wooden scaffolding & bucket pulleys",
+        "Oasis stone wellhead, clay amphorae & woven reed sunshades",
+        "Caras Gaer skeletal sandstone/basalt monolith pylons",
+        "Hanging iron ritual braziers & Dark Wizard's gnarled staff",
+        "Esoteric brass astronomical instruments & Gaudrim bone-mask standards"
+      ],
+      "reference_urls": [
+        "https://tolkiengateway.net/wiki/Rh%C3%BBn",
+        "https://lotr.fandom.com/wiki/Caras_Gaer",
+        "https://awards.britishfilmdesigners.com/wp-content/uploads/2024/11/Rings-of-Power-S2_BFDG-d4d0c9877cd153beeb570580fe029770.pdf",
+        "https://wetaworkshopdesignstudio.artstation.com/albums/13594167"
+      ]
+    }
+  ]
+}

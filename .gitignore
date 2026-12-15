@@ -1,0 +1,24 @@
+# Dependencies & build output
+node_modules/
+.next/
+out/
+output/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local env files
+.env*.local
+.env
+
+# Binary media & 3D assets hosted on Cloudflare R2 (`npm run sync:r2`)
+public/crossing/models/
+public/crossing/textures/
+public/crossing/chants/
+public/crossing/lotr-preview.mp3
+public/crossing/lotr-compare-hd.mp4
+
+# Scratch / OS / editor files
+.DS_Store
+*.bak
+*.log
+tmp/

@@ -1,0 +1,44 @@
+# LOTR: Middle-earth (WebGPU World & Isengard Cinema)
+
+A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-synced *The Two Towers* Isengard Muster cinema (up to 1,000,000 animated Uruk-hai below the Tower of Orthanc) with a **single unified, chunk-streamed Middle-earth continent** spanning Isengard, Fangorn, Helm's Deep, Edoras, Minas Tirith, Osgiliath, Minas Morgul, Mount Doom, Barad-dûr, and beyond.
+
+## Highlights
+
+- **Unified HD Middle-earth World**: HD Isengard sits at world origin `(0, 0, 0)` inside the full continental landscape — no separate map split. Web Worker concentric clipmap terrain streaming (`25–160 km` live Render Distance slider) with automatic HD Isengard GPU army culling beyond `6.2 km` (`60 FPS` in Gondor & Mordor).
+- **Cinema-Scale Relief & Sightlines**: Compressed horizontal geography (`WORLD_KM_TO_M = 220`, ~4.55×) paired with dramatic alpine elevations (`3,872m` Misty Mountains, `2,584m` vertical Mount Mindolluin cliff behind Minas Tirith, `3,205m` obsidian Mount Doom with lava channels and `5.5 km` fiery ash plume, `1,350m` Barad-dûr).
+- **1:1 Isengard Muster Cinema**: 15-shot film timeline synchronized to *The Two Towers*, museum-grade STL Tower of Orthanc (`126,731` tris), live GPU strand hair, Rembrandt cinema LookDev, live 35mm lens selector (`18–135mm`), and GPU **Formation Grouping Dial** (`0–100%`).
+- **Zero-Config R2 Asset Streaming**: All binary `.glb` models, `.webp` PBR textures, spatial war-chant audio, soundtrack, and 1080p film compare video stream directly from Cloudflare R2 (`https://assets.shardsofstone.com/crossing/...`). Local override available via `?localAssets=1`.
+
+## Quick Start
+
+```bash
+npm install
+npm run dev
+```
+
+Open [http://localhost:3055](http://localhost:3055) in a WebGPU-capable browser (Chrome / Edge / Safari Technology Preview).
+
+- `/` (and `/muster-lab`) — Unified Middle-earth World & Isengard Muster Cinema
+- `/atlas` (and `/muster-lab/atlas`) — Standalone Continental Relief Atlas
+
+## Scripts
+
+```bash
+npm run dev         # Start Next.js dev server on http://localhost:3055
+npm run build       # Production Next.js build
+npm run typecheck   # TypeScript strict check
+npm test            # Run all unit tests (engine, terrain, world, timing, army)
+npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary assets to R2
+```
+
+## Architecture
+
+- `src/app/muster-lab/` — React HUD (`MusterLab.tsx`), continental 3-scope minimap (`IsengardMinimap.tsx`), film timeline (`filmTiming.ts`), and standalone atlas view (`MusterWorld.tsx`).
+- `public/crossing/` — React-free Three.js WebGPU ES modules:
+  - `army.mjs`, `muster.mjs` — 1M-soldier GPU impostor/meshlet army, Saruman & Gríma staging, 15-shot cinema director.
+  - `middleEarthTerrain.mjs`, `middleEarthStream.mjs`, `middleEarthWorld.mjs` — Continental heightfield, Web Worker clipmap chunk streaming, triplanar PBR terrain, and landmark ensembles (Minas Tirith, Osgiliath, Barad-dûr, Mount Doom, Helm's Deep, Edoras, etc.).
+  - `isengardArchitecture.mjs`, `isengardCaverns.mjs`, `isengardLandscape.mjs`, `orthancChamber.mjs` — High-detail Isengard valley, Ring Wall, subterranean forge caverns, hydro-dam, and Orthanc interior.
+  - `crossingAssets.mjs` — R2 CDN asset resolver with content-hash cache-busting stamps.
+- `public/crossing/atlas/` — Pre-baked compact landmark `.dat` meshes (`barad.dat`, `minas.dat`, `helms-deep.dat`, `edoras.dat`, `weathertop.dat`).
+- `public/vendor/` — Vendored Three.js WebGPU, Meshopt/KTX2 loaders, and Takram atmosphere assets.
+- `docs/LOCATIONS_REFERENCE_BIBLE.md` & `docs/locations_reference.json` — Complete architectural, elevation, lighting, and visual reference bible across *The Lord of the Rings* films, *The Hobbit*, and Amazon Prime's *The Rings of Power*.

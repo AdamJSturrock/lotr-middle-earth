@@ -1,0 +1,323 @@
+import { THREE, OrbitControls } from '../vendor/crossing-cf7c979f.mjs';
+import { makeSurface } from './atlasSurface.mjs';
+import { createPaths } from './atlasPaths.mjs';
+import { createJourneyLine, deepingJourney } from './atlasJourney.mjs';
+import { roads } from './atlasRoads.mjs';
+import { createVolcano } from './atlasVolcano.mjs';
+import { places } from './atlasPlaces.mjs';
+import { createWoodland } from './atlasForest.mjs';
+import { rivers } from './atlasWaters.mjs';
+import { sample } from './atlasTerrain.mjs';
+import { createSites, releaseTree } from './atlasSites.mjs';
+export { places };
+
+const { sin, cos, min, max, hypot } = Math;
+const { uniform, positionWorldDirection, smoothstep, mix, mx_noise_float } = THREE.TSL;
+const { clamp, degToRad, lerp } = THREE.MathUtils;
+const keyPlaces = ['isengard', 'barad-dur', 'minas-tirith', 'shire', 'rivendell', 'erebor',
+  'mirkwood', 'grey-havens', 'sea-of-rhun', 'moria', 'umbar', 'helms-deep', 'fangorn', 'mount-doom'];
+
+// At map scales, a physical river is less than a pixel wide. A second thin
+// stroke keeps the same channels readable from orbit without widening them.
+function chart(scene, labels, go) {
+  const points = [];
+  for (const { points: path } of rivers) for (let i = 1; i < path.length; i++) {
+    for (const [x,z,y] of [path[i-1], path[i]]) points.push(x, y + .003, z);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  const ink = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+    color: 0x76cddc, depthWrite: false, transparent: true, depthTest: false, fog: false,
+  }));
+  ink.renderOrder = 1;
+  scene.add(ink);
+  const order = [...new Set([...keyPlaces, ...places.map(p => p.id)])];
+  const markers = order.map(id => {
+    const p = places.find(o => o.id === id);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = p.name;
+    button.className = 'atlas-pin';
+    button.addEventListener('click', () => go(id));
+    labels.appendChild(button);
+    return { button, id, anchor: new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z), width: p.name.length * 7.5 + 23 };
+  });
+  const v = new THREE.Vector3();
+  return (camera, range, tilt, w, h) => {
+    ink.visible = range > 12 && tilt < 1.05;
+    ink.material.opacity = .78 * THREE.MathUtils.smoothstep(range, 12, 85) * (1 - THREE.MathUtils.smoothstep(tilt, .63, 1.05));
+    const boxes = [];
+    for (const {button, anchor, width, id} of markers) {
+      if (range < 35 || tilt > 1.14) { button.hidden = true; continue; }
+      v.copy(anchor).project(camera);
+      const x = (1 + v.x) * .5 * w, y = (1 - v.y) * .5 * h;
+      const collides = (tx, ty) => boxes.some(b => b.x < tx + width && b.x + b.width > tx && Math.abs(b.y-ty) < 31);
+      const west = id === 'minas-tirith';
+      let left = west ? x - width + 16 : x;
+      if (collides(left, y)) left = west ? x : x - width + 16;
+      button.hidden = v.z < -1 || v.z > 1 || left < 15 || left > w - width - 8 || y < 108 || y > h - 89 ||
+        collides(left, y);
+      if (button.hidden) continue;
+      button.dataset.side = left === x ? 'east' : 'west';
+      boxes.push({x:left, y, width});
+      button.style.transform = 'translate(' + Math.round(left-8) + 'px,' + Math.round(y-13) + 'px)';
+    }
+  };
+}
+
+export async function mountWorld({canvas, labels, place, onView, signal}) {
+  const lifetime = new AbortController();
+  const renderer = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
+  renderer.setPixelRatio(min(devicePixelRatio, 1.8));
+  renderer.shadowMap.enabled = true;
+  try {
+    await renderer.init();
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
+  if (signal.aborted) {
+    renderer.dispose();
+    return {go() {}, dispose() {}};
+  }
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(43, 1, .0001, 5000);
+  const orbit = new OrbitControls(camera, canvas);
+  orbit.screenSpacePanning = false;
+  orbit.minDistance = .055;
+  orbit.maxPolarAngle = 1.51;
+  orbit.minPolarAngle = .001;
+  orbit.zoomSpeed = 1.8;
+  const center = orbit.target;
+  const t = uniform(0);
+  const air = uniform(new THREE.Color(0xcddcd7));
+  const zenith = uniform(new THREE.Color(0x3e6c96));
+  const dir = positionWorldDirection;
+  const cloudPoint = dir.div(dir.y.max(.05).add(.15));
+  const cumulus = mx_noise_float(cloudPoint.mul(2.1)).mul(.65)
+    .add(mx_noise_float(cloudPoint.mul(6.8)).mul(.23))
+    .add(mx_noise_float(cloudPoint.mul(28)).mul(.08));
+  scene.backgroundNode = mix(air, zenith, smoothstep(.01, .85, dir.y))
+    .add(smoothstep(.02,.45,cumulus).mul(.32).mul(smoothstep(.01,.22,dir.y)));
+  const fog = new THREE.FogExp2(0xcddcd7, .02);
+  scene.fog = fog;
+  const sky = new THREE.HemisphereLight(0xe0efff, 0xc8a982, 1.34);
+  const sun = new THREE.DirectionalLight(0xffebba, 2.1);
+  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.normalBias = .00048;
+  sun.shadow.bias = -.00014;
+  sun.castShadow = true;
+  scene.add(sun, sun.target, sky);
+  const {surface, weight} = makeSurface(t);
+  scene.add(surface);
+  const trees = createWoodland(scene, sample);
+  const doom = createVolcano(scene, t);
+  const network = createPaths(scene, roads, sample);
+  let error = '', active = '', dirty = true;
+  const report = message => { error = message; dirty = true; };
+  const sites = createSites(scene, t, lifetime.signal, report);
+  let trail, routeFraction = 0;
+  const plot = chart(scene, labels, go);
+  const worker = new Worker(new URL('./atlasStream.mjs', import.meta.url), {type: 'module'});
+  let loaded, pending, dead = false;
+  worker.onerror = event => { report(event.message || 'Terrain streaming unavailable'); dead = true; };
+  worker.onmessage = ({data}) => {
+    const {request, positions, colors, cover, indices} = data;
+    pending = null;
+    dirty = true;
+    const ratio = orbit.getDistance() / request.range;
+    if (hypot(request.x - center.x, request.z - center.z) > request.range * 1.5 || ratio > 6 || ratio < .16) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('landCover', new THREE.BufferAttribute(cover, 4, true));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.computeVertexNormals();
+    surface.geometry.dispose();
+    surface.geometry = geo;
+    surface.visible = true;
+    loaded = request;
+  };
+  function stream(range) {
+    if (dead || pending) return;
+    if (loaded && range > loaded.range * .56 && range < loaded.range * 1.72 &&
+        hypot(loaded.x - center.x, loaded.z - center.z) < .23 * range) return;
+    pending = {x:center.x, z:center.z, range, half: range > 400 ? 192 : range > 24 ? 104 : 72};
+    worker.postMessage(pending);
+  }
+  let w, h, lastTime, lastStats = 0, frameId, needsStats = true;
+  const keys = new Set();
+  const temp = {};
+  const offset = new THREE.Vector3();
+  function size() {
+    w = max(1, canvas.clientWidth);
+    h = max(1, canvas.clientHeight);
+    renderer.setSize(w, h, false);
+    camera.aspect = w/h;
+    orbit.maxDistance = max(4400, 4200 / camera.aspect);
+    dirty = true;
+  }
+  size();
+  const scale = Math.tan(degToRad(camera.fov / 2));
+  const resize = new ResizeObserver(() => {
+    const previousAspect = camera.aspect;
+    size();
+    if (active && Math.abs(camera.aspect - previousAspect) > .2) go(active);
+  });
+  resize.observe(canvas);
+  // Radius, elevation, azimuth (from south), and orbit pivot relative to
+  // local ground. Both building heights and distances use the map scale.
+  const views = {
+    'helms-deep': [.585, 22, 192, .035],
+    edoras: [.567, 28, -21, .035],
+    weathertop: [.139, 28, 22, .007],
+    isengard: [1.53, 18, 23, .072],
+    'minas-tirith': [1.39, 18, 104, .295],
+    'barad-dur': [2.34, 10, -119, .675],
+    'mount-doom': [8.6, 16, -45, .16],
+    fangorn: [.195, 14, 36, .025],
+    mirkwood: [.49, 17, 15, .024],
+    lorien: [.42, 17, 21, .023],
+  };
+  let lift = 0, previousCrown = 0;
+  function go(id, fraction = routeFraction) {
+    const route = id === 'deeping-road';
+    if (route) {
+      trail ??= createJourneyLine(scene);
+      routeFraction = clamp(fraction, 0, 1);
+    }
+    if (trail) trail.visible = route;
+    const point = route ? deepingJourney(routeFraction) : null;
+    const p = route ? { ...point, id } : places.find(v => v.id === id);
+    const [radius, elevation, angle, dy] = route
+      ? [lerp(.67, 4, THREE.MathUtils.smoothstep(Math.min(point.km, point.total - point.km), 0, 4)),
+         38, THREE.MathUtils.radToDeg(Math.atan2(-point.dx, -point.dz)) + 18, .026]
+      : !p ? [max(3160, 3520 / camera.aspect), 87, 0, 0]
+      : views[id] ?? [p.range, 33, 17, 0];
+    const range = p ? radius * clamp(.59 / camera.aspect, 1, 2.5) : radius;
+    const x = p?.x ?? 12, z = p?.z ?? -95;
+    active = p?.id ?? 'overview';
+    lift = dy;
+    previousCrown = 0;
+    const a = degToRad(angle), b = degToRad(elevation);
+    center.set(x, sample(x,z,temp).y + dy, z);
+    camera.position.set(range * sin(a) * cos(b), range * sin(b), range * cos(a) * cos(b)).add(center);
+    orbit.update();
+    if (!loaded || hypot(loaded.x-x,loaded.z-z) > range * 2) { surface.visible = false; loaded = null; }
+    dirty = true;
+    stream(range);
+  }
+  go(place);
+  const opts = {signal: lifetime.signal};
+  window.addEventListener('keydown', e => {
+    if (e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return;
+    if (['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(e.code)) keys.add(e.code);
+  }, opts);
+  window.addEventListener('keyup', e => keys.delete(e.code), opts);
+  window.addEventListener('blur', () => keys.clear(), opts);
+  orbit.addEventListener('change', () => { dirty = true; });
+  const cold = new THREE.Color(0xcddcd7), ember = new THREE.Color(0x875a48);
+  const blue = new THREE.Color(0x38668f), smoke = new THREE.Color(0x30293a);
+  function frame(now) {
+    const dt = min(.08, (now - (lastTime ?? now)) / 1000);
+    lastTime = now;
+    t.value += dt;
+    const dist = orbit.getDistance();
+    if (keys.size) {
+      const yaw = orbit.getAzimuthalAngle();
+      const speed = dist * dt * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.6 : .53);
+      const dx = (Number(keys.has('KeyD')) - Number(keys.has('KeyA'))) * speed;
+      const dz = (Number(keys.has('KeyS')) - Number(keys.has('KeyW'))) * speed;
+      offset.set(dx * cos(yaw) + dz * sin(yaw), 0, dz * cos(yaw) - dx * sin(yaw));
+      camera.position.add(offset);
+      center.add(offset);
+      dirty = true;
+    }
+    if (dirty) {
+      offset.copy(camera.position).sub(center);
+      center.x = clamp(center.x, -1350, 1550);
+      center.z = clamp(center.z, -1460, 1250);
+      // Undo the previous lens offset before measuring deliberate panning.
+      center.x -= previousCrown * .268;
+      center.z -= previousCrown * .148;
+      const p = active === 'deeping-road' ? deepingJourney(routeFraction) : places.find(p => p.id === active);
+      if (p && hypot(p.x - center.x, p.z - center.z) > min(.3, dist * .13)) {
+        active = '';
+        if (trail) trail.visible = false;
+        lift = 0;
+      }
+      // Once the camera reaches the tower, orbit the Eye instead of the
+      // midpoint of a blank wall. Scrolling out returns to the whole tower.
+      const crown = active === 'barad-dur' ? 1 - THREE.MathUtils.smoothstep(dist, .23, 1.85) : 0;
+      previousCrown = crown;
+      center.x += .268 * crown;
+      center.z += .148 * crown;
+      center.y = sample(center.x,center.z,temp).y + lerp(lift, 1.342, crown);
+      camera.position.addVectors(center, offset);
+      camera.position.y = max(camera.position.y, sample(camera.position.x,camera.position.z,temp).y + .014);
+      orbit.update();
+      const range = orbit.getDistance();
+      if (active === 'overview' && range < 900) active = '';
+      camera.near = max(.0001, range * .001);
+      camera.far = max(120, 14 * range);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      stream(range);
+      sites.update(center.x, center.z, range);
+      doom.update(center.x, center.z, range);
+      network.update(center.x, center.z, range, orbit.getPolarAngle());
+      const ash = 1 - THREE.MathUtils.smoothstep(hypot(center.x-677,center.z-297), 110, 226);
+      fog.density = 1.32 / max(25, 7.5 * range) * (1 - THREE.MathUtils.smoothstep(range, 24, 500));
+      fog.color.copy(cold).lerp(ember, ash);
+      air.value.copy(fog.color);
+      zenith.value.copy(blue).lerp(smoke, ash);
+      sky.intensity = lerp(1.18, 1.64, ash);
+      sun.color.setHex(0xffedd5).lerp(ember, ash * .26);
+      weight.value = 1 - THREE.MathUtils.smoothstep(range, 2, 12);
+      const span = clamp(range, 1.2, 3.8);
+      sun.target.position.copy(center);
+      sun.position.set(lerp(2.1, -4.6, ash), 3.1, 4.8).add(center);
+      const sc = sun.shadow.camera;
+      Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
+      sc.updateProjectionMatrix();
+      plot(camera, range, orbit.getPolarAngle(), w, h);
+      dirty = false;
+      needsStats = true;
+    }
+    // The foreground needs the most detailed crowns. Keep the stream
+    // centred near the camera for low flyovers rather than the far pivot.
+    const focus = THREE.MathUtils.smoothstep(orbit.getDistance(), .18, .85);
+    const eyeX = lerp(center.x, camera.position.x, 1 - focus);
+    const eyeZ = lerp(center.z, camera.position.z, 1 - focus);
+    trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y);
+    renderer.render(scene, camera);
+    if (needsStats && now - lastStats > 160) {
+      needsStats = false;
+      lastStats = now;
+      const road = active === 'deeping-road' ? deepingJourney(routeFraction) : null;
+      onView({ id:active, road, altitude:camera.position.y, distance:hypot(center.x, center.z),
+        bearing:(360 - THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle())) % 360,
+        kmPerPixel: 2 * orbit.getDistance() * scale / h, busy:!!pending, error });
+    }
+    frameId = requestAnimationFrame(frame);
+  }
+  frameId = requestAnimationFrame(frame);
+  return {
+    go,
+    dispose() {
+      lifetime.abort();
+      cancelAnimationFrame(frameId);
+      worker.terminate();
+      resize.disconnect();
+      orbit.dispose();
+      labels.replaceChildren();
+      sites.dispose();
+      trees.dispose();
+      doom.dispose();
+      network.dispose();
+      sun.shadow.dispose();
+      releaseTree(scene);
+      renderer.dispose();
+    },
+  };
+}

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Crossing GPU Army Offline Baker</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+    canvas { display: block; width: 256px; height: 256px; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="256" height="256"></canvas>
+  <script type="module">
+    import { THREE, GLTFLoader } from '/vendor/crossing-cf7c979f.mjs';
+    import { KTX2Loader, MeshoptDecoder } from '/vendor/crossing-loaders-d410a21c.mjs';
+    import { bakeUnitForExport } from '/crossing/army.mjs';
+    import { units } from '/crossing/armyUnits.mjs';
+
+    function toUint8Array(buf) {
+      if (buf instanceof Uint8Array) return buf;
+      if (ArrayBuffer.isView(buf)) {
+        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      }
+      if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+      throw new TypeError(`Expected ArrayBuffer or ArrayBufferView, got ${Object.prototype.toString.call(buf)}`);
+    }
+
+    async function uploadBytes(key, filename, body, contentType = 'application/octet-stream') {
+      const url = `/__upload/${encodeURIComponent(key)}/${encodeURIComponent(filename)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Upload failed for ${key}/${filename}: HTTP ${res.status} ${text}`);
+      }
+      return res.json();
+    }
+
+    async function describeAdapter() {
+      try {
+        const adapter = await navigator.gpu?.requestAdapter();
+        if (!adapter) return { adapter: '', fallback: false };
+        const info = adapter.info ?? (await adapter.requestAdapterInfo?.()) ?? {};
+        const parts = [info.vendor, info.architecture, info.device, info.description]
+          .filter((s) => typeof s === 'string' && s.length > 0);
+        return {
+          adapter: [...new Set(parts)].join(' / '),
+          fallback: !!(adapter.isFallbackAdapter ?? info.isFallbackAdapter),
+        };
+      } catch {
+        return { adapter: '', fallback: false };
+      }
+    }
+
+    let renderer = null;
+    let ktx2 = null;
+    let loader = null;
+
+    window.__getUnitKeys = () => Object.keys(units);
+
+    window.__bakeUnit = async (key, opts = {}) => {
+      if (!renderer || !loader) {
+        throw new Error('Bake driver not initialized.');
+      }
+      const unit = units[key];
+      if (!unit) {
+        throw new Error(`Unknown army unit "${key}". Available: ${Object.keys(units).join(', ')}`);
+      }
+      if (typeof bakeUnitForExport !== 'function') {
+        throw new Error('public/crossing/army.mjs does not export bakeUnitForExport.');
+      }
+
+      const shadows = opts.shadows !== false;
+      const tBake0 = performance.now();
+      let result = await bakeUnitForExport(renderer, loader, key, unit, {
+        shadows,
+        cell: opts.cell,
+        shadowCell: opts.shadowCell,
+        strikes: opts.strikes,
+        falls: opts.falls,
+        motionShare: opts.motionShare,
+        meshlets: opts.meshlets !== false,
+      });
+      const bakeMs = Math.round(performance.now() - tBake0);
+
+      const tUp0 = performance.now();
+      const manifestText = `${JSON.stringify(result.manifest, null, 2)}\n`;
+      const manifestRes = await uploadBytes(key, 'manifest.json', manifestText, 'application/json; charset=utf-8');
+
+      const binBytes = toUint8Array(result.bin);
+      const binRes = await uploadBytes(key, 'data.bin', binBytes);
+
+      const colourBytes = toUint8Array(result.colour.rgba);
+      const colourRes = await uploadBytes(key, 'colour.rgba', colourBytes);
+
+      const motionBytes = toUint8Array(result.motion.rgba);
+      const motionRes = await uploadBytes(key, 'motion.rgba', motionBytes);
+
+      let shadowSummary = null;
+      if (result.shadow && result.shadow.rgba) {
+        const shadowBytes = toUint8Array(result.shadow.rgba);
+        const shadowRes = await uploadBytes(key, 'shadow.rgba', shadowBytes);
+        shadowSummary = {
+          width: result.shadow.width,
+          height: result.shadow.height,
+          bytes: shadowRes.bytes,
+        };
+      }
+      const uploadMs = Math.round(performance.now() - tUp0);
+
+      const summary = {
+        key,
+        bakeMs,
+        uploadMs,
+        manifestBytes: manifestRes.bytes,
+        binBytes: binRes.bytes,
+        colour: {
+          width: result.colour.width,
+          height: result.colour.height,
+          bytes: colourRes.bytes,
+        },
+        motion: {
+          width: result.motion.width,
+          height: result.motion.height,
+          bytes: motionRes.bytes,
+        },
+        shadow: shadowSummary,
+      };
+
+      // Drop large buffer references before returning so GC can reclaim them between units.
+      result = null;
+      return summary;
+    };
+
+    window.__disposeBakeDriver = () => {
+      try { ktx2?.dispose?.(); } catch {}
+      try { renderer?.dispose?.(); } catch {}
+      ktx2 = null;
+      renderer = null;
+      loader = null;
+    };
+
+    (async () => {
+      try {
+        const canvas = document.getElementById('stage');
+        // Match public/crossing/army.mjs renderer settings exactly so baked
+        // atlases match live bakes pixel-for-pixel.
+        renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        await renderer.init();
+        if (!renderer.backend?.isWebGPUBackend) {
+          throw new Error('The GPU army baker requires WebGPU.');
+        }
+        ktx2 = new KTX2Loader().setTranscoderPath('/basis/').detectSupport(renderer);
+        loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
+        window.__bakeDriverInfo = await describeAdapter();
+        window.__bakeDriverReady = true;
+      } catch (err) {
+        window.__bakeDriverError = String(err?.stack || err);
+      }
+    })();
+  </script>
+</body>
+</html>

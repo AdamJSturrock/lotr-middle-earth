@@ -1,0 +1,128 @@
+import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { crossingAssetUrl } from './crossingAssets.mjs';
+
+const {
+  Fn, If, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry,
+  normalWorldGeometry, positionView, positionWorld, smoothstep, struct, texture,
+  transformNormalByViewMatrix, uniform, vec2, vec3,
+} = THREE.TSL;
+
+// Albedos are sRGB, while the worker's biome colours and Three's lighting are
+// linear. Centre each channel on its measured mean and compress bright flecks.
+function modulation(rgb, mean) {
+  const c = new THREE.Color(mean);
+  const ratio = rgb.div(vec3(c.r, c.g, c.b)).sqrt().clamp(.35, 1.85);
+  return mix(vec3(ratio.dot(vec3(.24, .65, .11))), ratio, .28);
+}
+
+function stone(map, p, axes) {
+  return texture(map, p.zy).rgb.mul(axes.x)
+    .add(texture(map, p.xz).rgb.mul(axes.y))
+    .add(texture(map, p.xy).rgb.mul(axes.z));
+}
+
+// Coordinates are kilometres. Filter each wave out before its crests are
+// subpixel, including on distant water visible from a low camera.
+function ripples(p, time, footprint, bend) {
+  const wave = (x, z, wavelength, speed, phase) => {
+    const direction = vec2(x, z);
+    const angle = p.dot(direction).mul(2 * Math.PI / wavelength).add(phase).sub(time.mul(speed));
+    const fade = smoothstep(wavelength * .13, wavelength * .45, footprint).oneMinus();
+    return direction.mul(angle.cos().mul(fade));
+  };
+  const swell = wave(.42, .91, .022, 1.45, bend.mul(4));
+  const chop = wave(-.64, .77, .0073, 2.7, swell.y.mul(1.6).add(bend.mul(7)));
+  return swell.mul(.045).add(chop.mul(.067))
+    .add(wave(.19, .98, .0026, 4.1, chop.x.mul(2)).mul(.052));
+}
+
+export function makeSurface(time) {
+  const loader = new THREE.TextureLoader();
+  function tile(path) {
+    const map = loader.load(crossingAssetUrl(path));
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.anisotropy = 4;
+    return map;
+  }
+  const ground = tile('textures/isengard_ground_albedo.webp');
+  const alpine = tile('textures/alpine_rock_albedo.webp');
+  const obsidian = tile('textures/obsidian_stone_albedo.webp');
+  const material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .89 });
+  material.addEventListener('dispose', () => {
+    ground.dispose();
+    alpine.dispose();
+    obsidian.dispose();
+  });
+
+  const weight = uniform(1);
+  const cover = attribute('landCover', 'vec4');
+  const Surface = struct({ tint: 'vec3', rough: 'float', direction: 'vec3' });
+  const detail = Fn(() => {
+    const n = normalWorldGeometry;
+    const result = Surface(vec3(1), float(.89), normalViewGeometry).toVar();
+    // Uniform branch keeps the orbital view on the original vertex palette
+    // and skips all eight filtered samples without divergent derivatives.
+    If(weight.greaterThan(0), () => {
+      const p = positionWorld;
+      const footprint = positionView.fwidth().length();
+      const water = smoothstep(.22, .78, cover.r);
+      const ash = cover.g;
+      const rock = cover.a.max(smoothstep(.08, .48, n.y.oneMinus()));
+      const axes = n.mul(n).mul(n.mul(n));
+      const blend = axes.div(axes.x.add(axes.y).add(axes.z));
+
+      // Shared, continuous warp breaks the texture grid across streamed rings.
+      const domain = p.xz.add(vec2(.42, -.67).mul(p.y));
+      const broad = mx_noise_float(domain.mul(4.3)).mul(smoothstep(.04, .11, footprint).oneMinus());
+      const grain = mx_noise_float(domain.mul(17.7).add(broad.mul(.72)))
+        .mul(smoothstep(.009, .028, footprint).oneMinus());
+      const patch = broad.add(grain.mul(.52));
+      const q = p.add(vec3(broad, grain, broad.sub(grain)).mul(.016));
+      const rotate = (v, a, b) => vec2(v.x.mul(a).sub(v.y.mul(b)), v.y.mul(a).add(v.x.mul(b)));
+      const field = texture(ground, rotate(q.xz, 12.7, -8.3)).rgb;
+      const soil = texture(ground, rotate(q.xz, 69, 78)).rgb;
+      const turf = modulation(mix(field, soil, .55), 0x4e585a);
+      const dry = smoothstep(-.4, .52, patch);
+      const meadow = mix(vec3(1), turf, .56).mul(mix(vec3(.63, .83, .8), vec3(1.39, 1.13, 1.09), dry));
+      const granite = modulation(stone(alpine, q.mul(18), blend), 0x43453f);
+      const basalt = modulation(stone(obsidian, q.mul(37), blend), 0x202929);
+      const bed = mix(meadow, granite, rock);
+      const cinder = mix(granite, basalt, .74).mul(vec3(.98, .95, .94).add(patch.mul(.17)));
+      const bare = mix(bed, cinder, ash);
+      const scour = smoothstep(-.28, .47, grain.sub(granite.g.mul(.35)).add(.21));
+      const snow = vec3(1.02, 1.025, 1.03).sub(vec3(.21, .17, .12).mul(scour));
+      const land = mix(bare, snow, cover.b);
+      const landRough = mix(mix(.93, .81, rock).sub(ash.mul(.13)), .86, cover.b)
+        .add(land.g.oneMinus().mul(.13)).clamp(.53, .98);
+
+      const slope = ripples(p.xz, time, footprint, patch);
+      const sheen = slope.y.mul(1.45).add(slope.x.mul(.75));
+      const lake = vec3(1).add(sheen).add(broad.mul(.09));
+      const tint = mix(land, lake, water);
+      const rough = mix(landRough, sheen.mul(.24).add(.29), water);
+      result.get('tint').assign(mix(vec3(1), tint, weight));
+      result.get('rough').assign(mix(.89, rough, weight));
+      // Reuse the filtered albedo for shallow relief without extra map reads.
+      // View-space differences retain precision far from the atlas origin.
+      const dx = positionView.dFdx();
+      const dy = positionView.dFdy();
+      const relief = dx.mul(land.g.dFdx()).add(dy.mul(land.g.dFdy()))
+        .div(footprint.max(.00001)).mul(mix(.31, .68, rock))
+        .mul(smoothstep(.0006, .005, footprint).oneMinus());
+      const waveNormal = transformNormalByViewMatrix(n.add(vec3(slope.x, 0, slope.y)), cameraViewMatrix);
+      const localNormal = mix(normalViewGeometry.sub(relief), waveNormal, water);
+      result.get('direction').assign(mix(normalViewGeometry, localNormal, weight).normalize());
+    });
+    return result;
+  })();
+  material.colorNode = detail.get('tint');
+  material.roughnessNode = detail.get('rough');
+  material.normalNode = detail.get('direction');
+  const surface = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  surface.visible = false;
+  surface.receiveShadow = true;
+  return { surface, weight };
+}
