@@ -976,7 +976,7 @@ export function createMuster(count) {
   const torchField = createMusterTorchField();
   torchField.setup({ idNode: torchRanks.idNode, place, travel, clock: envTime, limit: torchLimit });
   const view = {
-    formationTexture, anchorOf, place,
+    formationTexture, anchorOf, place, travel,
     torchRanks, torchLimit, torchRank: torchRanks.rank, torchRankCPU: torchRanks.rankCPU,
     torchField,
     // Remove only the common march displacement, retaining each soldier's jitter.
@@ -2247,6 +2247,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     // Keep nightTorches lights permanently visible = true with intensity = 0 outside Isengard so WebGPU LightsNode NEVER recompiles!
     if (plan) plan.view.torchLimit.value = sideScene || nightTorches.torchPercent === null ? -1 : nightTorches.torchCount;
     nightTorches.update((sideScene || !inIsengard) ? 0 : isengardTorchInt, camera, envT, !sideScene && inIsengard, evalTorchPos, armyMarchDist);
+    nightTorches.computeFlames(renderer, camera, armyMarchDist);
     plan?.view.torchField.update(nightTorches.torchBearers, nightTorches.intensityU.value);
     if (!sideScene && inIsengard && nightTorches.intensityU.value > 0.005) plan?.view.torchField.compute(renderer);
 

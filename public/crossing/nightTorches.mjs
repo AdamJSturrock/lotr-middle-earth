@@ -3,6 +3,7 @@
 // cylindrical rising fluid flame cards, forged wrought-iron cages, rising
 // ember sparks, ground glow, and a fixed pool of source-bound point lights).
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { createTorchLod, detailShare } from './torchLod.mjs';
 import { unitRoll } from './armyUnits.mjs';
 import { formationAnchor, TICKS_PER_METRE } from './musterFormation.mjs';
 
@@ -239,6 +240,7 @@ export function createTorchSystem({
   soldierTorchPosNodeFn = null, // Optional TSL Fn(aSoldierId, aRoot, clock) -> vec4(worldX, worldY, worldZ, vis) for live GPU army torchbearers!
   soldierGroundYNodeFn = null, // Optional TSL Fn(xz) -> float groundY for army torch ground-glow pools & spark surface alignment!
   poolShadows = null,
+  detailWeight = null,
   fixtureCount = null, // Optional cap on static iron cage fixtures (e.g. architectural landmarks ONLY; army torchbearers carry real Tripo torches!)
   compactCount = null,
   frontCount = null,
@@ -304,7 +306,7 @@ export function createTorchSystem({
       const isSold = aSoldierId.greaterThanEqual(0.0);
       return vec4(
         select(isSold, sold.xyz, aRoot.xyz),
-        select(isSold, sold.w, float(1.0)),
+        select(isSold, detailWeight ? sold.w.mul(detailWeight(aRoot.xz)) : sold.w, float(1.0)),
       ).toVar();
     }
     return vec4(marchPosNodeFn ? marchPosNodeFn(aRoot, aMarch, clock) : aRoot.xyz, float(1.0)).toVar();
@@ -711,7 +713,8 @@ export function createTorchSystem({
       ? select(spSoldierIdAttr.greaterThanEqual(0.0), soldierGroundYNodeFn(vec2(rawBaseRoot.x, rawBaseRoot.z)), float(0.0))
       : float(0.0);
     const baseRoot = vec3(rawBaseRoot.x, rawBaseRoot.y.add(spSoldGY), rawBaseRoot.z).toVar();
-    const spVis = float(1.0);
+    const spVis = detailWeight
+      ? select(spSoldierIdAttr.greaterThanEqual(0), detailWeight(spRootAttr.xz), float(1)) : float(1);
     const age = fract(clock.mul(spSeedAttr.y).add(spSeedAttr.x));
     const rise = age.pow(0.84).mul(spSeedAttr.z);
     // Deterministic per-spark nozzle spread so live soldier torches emit an organic plume rather than a single pinpoint
@@ -1181,14 +1184,14 @@ function createMusterContacts(view, capacity) {
   return { mesh, ids, dispose() { geometry.dispose(); material.dispose(); } };
 }
 
-// One camera-facing triangle per selected bearer, animated independently on
-// the GPU. Close torches use the detailed flame, spark and shadow renderer.
+// One triangle per visible group or resolved bearer. A GPU-written indirect
+// count keeps the draw proportional to the active levels, without readback.
 function createDistantFlames(view, clock, intensity, socket) {
   const { instanceIndex, cameraWorldMatrix, cameraProjectionMatrix, viewportSize, hash } = THREE.TSL;
-  const center = uniform(new THREE.Vector2());
-  const radius = uniform(0);
+  const lod = createTorchLod(view, clock);
   const fraction = uniform(0);
   const geometry = new THREE.BufferGeometry();
+  geometry.setIndirect(lod.args);
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 0, 1.55, 0], 3));
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -1196,30 +1199,34 @@ function createDistantFlames(view, clock, intensity, socket) {
   const radiance = varyingProperty('vec3', 'musterFire');
   const local = varyingProperty('vec2', 'musterFireUv');
   material.positionNode = Fn(() => {
-    const id = view.torchRanks.idNode(instanceIndex).toVar();
-    const root = view.place(id).toVar();
+    const sprite = lod.sprites.element(instanceIndex).toVar();
+    const id = uint(sprite.w.max(0));
+    const root = sprite.xy.add(vec2(0, view.travel)).toVar();
     const eye = vec3(root.x, 2.25, root.y).sub(cameraPosition);
     const d = length(eye).max(0.01).toVar();
     const phase = hash(id.add(uint(503))).mul(6.283).toVar();
-    const pulse = sin(clock.mul(9.1).add(phase)).mul(0.2).add(0.86).toVar();
+    const pulse = select(sprite.w.lessThan(0), float(0.86),
+      sin(clock.mul(9.1).add(phase)).mul(0.2).add(0.86)).toVar();
     const pos = vec3(root.x, pulse.mul(0.20).add(2.18), root.y).toVar();
     If(d.lessThan(80), () => {
       // Use the very same animated cup as the detailed flame near the lens.
-      pos.assign(socket(float(id), root, clock).xyz.add(vec3(0, 0.14, 0)));
+      const cup = socket(float(id), root, clock).xyz.add(vec3(0, 0.14, 0));
+      pos.assign(mix(cup, pos, smoothstep(60, 80, d)));
     });
     const projection = viewportSize.y.mul(cameraProjectionMatrix.element(1).y).max(1);
     const metres = d.mul(2).div(projection).toVar();
     const width = max(0.115, metres.mul(0.94)).min(1.1).toVar();
     const height = max(width, pulse.mul(0.28));
-    const offset = view.anchorOf(id).sub(center);
-    const detail = max(abs(offset.x), abs(offset.y)).lessThanEqual(radius);
-    const visible = select(detail.and(radius.greaterThan(0)), float(0), float(1));
+    // Spread bright groups across more pixels. The inverse area multiplier
+    // preserves the summed contribution in the additive flame pass.
+    const scale = sprite.z.max(1).min(9).sqrt().toVar();
+    const energy = sprite.z.div(scale.mul(scale));
     // Limit the brightness of subpixel flames as more converge in a pixel.
     const falloff = float(1).div(float(1).add(fraction.mul(metres.add(0.14)).mul(8)));
-    radiance.assign(vec3(1.45, 0.30, 0.028).mul(pulse).mul(intensity).mul(falloff));
+    radiance.assign(vec3(1.45, 0.30, 0.028).mul(energy).mul(intensity).mul(falloff));
     local.assign(positionLocal.xy);
-    return pos.add(cameraWorldMatrix.element(0).xyz.mul(positionLocal.x.mul(width).mul(visible)))
-      .add(cameraWorldMatrix.element(1).xyz.mul(positionLocal.y.mul(height).mul(visible)));
+    return pos.add(cameraWorldMatrix.element(0).xyz.mul(positionLocal.x.mul(width).mul(scale)))
+      .add(cameraWorldMatrix.element(1).xyz.mul(positionLocal.y.mul(height).mul(scale)));
   })();
   const radial = dot(local, local);
   const fire = exp(radial.mul(-3.65));
@@ -1230,7 +1237,7 @@ function createDistantFlames(view, clock, intensity, socket) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
   mesh.visible = false;
-  return { mesh, center, radius, fraction, dispose() { geometry.dispose(); material.dispose(); } };
+  return { mesh, fraction, compute: lod.compute, dispose() { lod.dispose(); geometry.dispose(); material.dispose(); } };
 }
 
 export function createIsengardNightTorches({
@@ -1421,6 +1428,8 @@ export function createIsengardNightTorches({
     lightDecay: 1.52,
     lightBaseIntensity: 58,
     groundGlowScale: 0.58,
+    detailWeight: armyView ? anchor => select(armyView.torchLimit.lessThan(0), float(1),
+      detailShare(anchor, cameraPosition.sub(vec3(0, 0, armyView.travel)))) : null,
     windVec: [-0.22, 0.08],
     soldierTorchPosNodeFn,
     soldierGroundYNodeFn,
@@ -1432,7 +1441,7 @@ export function createIsengardNightTorches({
   let findCasters;
   let shadowsDirty = false;
   let percent = null, limit = -1;
-  let lastX, lastZ;
+  let lastX, lastZ, lastRadius;
   const far = armyView && soldierTorchPosNodeFn
     ? createDistantFlames(armyView, clock, sys.intensityU, soldierTorchPosNodeFn) : null;
   if (far) sys.group.add(far.mesh);
@@ -1455,7 +1464,6 @@ export function createIsengardNightTorches({
     if (far) {
       far.mesh.count = Math.max(0, limit);
       far.mesh.visible = false;
-      far.radius.value = 0;
       far.fraction.value = (percent ?? 0) / 100;
     }
     bind(percent === null ? sampleArmyTorchbearers(layout) : []);
@@ -1466,11 +1474,10 @@ export function createIsengardNightTorches({
     const x = Math.round(camera.position.x / 3) * 3;
     const z = Math.round((camera.position.z - travel) / 3) * 3;
     const radius = Math.abs(camera.position.y - 2) < 45 ? 12 : 0;
-    if (x === lastX && z === lastZ && radius === far.radius.value) return;
+    if (x === lastX && z === lastZ && radius === lastRadius) return;
     lastX = x;
     lastZ = z;
-    far.center.value.set(x, z);
-    far.radius.value = radius;
+    lastRadius = radius;
     const nearby = [];
     let contactCount = 0;
     if (radius && Math.abs(x) < 575 && Math.abs(z) < 575) {
@@ -1497,6 +1504,9 @@ export function createIsengardNightTorches({
     get torchPercent() { return percent; },
     get torchBearers() { return torchBearers; },
     disposeDetails() { far?.dispose(); contacts?.dispose(); },
+    computeFlames(renderer, camera, travel) {
+      if (far?.mesh.visible) far.compute(renderer, camera, travel);
+    },
     update(intensity, camera, animT, allowLights = true, evalPos = null, travel = 0) {
       if (far) {
         far.mesh.visible = limit > 0 && intensity > 0.005 && allowLights;
