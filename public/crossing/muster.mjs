@@ -28,6 +28,7 @@ import { buildIsengardDamAndWater, buildFangornForestAndStumps } from './isengar
 import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
 import { createUnifiedMiddleEarth } from './middleEarthWorld.mjs';
+import { createSierraWater } from './sierraWater.mjs';
 import { WORLD_PLACES, sampleMiddleEarth } from './middleEarthTerrain.mjs';
 import * as isengardCaverns from './isengardCaverns.mjs';
 import {
@@ -1465,6 +1466,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   //    Outer -20m 3D Excavated Mine Shafts/Cranes/Winch Wheels/Kilns, AAA Curved Cyclopean Great Dam of the River Isen
   //    + Animated Fresnel/Beer-Lambert Alpine Reservoir & River Isen, Ancient Multi-Branched Fangorn Forest + Devastated Stumps,
   //    and Glenorchy Southern Alps!
+  // One water state for Isengard and the continent (Original by default, Sierra on request).
+  const water = createSierraWater({ clock });
   const damAndWaterGroup = buildIsengardDamAndWater({
     damStoneAlb,
     damStoneNrm,
@@ -1476,6 +1479,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     cloudShadowNode: cloudShadowAt,
     getTerrainHeight: groundYAt,
     riverCurve: RIVER_ISEN_CURVE,
+    water,
+    env: ENV_U,
   });
   const forestGroup = buildFangornForestAndStumps({
     barkAlb: timberAlb,
@@ -1612,7 +1617,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // 9. Unified HD Middle-earth World (seamless continental terrain, landmarks, ocean & Mordor volcano
   //    mounted directly in the single HD WebGPU scene — completely hidden during Film Script mode!)
   const middleEarth = createUnifiedMiddleEarth({
-    scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U,
+    scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
   });
   let latestWorldInfo = null;
   let inIsengardHD = true;
@@ -2283,6 +2288,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     middleEarth,
     getWorldPlacePose(placeId) { return middleEarth.getPlacePose(placeId); },
     setRenderDistance(meters) { return middleEarth.setRenderDistance(meters); },
+    /** Water look for Isengard and the continent: { style: 'original' | 'sierra', clarity, wind }. */
+    setWater(opts) { return water.set(opts); },
+    getWater() { return water.get(); },
     getWorldState() {
       return {
         ...(latestWorldInfo ?? {
@@ -2317,6 +2325,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         middleEarthDisposed = true;
         middleEarth.dispose();
       }
+      water.dispose();
       focus.reset();
       horizon.dispose();
       grade.dispose();

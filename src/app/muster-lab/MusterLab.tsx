@@ -7,6 +7,11 @@ import IsengardMinimap from './IsengardMinimap';
 import type { MinimapCameraState } from './IsengardMinimap';
 import styles from './muster.module.css';
 import { crowdMotion, FILM, FRAME, HD_CUTS, REFERENCE_DURATION, REFERENCE_START, referenceTime, referenceNotice, stepFrame } from './filmTiming';
+import {
+  DEFAULT_WATER, WATER_CLARITY_PCT, WATER_STYLE_OPTIONS, WATER_WIND_PCT,
+  clarityPct, readWaterParams, windPct, withWater, writeWaterParams,
+} from './waterSettings';
+import type { WaterSettings, WaterStyle } from './waterSettings';
 
 const ASSET_CDN_BASE = (process.env.NEXT_PUBLIC_ASSET_BASE_URL || 'https://assets.shardsofstone.com').replace(/\/+$/, '');
 const mediaUrl = (localPath: string) => {
@@ -318,7 +323,11 @@ type MusterControls = Controls & {
   goWorldPlace?: (placeId: string) => void;
   setRenderDistance?: (km: number) => number | void;
   getWorldState?: () => WorldState | null;
+  setWater?: (opts: Partial<WaterSettings>) => WaterSettings | null;
+  getWater?: () => WaterSettings | null;
 };
+
+type WaterPatch = { style?: WaterStyle; clarityPct?: number; windPct?: number };
 
 type Phase = 'loading' | 'ready' | 'playing' | 'ended';
 
@@ -412,6 +421,8 @@ function MusterCinema() {
   const [activeLoc, setActiveLoc] = useState<string | null>(null);
   const [activeWorldPlace, setActiveWorldPlace] = useState<string | null>(null);
   const [renderDistKm, setRenderDistKm] = useState(RENDER_DIST_DEFAULT_KM);
+  const [waterLook, setWaterLook] = useState<WaterSettings>(DEFAULT_WATER);
+  const waterRef = useRef<WaterSettings>(DEFAULT_WATER);
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const worldPollTickRef = useRef(0);
   const [stats, setStats] = useState<Readout>();
@@ -555,6 +566,22 @@ function MusterCinema() {
   const seekFromLab = useEffectEvent((t: number) => seekTo(t));
   const worldPlaceFromLab = useEffectEvent((id: string) => jumpToWorldPlace(id, { openWorldTab: true, shouldBlur: false }));
   const renderDistFromLab = useEffectEvent((km: number) => applyRenderDistance(km, false));
+  // Engine settings back to HUD state (the engine clamps; fractions stay in sync with the sliders).
+  const syncWater = useCallback((applied: WaterSettings | null | undefined, fallback: WaterSettings) => {
+    const src = applied ?? fallback;
+    const next = withWater(DEFAULT_WATER, { style: src.style, clarityPct: src.clarity * 100, windPct: src.wind * 100 });
+    waterRef.current = next;
+    setWaterLook(next);
+    return next;
+  }, []);
+  const commitWater = useCallback((patch: WaterPatch) => {
+    const wanted = withWater(waterRef.current, patch);
+    const next = syncWater(controls.current?.setWater?.(wanted), wanted);
+    const url = new URL(location.href);
+    writeWaterParams(url, next);
+    history.replaceState(history.state, '', url);
+    return next;
+  }, [syncWater]);
   const clock = useCallback(() => {
     if (scrubAt.current !== null) return scrubAt.current;
     if (silentFrom.current !== null) return Math.min(FILM, (performance.now() - silentFrom.current) / 1000);
@@ -1055,6 +1082,12 @@ function MusterCinema() {
         };
         const initialEnv = restoreDensity();
         window.addEventListener('popstate', restoreDensity, { signal });
+        const restoreWater = () => {
+          const wanted = readWaterParams(location.search);
+          syncWater(musterHandle.setWater?.(wanted) ?? musterHandle.getWater?.(), wanted);
+        };
+        restoreWater();
+        window.addEventListener('popstate', restoreWater, { signal });
         if (initialEnv) {
           if (typeof initialEnv.hour === 'number') setSkyHour(initialEnv.hour);
           if (typeof initialEnv.clouds === 'number') setCloudsPct(Math.round(initialEnv.clouds * 100));
@@ -1095,6 +1128,14 @@ function MusterCinema() {
           return targetId;
         };
         win.__musterRenderDist = (km: number) => renderDistFromLab(Number(km));
+        win.__musterWater = (opts?: Partial<WaterSettings>) => {
+          if (!opts) return { ...waterRef.current };
+          return commitWater({
+            style: opts.style,
+            clarityPct: typeof opts.clarity === 'number' ? opts.clarity * 100 : undefined,
+            windPct: typeof opts.wind === 'number' ? opts.wind * 100 : undefined,
+          });
+        };
 
         const initialWorldState = musterHandle.getWorldState?.();
         if (initialWorldState) {
@@ -1167,10 +1208,11 @@ function MusterCinema() {
       delete winGlobal.__musterFormation;
       delete winGlobal.__musterWorldPlace;
       delete winGlobal.__musterRenderDist;
+      delete winGlobal.__musterWater;
       controls.current?.dispose();
       controls.current = undefined;
     };
-  }, [clock, applyEnv, syncTorches]);
+  }, [clock, applyEnv, syncTorches, syncWater, commitWater]);
 
   // React only needs coarse HUD updates. The renderer and the HD clip read the
   // same soundtrack clock independently of that timer, including silent playback.
@@ -1561,6 +1603,12 @@ function MusterCinema() {
     controls.current?.setRenderDistance?.(clamped);
     if (shouldBlur) blurActive();
     return clamped;
+  }
+
+  function applyWater(patch: WaterPatch, shouldBlur = false): WaterSettings {
+    const next = commitWater(patch);
+    if (shouldBlur) blurActive();
+    return next;
   }
 
   function enterMiddleEarthFromHud() {
@@ -2534,6 +2582,81 @@ function MusterCinema() {
                       />
                     </div>
                   </section>
+
+                  <RuneDivider />
+
+                  <section className={styles.section}>
+                    <div className={styles.sectionHead}>
+                      <span className={styles.sectionTitle} id="water-look">Water</span>
+                      <span className={styles.sectionMeta}>Lakes &amp; rivers</span>
+                    </div>
+                    <div className={styles.grid2} role="group" aria-labelledby="water-look">
+                      {WATER_STYLE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.title}
+                          className={`${styles.btn} ${waterLook.style === opt.id ? styles.btnOn : ''}`}
+                          aria-pressed={waterLook.style === opt.id}
+                          onClick={() => applyWater({ style: opt.id }, true)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  {waterLook.style === 'sierra' && (
+                    <>
+                      <section className={styles.section}>
+                        <div className={styles.sectionHead}>
+                          <span className={styles.sectionTitle}>Water Clarity</span>
+                          <span className={styles.mono}>{clarityPct(waterLook)}%</span>
+                        </div>
+                        <div className={styles.sliderRow}>
+                          <input
+                            type="range"
+                            min={WATER_CLARITY_PCT.min}
+                            max={WATER_CLARITY_PCT.max}
+                            step={WATER_CLARITY_PCT.step}
+                            value={clarityPct(waterLook)}
+                            onChange={(e) => applyWater({ clarityPct: Number(e.target.value) })}
+                            className={styles.slider}
+                            style={sliderFillStyle(((clarityPct(waterLook) - WATER_CLARITY_PCT.min) / (WATER_CLARITY_PCT.max - WATER_CLARITY_PCT.min)) * 100)}
+                            aria-label="Water clarity"
+                          />
+                        </div>
+                      </section>
+
+                      <section className={styles.section}>
+                        <div className={styles.sectionHead}>
+                          <span className={styles.sectionTitle}>Wind on Water</span>
+                          <span className={styles.mono}>{windPct(waterLook)}%</span>
+                        </div>
+                        <div className={styles.sliderRow}>
+                          <input
+                            type="range"
+                            min={WATER_WIND_PCT.min}
+                            max={WATER_WIND_PCT.max}
+                            step={WATER_WIND_PCT.step}
+                            value={windPct(waterLook)}
+                            onChange={(e) => applyWater({ windPct: Number(e.target.value) })}
+                            className={styles.slider}
+                            style={sliderFillStyle(((windPct(waterLook) - WATER_WIND_PCT.min) / (WATER_WIND_PCT.max - WATER_WIND_PCT.min)) * 100)}
+                            aria-label="Wind on water"
+                          />
+                        </div>
+                        <p className={styles.sectionCaption}>
+                          Clarity sets how far you see into the water. Wind sets ripples, sun glitter and lapping.{' '}
+                          Based on{' '}
+                          <a href="https://patch.gg/rehan/sierra-water" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>
+                            Sierra Water by Rehan
+                          </a>{' '}
+                          (MIT).
+                        </p>
+                      </section>
+                    </>
+                  )}
 
                   <RuneDivider />
 

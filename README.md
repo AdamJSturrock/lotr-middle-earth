@@ -39,6 +39,7 @@ npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary 
   - `middleEarthTerrain.mjs`, `middleEarthStream.mjs`, `middleEarthWorld.mjs` — Continental heightfield, Web Worker clipmap chunk streaming, triplanar PBR terrain, and landmark ensembles (Minas Tirith, Osgiliath, Barad-dûr, Mount Doom, Helm's Deep, Edoras, etc.).
   - `isengardArchitecture.mjs`, `isengardCaverns.mjs`, `isengardLandscape.mjs`, `orthancChamber.mjs` — High-detail Isengard valley, Ring Wall, subterranean forge caverns, hydro-dam, and Orthanc interior.
   - `crossingAssets.mjs` — R2 CDN asset resolver with content-hash cache-busting stamps.
+  - `sierraWater.mjs` — optional **Sierra** water (HUD World → Water, or `?water=sierra&clarity=100&wind=100`): spectral depth optics, wind ripples, river current and shorelines for the Isengard reservoir, River Isen and continental lakes and rivers. Adapted from [Sierra Water by Rehan](https://patch.gg/rehan/sierra-water) (MIT; see `public/crossing/sierra-water-NOTICE.md`).
 - `public/crossing/atlas/` — Pre-baked compact landmark `.dat` meshes (`barad.dat`, `minas.dat`, `helms-deep.dat`, `edoras.dat`, `weathertop.dat`).
 - `public/vendor/` — Vendored Three.js WebGPU, Meshopt/KTX2 loaders, and Takram atmosphere assets.
 - `docs/LOCATIONS_REFERENCE_BIBLE.md` & `docs/locations_reference.json` — Complete architectural, elevation, lighting, and visual reference bible across *The Lord of the Rings* films, *The Hobbit*, and Amazon Prime's *The Rings of Power*.

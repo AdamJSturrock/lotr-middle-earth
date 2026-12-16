@@ -27,6 +27,7 @@ import {
   socket as BARAD_EYE_SOCKET,
 } from './atlasModels.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
+import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
 
 const {
   Fn, uniform, float, vec2, vec3, vec4, color, mix, max, min, clamp, smoothstep,
@@ -244,6 +245,7 @@ function createContinentTerrainMaterial({
   ENV_U,
   renderDistU,
   doomWorldXZ,
+  water = null,
 }) {
   const mat = new THREE.MeshStandardNodeMaterial({
     vertexColors: true,
@@ -426,6 +428,17 @@ function createContinentTerrainMaterial({
   const snowRough = mix(landRough, float(0.36), snowW);
   mat.roughnessNode = mix(snowRough, float(0.14), waterW).clamp(0.12, 0.96);
   mat.metalnessNode = mix(float(0.0), float(0.10), waterW);
+
+  if (water) {
+    // Sierra variant: land shading is unchanged; water emits its own radiance.
+    // Black metallic albedo removes the PBR terms on water fragments.
+    const sierraWater = sierraContinentWater({ water, waterW, timeU: clock, env: ENV_U });
+    mat.name = 'MiddleEarthTerrainSierra';
+    mat.colorNode = dryMod.mul(dirRelief).mul(landW).mul(hazeKeep);
+    mat.emissiveNode = moltenGlow.add(sierraWater.mul(waterW)).mul(hazeKeep).add(horizonCol.mul(aerialAmt));
+    mat.roughnessNode = mix(snowRough, float(1.0), waterW).clamp(0.12, 1.0);
+    mat.metalnessNode = waterW;
+  }
 
   return mat;
 }
@@ -2041,6 +2054,7 @@ export function createUnifiedMiddleEarth({
   earthNrm = null,
   smokeTex = null,
   ENV_U = null,
+  water = null,
 } = {}) {
   if (!scene) throw new Error('createUnifiedMiddleEarth requires { scene }');
 
@@ -2087,6 +2101,9 @@ export function createUnifiedMiddleEarth({
   terrainMesh.receiveShadow = true;
   terrainMesh.frustumCulled = false;
   worldGroup.add(terrainMesh);
+  const unbindSierraWater = bindSierraMaterial(water, terrainMesh, () => createContinentTerrainMaterial({
+    clock, alpineAlb, alpineNrm, earthAlb, earthNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, water,
+  }));
 
   // Async terrain streaming worker with automatic sync fallback
   let worker = null;
@@ -2650,6 +2667,7 @@ export function createUnifiedMiddleEarth({
     }
     landmarkState.clear();
     turbTex.dispose();
+    unbindSierraWater();
     releaseObjectTree(worldGroup);
   }
 

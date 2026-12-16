@@ -2776,6 +2776,13 @@ export async function mount(canvas, settings, report, signal, fail) {
     getWorldState() {
       return dressed?.getWorldState?.() ?? null;
     },
+    /** Water look: { style: 'original' | 'sierra', clarity: 0.4..1.6, wind: 0..1.5 }. Returns the applied settings. */
+    setWater(opts) {
+      return dressed?.setWater?.(opts) ?? null;
+    },
+    getWater() {
+      return dressed?.getWater?.() ?? null;
+    },
     /** Live 35mm cinema lens / vertical FOV control for Explore Mode (10°..78°). */
     setFov(fovDeg) {
       const clamped = Math.max(10, Math.min(78, Number(fovDeg) || 38));

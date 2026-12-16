@@ -5,6 +5,7 @@
 //        damStoneAlb, damStoneNrm, timberAlb, smokeTex,
 //        clock, sunDirU, nightU, cloudShadowNode,
 //        getTerrainHeight, riverCurve,
+//        water, env,   // optional Sierra water state (sierraWater.mjs) and ENV_U sky uniforms
 //      })
 //      -> THREE.Group with .userData.update(dt, t)
 //
@@ -22,6 +23,7 @@
 
 import { fangornTemplates } from './fangornTemplates.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { bindSierraMaterial, createSierraWaterMaterial } from './sierraWater.mjs';
 
 const {
   uniform, float, vec2, vec3, vec4, color, mix, max, min, clamp, smoothstep,
@@ -1171,6 +1173,8 @@ export function buildIsengardDamAndWater({
   cloudShadowNode = null,
   getTerrainHeight = null,
   riverCurve = null,
+  water = null,
+  env = null,
 } = {}) {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'IsengardDamAndWater';
@@ -1872,6 +1876,10 @@ export function buildIsengardDamAndWater({
   lakeMesh.frustumCulled = false;
   lakeMesh.renderOrder = 1;
   damGroup.add(lakeMesh);
+  bindSierraMaterial(water, lakeMesh, () => createSierraWaterMaterial({
+    water, kind: 'lake', timeU, sunDirU: sunU, nightU: nightUniform, cShad, env,
+    windDir: [WIND_WORLD_X, WIND_WORLD_Z],
+  }));
 
   // -----------------------------------------------------------------
   // E. MULTI-STAGE FOAMING TRIPLE SLUICE SPILLWAYS (1 merged draw call)
@@ -2117,6 +2125,7 @@ export function buildIsengardDamAndWater({
   const rNrm = new Float32Array(rVerts * 3);
   const rUv = new Float32Array(rVerts * 2);
   const rMeta = new Float32Array(rVerts * 2); // (depthMeters, rapidsFactor)
+  const rFlow = new Float32Array(rVerts * 2); // downstream unit vector (world xz), read by Sierra water
   const rIdx = new Uint16Array(R_SEGS * (R_COLS - 1) * 6);
 
   const pt = new THREE.Vector3();
@@ -2200,6 +2209,8 @@ export function buildIsengardDamAndWater({
       rUv[vi * 2 + 1] = runningDist * 0.042;
       rMeta[vi * 2 + 0] = depth;
       rMeta[vi * 2 + 1] = clamp01(baseRapids * (0.45 + 0.55 * clamp01(depth / 3.2)));
+      rFlow[vi * 2 + 0] = rz;
+      rFlow[vi * 2 + 1] = -rx;
     }
   }
 
@@ -2221,6 +2232,7 @@ export function buildIsengardDamAndWater({
   riverGeo.setAttribute('normal', new THREE.BufferAttribute(rNrm, 3));
   riverGeo.setAttribute('uv', new THREE.BufferAttribute(rUv, 2));
   riverGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(rMeta, 2));
+  riverGeo.setAttribute('aWaterFlow', new THREE.BufferAttribute(rFlow, 2));
   riverGeo.setIndex(new THREE.BufferAttribute(rIdx, 1));
 
   const riverMat = buildAlpineWaterMaterial({
@@ -2235,6 +2247,10 @@ export function buildIsengardDamAndWater({
   riverMesh.frustumCulled = false;
   riverMesh.renderOrder = 1;
   rootGroup.add(riverMesh);
+  bindSierraMaterial(water, riverMesh, () => createSierraWaterMaterial({
+    water, kind: 'river', timeU, sunDirU: sunU, nightU: nightUniform, cShad, env,
+    windDir: [WIND_WORLD_X, WIND_WORLD_Z],
+  }));
 
   // -----------------------------------------------------------------
   // H. WET DARK BASALT RIVERBED & GORGE RAPIDS BOULDERS (1 InstancedMesh draw call)
