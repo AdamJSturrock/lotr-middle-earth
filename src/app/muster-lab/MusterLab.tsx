@@ -128,12 +128,13 @@ const COMMAND_TABS: Array<{ id: CommandTab; label: string }> = [
   { id: 'host', label: 'Host & GPU' },
 ];
 
+const NIGHT_HOUR = 23;
 const SKY_PRESETS: Array<{ id: Exclude<SkyPreset, 'custom'>; label: string; hour?: number }> = [
   { id: 'lotr', label: 'LOTR' },
   { id: 'dawn', label: 'Dawn', hour: 6.2 },
   { id: 'noon', label: 'Noon', hour: 12.5 },
   { id: 'dusk', label: 'Dusk', hour: 18.8 },
-  { id: 'night', label: 'Night', hour: 23.0 },
+  { id: 'night', label: 'Night', hour: NIGHT_HOUR },
   { id: 'cycle', label: 'Cycle' },
 ];
 
@@ -183,6 +184,12 @@ const LOCATIONS: Array<{
   { id: 'aerial', label: 'Aerial', pos: [-35, 190, 910], look: [0, 50, 30], speed: 85, t: 81.5 },
 ];
 
+const TORCH_VIEWS = [
+  { id: 'balcony', label: 'Balcony', pos: BALCONY_OTS.pos, look: BALCONY_OTS.look, speed: BALCONY_OTS.speed },
+  { id: 'ranks', label: 'In the ranks', pos: [0, 3.5, 53], look: [0, 0.6, 65], speed: 5 },
+  { id: 'tower', label: 'Tower', pos: [-95, 70, 335], look: [30, 18, -35], speed: 35 },
+];
+
 type TorchMode = 'auto' | 'on' | 'off';
 const TORCH_DENSITIES = [1, 2, 4] as const;
 type TorchDensity = typeof TORCH_DENSITIES[number];
@@ -209,6 +216,7 @@ type MusterEnvOpts = {
   cycleSpeed?: number;
   torches?: TorchMode;
   torchDensity?: TorchDensity;
+  torchPercent?: number | null;
   march?: MarchPreset;
   ents?: EntsPreset;
 };
@@ -220,6 +228,7 @@ type MusterEnvState = {
   cycle: boolean;
   torches: TorchMode;
   torchDensity: TorchDensity;
+  torchPercent: number | null;
   torchCount: number;
   torchesLit: boolean;
   march?: MarchPreset;
@@ -414,6 +423,7 @@ function MusterCinema() {
   const [cloudsPct, setCloudsPct] = useState(80);
   const [torchMode, setTorchMode] = useState<TorchMode>('auto');
   const [torchDensity, setTorchDensity] = useState<TorchDensity>(1);
+  const [torchPercent, setTorchPercent] = useState<number | null>(null);
   const [torchCount, setTorchCount] = useState<number | null>(null);
   const [torchesLit, setTorchesLit] = useState(false);
   const [marchPreset, setMarchPreset] = useState<MarchPreset>(null);
@@ -546,6 +556,7 @@ function MusterCinema() {
     if (!env) return;
     setTorchMode(env.torches);
     setTorchDensity(env.torchDensity);
+    setTorchPercent(env.torchPercent ?? null);
     setTorchCount(env.torchCount);
     setTorchesLit(env.torchesLit);
   }, []);
@@ -554,10 +565,24 @@ function MusterCinema() {
   const applyEnv = useCallback((opts: MusterEnvOpts) => {
     const current = controls.current?.env?.(opts) ?? controls.current?.getEnv?.();
     syncTorches(current);
-    if (opts.torchDensity !== undefined && current) {
+    const densityChanged = opts.torchDensity !== undefined || opts.torchPercent !== undefined;
+    const timeChanged = opts.mode !== undefined || opts.hour !== undefined || opts.cycle !== undefined;
+    if (current && (densityChanged || timeChanged)) {
       const url = new URL(location.href);
-      url.searchParams.set('torchDensity', String(current.torchDensity));
-      history.replaceState(history.state, '', url);
+      if (densityChanged) {
+        if (current.torchPercent == null) {
+          url.searchParams.delete('torchPercent');
+          url.searchParams.set('torchDensity', String(current.torchDensity));
+        } else {
+          url.searchParams.delete('torchDensity');
+          url.searchParams.set('torchPercent', String(current.torchPercent));
+        }
+      }
+      if (timeChanged) {
+        if (current.mode === 'night' && !current.cycle && !current.march) url.searchParams.set('night', '1');
+        else url.searchParams.delete('night');
+      }
+      if (url.href !== location.href) history.replaceState(history.state, '', url);
     }
     return current;
   }, [syncTorches]);
@@ -1071,15 +1096,22 @@ function MusterCinema() {
         const musterHandle = handle as MusterControls;
         controls.current = musterHandle;
         const restoreDensity = () => {
-          const value = new URLSearchParams(location.search).get('torchDensity');
-          const density = TORCH_DENSITIES.find((n) => String(n) === value) ?? 1;
+          const query = new URLSearchParams(location.search);
+          const density = TORCH_DENSITIES.find((n) => String(n) === query.get('torchDensity')) ?? 1;
+          const value = query.get('torchPercent')?.trim();
+          const percent = value && Number.isFinite(Number(value))
+            ? Math.max(0, Math.min(100, Math.round(Number(value)))) : null;
           let env = musterHandle.getEnv?.();
-          if (env && env.torchDensity !== density) {
-            env = musterHandle.env?.({ torchDensity: density }) ?? musterHandle.getEnv?.();
+          if (env && (env.torchPercent !== percent || (percent === null && env.torchDensity !== density))) {
+            const patch = percent === null ? { torchDensity: density } : { torchPercent: percent };
+            env = musterHandle.env?.(patch) ?? musterHandle.getEnv?.();
           }
           syncTorches(env);
           return env;
         };
+        if (params.get('night') === '1') {
+          musterHandle.env?.({ mode: 'night', hour: NIGHT_HOUR, cycle: false });
+        }
         const initialEnv = restoreDensity();
         window.addEventListener('popstate', restoreDensity, { signal });
         const restoreWater = () => {
@@ -1091,8 +1123,8 @@ function MusterCinema() {
         if (initialEnv) {
           if (typeof initialEnv.hour === 'number') setSkyHour(initialEnv.hour);
           if (typeof initialEnv.clouds === 'number') setCloudsPct(Math.round(initialEnv.clouds * 100));
-          if (initialEnv.cycle) { skyPresetRef.current = 'cycle'; setSkyPreset('cycle'); }
-          else if (initialEnv.mode === 'lotr') { skyPresetRef.current = 'lotr'; setSkyPreset('lotr'); }
+          skyPresetRef.current = initialEnv.cycle ? 'cycle' : initialEnv.mode;
+          setSkyPreset(skyPresetRef.current);
           if (initialEnv.march !== undefined) setMarchPreset(initialEnv.march);
         }
         const win = window as unknown as Record<string, unknown>;
@@ -1181,10 +1213,16 @@ function MusterCinema() {
           if (march && startMode === 'fly') {
             startMarch(march.id);
           } else {
-            setActiveLoc('balcony');
-            const look: [number, number, number] = params.get('look') === 'ese'
-              ? [91, 52.50, 62.44] : [...BALCONY_OTS.look];
-            musterHandle.teleport?.(BALCONY_OTS.pos, look, BALCONY_OTS.speed, startMode);
+            const view = TORCH_VIEWS.find(v => v.id === params.get('look')) ?? TORCH_VIEWS[0];
+            setActiveLoc(view.id);
+            if (initialEnv?.torchPercent != null) {
+              setActiveTab('world');
+              requestAnimationFrame(() => {
+                if (!signal.aborted) document.getElementById('torch-percent')?.scrollIntoView({ block: 'center' });
+              });
+            }
+            const look = params.get('look') === 'ese' ? [91, 52.50, 62.44] : view.look;
+            musterHandle.teleport?.(view.pos, look, view.speed, startMode);
             chantEngine.syncState();
           }
         } else if (scrubAt.current !== null) {
@@ -1720,7 +1758,8 @@ function MusterCinema() {
       const entry = SKY_PRESETS.find((p) => p.id === preset);
       const hour = entry?.hour ?? 12.0;
       setSkyHour(hour);
-      applyEnv({ mode: 'custom', hour, cycle: false });
+      const env = applyEnv({ mode: preset === 'night' ? 'night' : 'custom', hour, cycle: false });
+      if (env) setCloudsPct(Math.round(env.clouds * 100));
     }
     blurActive();
   }
@@ -1762,6 +1801,7 @@ function MusterCinema() {
     t > nowT + FRAME / 2 && referenceTime(t, false, referenceDuration) !== null);
   const timelinePct = (nowT / FILM) * 100;
   const hourPct = (skyHour / 24) * 100;
+  const bearerShare = torchPercent ?? ((torchCount ?? 0) / count) * 100;
   const isInGame = phase === 'playing' && !error;
   const showTitleOverlay = phase === 'loading' || phase === 'ready' || phase === 'ended' || Boolean(error);
   const loadingInfo = stats?.loading;
@@ -2663,7 +2703,15 @@ function MusterCinema() {
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Night Torches</span>
-                      <span className={styles.sectionMeta}>Army lights</span>
+                      <button
+                        type="button"
+                        id="torch-night"
+                        className={`${styles.btn} ${styles.btnCompact} ${skyPreset === 'night' ? styles.btnOn : ''}`}
+                        aria-pressed={skyPreset === 'night'}
+                        onClick={() => chooseSky('night')}
+                      >
+                        View at night
+                      </button>
                     </div>
                     <div className={styles.grid3} role="group" aria-label="Night Torches">
                       {(['auto', 'on', 'off'] as const).map((m) => (
@@ -2683,34 +2731,75 @@ function MusterCinema() {
 
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
-                      <span className={styles.sectionTitle} id="torch-density">Torch Density</span>
-                      <span className={styles.mono} aria-live="polite" aria-atomic="true">
-                        {torchCount == null ? '—' : number.format(torchCount)} bearers
-                      </span>
+                      <span className={styles.sectionTitle} id="torch-density">Torchbearers</span>
+                      {!marchPreset && !entsPreset && (
+                        <span id="torch-count" className={styles.mono} aria-live="polite" aria-atomic="true">
+                          {torchCount == null ? '—' : number.format(torchCount)} in formation
+                        </span>
+                      )}
                     </div>
+                    {!marchPreset && !entsPreset && (
+                      <div className={styles.sliderRow}>
+                        <input
+                          id="torch-percent"
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={torchPercent === null ? 'any' : 1}
+                          value={bearerShare}
+                          onChange={(e) => applyEnv({ torchPercent: Math.round(e.currentTarget.valueAsNumber) })}
+                          className={`${styles.slider} ${styles.torchSlider}`}
+                          style={sliderFillStyle(bearerShare)}
+                          aria-label="Torchbearers in the Isengard army"
+                          aria-valuetext={`${number.format(bearerShare)}% of the army`}
+                          aria-describedby="torch-count torch-status"
+                        />
+                        <output htmlFor="torch-percent" className={styles.mono}>{number.format(bearerShare)}%</output>
+                      </div>
+                    )}
                     <div className={styles.grid3} role="group" aria-labelledby="torch-density" aria-describedby="torch-status">
                       {TORCH_DENSITIES.map((density) => (
                         <button
                           key={density}
                           type="button"
-                          className={`${styles.btn} ${torchDensity === density ? styles.btnOn : ''}`}
-                          aria-pressed={torchDensity === density}
+                          title={`Use classic ${density}× torch density`}
+                          className={`${styles.btn} ${torchPercent === null && torchDensity === density ? styles.btnOn : ''}`}
+                          aria-pressed={torchPercent === null && torchDensity === density}
                           onClick={() => applyEnv({ torchDensity: density })}
                         >
                           {density}×
                         </button>
                       ))}
                     </div>
+                    {!marchPreset && !entsPreset && (
+                      <div className={styles.grid3} role="group" aria-label="Torch viewing positions">
+                        {TORCH_VIEWS.map(view => (
+                          <button type="button" key={view.id} className={styles.btn} onClick={() => {
+                            setActiveLoc(view.id);
+                            setActiveWorldPlace(null);
+                            teleportTo(view.pos, view.look, view.speed, 'fly', undefined, view.id !== 'balcony');
+                            const url = new URL(location.href);
+                            url.searchParams.set('mode', 'fly');
+                            url.searchParams.set('look', view.id);
+                            url.searchParams.delete('place');
+                            url.searchParams.delete('march');
+                            history.replaceState(history.state, '', url);
+                          }}>{view.label}</button>
+                        ))}
+                      </div>
+                    )}
                     <p id="torch-status" className={styles.sectionCaption}>
                       {marchPreset
                         ? 'Torch density applies to the army in Isengard.'
                         : entsPreset
                           ? 'Return to the army in Isengard to see torchbearers.'
-                        : torchMode === 'off'
-                          ? 'Torches are off. Choose On to light them.'
-                          : torchesLit
-                            ? 'Torches are lit. See the ranks in Cinema → Army.'
-                            : 'Unlit in daylight. Choose On or switch to Night.'}
+                          : torchCount === 0
+                            ? 'Raise the slider or choose a classic density to add torchbearers.'
+                            : torchMode === 'off'
+                              ? 'Torches are off. Choose On to light them.'
+                              : torchesLit
+                                ? 'Torches are lit. The count includes ranks beyond the camera.'
+                                : 'Unlit in daylight. Choose On or View at night.'}
                     </p>
                   </section>
                 </div>

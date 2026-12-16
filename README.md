@@ -9,6 +9,12 @@ A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-s
 - **1:1 Isengard Muster Cinema**: 15-shot film timeline synchronized to *The Two Towers*, museum-grade STL Tower of Orthanc (`126,731` tris), live GPU strand hair, Rembrandt cinema LookDev, live 35mm lens selector (`18–135mm`), and GPU **Formation Grouping Dial** (`0–100%`).
 - **Zero-Config R2 Asset Streaming**: All binary `.glb` models, `.webp` PBR textures, spatial war-chant audio, soundtrack, and 1080p film compare video stream directly from Cloudflare R2 (`https://assets.shardsofstone.com/crossing/...`). Local override available via `?localAssets=1`.
 
+## Isengard at night
+
+Open [a million torchbearers](http://localhost:3055/muster-lab?mode=fly&count=1000000&night=1&torchPercent=100) after starting the server. Under **World → Night Torches**, move **Torchbearers** between 0% and 100% of the entire formation. **In the ranks** shows the light pools and shadows up close. **Balcony** and **Tower** show the scale. **Host & GPU** controls population and shadows.
+
+The percentage selects a stable set of soldiers. Each contributes to a shared GPU light field when lit. Nearby bearers have animated flames, local shadows and a pool of four direct lights. The 18 fixed braziers remain at 0%. Select **1×**, **2×** or **4×** to restore the original sparse placements.
+
 ## Quick Start
 
 ```bash

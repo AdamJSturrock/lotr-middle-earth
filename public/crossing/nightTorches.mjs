@@ -182,7 +182,7 @@ export function indexTorchCasters(layout) {
     heads[bin] = id;
   }
   const distances = new Float64Array(SHADOW_NEIGHBOURS);
-  return (bearer, out, offset = 0) => {
+  const nearest = (bearer, out, offset = 0) => {
     out.fill(-1, offset, offset + SHADOW_NEIGHBOURS);
     distances.fill(cellSize * cellSize);
     const home = cell(bearer.x, bearer.z);
@@ -205,6 +205,19 @@ export function indexTorchCasters(layout) {
       }
     }
   };
+  nearest.visit = (x, z, radius, visit) => {
+    const reach = Math.ceil(radius / cellSize) + 1;
+    const home = cell(x, z);
+    for (let row = -reach; row <= reach; row++) {
+      for (let col = -reach; col <= reach; col++) {
+        for (let id = heads[home + row * side + col] ?? -1; id !== -1; id = next[id]) {
+          const anchor = formationAnchor(layout, id);
+          if (Math.abs(anchor.x - x) <= radius && Math.abs(anchor.z - z) <= radius) visit(id, anchor.x, anchor.z);
+        }
+      }
+    }
+  };
+  return nearest;
 }
 
 // =====================================================================
@@ -819,7 +832,7 @@ export function createTorchSystem({
       const nearAtten = smoothstep(float(3.5), float(16.0), camDist).mul(0.48).add(0.52);
       const farFade = exp(camDist.mul(-0.00046));
       const fixtureFade = nearAtten.mul(farFade);
-      poolGain.assign(flick.mul(intensityU).mul(mobile ? select(mobile, float(1), fixtureFade) : fixtureFade).mul(visMask).mul(balconyGuard));
+      poolGain.assign(flick.mul(intensityU).mul(mobile ? select(mobile, poolShadows.poolScale, fixtureFade) : fixtureFade).mul(visMask).mul(balconyGuard));
       const offset = positionLocal.mul(diameter.mul(activeSc)).toVar();
       if (poolShadows) {
         poolOffset.assign(offset.xz);
@@ -1134,11 +1147,94 @@ export function createTorchSystem({
 // =====================================================================
 // ISENGARD NIGHTTIME TORCHES:
 //   - 18 Architectural Landmark Braziers (iron-caged fixtures)
-//   - Up to 2,800 LIVE `uruk_torch` Army Soldiers (ZERO fake detached sticks!
-//     Every flame, ember core, spark, ground-glow & PointLight rides directly
-//     on a real `uruk_torchbearer.glb` soldier's animated right-hand torch!)
+//   - Classic density presets use up to 2,800 detailed flames.
+//   - Percentage mode covers the full army with detailed flames near the camera.
 // =====================================================================
+// The light pools are additive and can wash out the darkest part of a
+// shadow where many overlap. Apply the contact term once per nearby soldier
+// after the pools, including neighbours carrying no torch of their own.
+function createMusterContacts(view, capacity) {
+  const ids = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+  const id = uint(instancedBufferAttribute(ids));
+  const geometry = new THREE.PlaneGeometry(1.22, 1.17).rotateX(-Math.PI / 2);
+  const material = new THREE.MeshBasicNodeMaterial({
+    transparent: true, depthWrite: false, fog: false, toneMapped: false,
+  });
+  const feet = view.place(id);
+  const fade = varying(smoothstep(7, 10.5, length(feet.sub(cameraPosition.xz))).oneMinus());
+  const heading = view.facing(id, feet);
+  const dx = positionLocal.x, dz = positionLocal.z.sub(0.055);
+  material.positionNode = vec3(feet.x.add(dx.mul(heading.x)).add(dz.mul(heading.y)), 0.018,
+    feet.y.add(dz.mul(heading.x)).sub(dx.mul(heading.y)));
+  const offset = uv().mul(2).sub(1);
+  const r2 = dot(offset, offset);
+  const foot = vec2(abs(offset.x).sub(0.38), offset.y.mul(0.7));
+  const shade = exp(r2.mul(-3.8)).mul(0.41)
+    .add(exp(dot(foot, foot).mul(-14)).mul(0.73));
+  material.colorNode = vec4(0, 0, 0, shade.mul(fade));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'MusterTorchContacts';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  mesh.count = 0;
+  mesh.visible = false;
+  return { mesh, ids, dispose() { geometry.dispose(); material.dispose(); } };
+}
+
+// One camera-facing triangle per selected bearer, animated independently on
+// the GPU. Close torches use the detailed flame, spark and shadow renderer.
+function createDistantFlames(view, clock, intensity, socket) {
+  const { instanceIndex, cameraWorldMatrix, cameraProjectionMatrix, viewportSize, hash } = THREE.TSL;
+  const center = uniform(new THREE.Vector2());
+  const radius = uniform(0);
+  const fraction = uniform(0);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 0, 1.55, 0], 3));
+  const material = new THREE.MeshBasicNodeMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  });
+  const radiance = varyingProperty('vec3', 'musterFire');
+  const local = varyingProperty('vec2', 'musterFireUv');
+  material.positionNode = Fn(() => {
+    const id = view.torchRanks.idNode(instanceIndex).toVar();
+    const root = view.place(id).toVar();
+    const eye = vec3(root.x, 2.25, root.y).sub(cameraPosition);
+    const d = length(eye).max(0.01).toVar();
+    const phase = hash(id.add(uint(503))).mul(6.283).toVar();
+    const pulse = sin(clock.mul(9.1).add(phase)).mul(0.2).add(0.86).toVar();
+    const pos = vec3(root.x, pulse.mul(0.20).add(2.18), root.y).toVar();
+    If(d.lessThan(80), () => {
+      // Use the very same animated cup as the detailed flame near the lens.
+      pos.assign(socket(float(id), root, clock).xyz.add(vec3(0, 0.14, 0)));
+    });
+    const projection = viewportSize.y.mul(cameraProjectionMatrix.element(1).y).max(1);
+    const metres = d.mul(2).div(projection).toVar();
+    const width = max(0.115, metres.mul(0.94)).min(1.1).toVar();
+    const height = max(width, pulse.mul(0.28));
+    const offset = view.anchorOf(id).sub(center);
+    const detail = max(abs(offset.x), abs(offset.y)).lessThanEqual(radius);
+    const visible = select(detail.and(radius.greaterThan(0)), float(0), float(1));
+    // Limit the brightness of subpixel flames as more converge in a pixel.
+    const falloff = float(1).div(float(1).add(fraction.mul(metres.add(0.14)).mul(8)));
+    radiance.assign(vec3(1.45, 0.30, 0.028).mul(pulse).mul(intensity).mul(falloff));
+    local.assign(positionLocal.xy);
+    return pos.add(cameraWorldMatrix.element(0).xyz.mul(positionLocal.x.mul(width).mul(visible)))
+      .add(cameraWorldMatrix.element(1).xyz.mul(positionLocal.y.mul(height).mul(visible)));
+  })();
+  const radial = dot(local, local);
+  const fire = exp(radial.mul(-3.65));
+  material.colorNode = vec4(radiance.mul(fire).mul(vec3(1, 1, 1).add(vec3(0.15, 1.0, 3.2).mul(fire))), 1);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.count = 0;
+  mesh.name = 'MusterDistantFlames';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 5;
+  mesh.visible = false;
+  return { mesh, center, radius, fraction, dispose() { geometry.dispose(); material.dispose(); } };
+}
+
 export function createIsengardNightTorches({
+  armyView = null,
   clock,
   forges = /** @type {number[][]} */ ([]),
   layout = /** @type {ReturnType<typeof import('./muster.mjs').musterLayout> | null} */ (null),
@@ -1310,6 +1406,7 @@ export function createIsengardNightTorches({
 
   const poolShadows = shadowsEnabled && soldierNodeFn ? {
     enabled: shadowsEnabled,
+    poolScale: uniform(1),
     soldier: soldierNodeFn,
     ids: new THREE.InstancedInterleavedBuffer(new Float32Array(torches.length * SHADOW_NEIGHBOURS).fill(-1), SHADOW_NEIGHBOURS),
   } : null;
@@ -1334,20 +1431,78 @@ export function createIsengardNightTorches({
   let positions;
   let findCasters;
   let shadowsDirty = false;
+  let percent = null, limit = -1;
+  let lastX, lastZ;
+  const far = armyView && soldierTorchPosNodeFn
+    ? createDistantFlames(armyView, clock, sys.intensityU, soldierTorchPosNodeFn) : null;
+  if (far) sys.group.add(far.mesh);
+  const contacts = far && poolShadows ? createMusterContacts(armyView, torches.length) : null;
+  if (contacts) sys.group.add(contacts.mesh);
+  function bind(bearers) {
+    torchBearers = bearers;
+    sys.setSoldierAssignments(landmarkCount, bearers);
+    shadowsDirty = true;
+  }
   function assign() {
-    torchBearers = sampleArmyTorchbearers(layout);
-    sys.setSoldierAssignments(landmarkCount, torchBearers);
     if (positions !== layout?.positions) findCasters = null;
     positions = layout?.positions;
-    shadowsDirty = true;
+    lastX = lastZ = undefined;
+    limit = percent === null ? -1 : Math.round((layout?.count ?? 0) * percent / 100);
+    if (armyView) armyView.torchLimit.value = limit;
+    // Both colour and alpha use this gain. Reduce each pool as their
+    // expected overlap grows, keeping the landmark braziers unchanged.
+    if (poolShadows) poolShadows.poolScale.value = 1 / Math.sqrt(1 + (percent ?? 0) * 0.032);
+    if (far) {
+      far.mesh.count = Math.max(0, limit);
+      far.mesh.visible = false;
+      far.radius.value = 0;
+      far.fraction.value = (percent ?? 0) / 100;
+    }
+    bind(percent === null ? sampleArmyTorchbearers(layout) : []);
+  }
+  // Keep detailed flames bounded in a square around the camera. The cell
+  // index is built once per formation, never per slider input or frame.
+  function refreshDetail(camera, travel) {
+    const x = Math.round(camera.position.x / 3) * 3;
+    const z = Math.round((camera.position.z - travel) / 3) * 3;
+    const radius = Math.abs(camera.position.y - 2) < 45 ? 12 : 0;
+    if (x === lastX && z === lastZ && radius === far.radius.value) return;
+    lastX = x;
+    lastZ = z;
+    far.center.value.set(x, z);
+    far.radius.value = radius;
+    const nearby = [];
+    let contactCount = 0;
+    if (radius && Math.abs(x) < 575 && Math.abs(z) < 575) {
+      findCasters ??= indexTorchCasters(layout);
+      findCasters.visit(x, z, radius, (id, bx, bz) => {
+        if (contacts) contacts.ids.array[contactCount++] = id;
+        if (armyView.torchRankCPU(id) >= limit) return;
+        const phase = (id * 0.61803399 % 1) * Math.PI * 2;
+        const flameW = 0.295 + 0.052 * Math.cos(phase);
+        nearby.push({ soldierId: id, x: bx, z: bz, y: 2.15, phase, flameW, flameH: flameW * 2.2, speed: 1 + 0.1 * Math.sin(phase) });
+      });
+    }
+    if (contacts) {
+      contacts.mesh.count = Math.min(contactCount, contacts.ids.count);
+      contacts.ids.needsUpdate = true;
+    }
+    bind(nearby);
   }
   assign();
   return {
     ...sys,
-    get count() { return landmarkCount + torchBearers.length; },
-    get torchCount() { return torchBearers.length; },
+    get count() { return landmarkCount + (limit >= 0 ? limit : torchBearers.length); },
+    get torchCount() { return limit >= 0 ? limit : torchBearers.length; },
+    get torchPercent() { return percent; },
     get torchBearers() { return torchBearers; },
-    update(intensity, camera, animT, allowLights = true, evalPos = null) {
+    disposeDetails() { far?.dispose(); contacts?.dispose(); },
+    update(intensity, camera, animT, allowLights = true, evalPos = null, travel = 0) {
+      if (far) {
+        far.mesh.visible = limit > 0 && intensity > 0.005 && allowLights;
+        if (far.mesh.visible && camera) refreshDetail(camera, travel);
+        if (contacts) contacts.mesh.visible = far.mesh.visible && contacts.mesh.count > 0 && poolShadows.enabled.value > 0.5;
+      }
       if (shadowsDirty && poolShadows?.enabled.value > 0.5 && intensity > 0.005 && torchBearers.length) {
         findCasters ??= indexTorchCasters(layout);
         for (let i = 0; i < torchBearers.length; i++) {
@@ -1360,14 +1515,21 @@ export function createIsengardNightTorches({
     },
     get torchDensity() { return density; },
     setLayout(nextLayout) {
-      // Muster mutates its layout in place, replacing the packed anchors.
-      if (positions && layout === nextLayout && positions === nextLayout.positions) return;
+      if (positions && positions === nextLayout?.positions) return;
       layout = nextLayout;
       assign();
     },
+    setTorchPercent(value) {
+      if (!armyView || (value !== null && !Number.isFinite(value))) return;
+      const next = value === null ? null : Math.max(0, Math.min(100, Math.round(value)));
+      if (next === percent) return;
+      percent = next;
+      assign();
+    },
     setTorchDensity(value) {
-      if (value === density || (value !== 1 && value !== 2 && value !== maxDensity)) return;
+      if ((value === density && percent === null) || (value !== 1 && value !== 2 && value !== maxDensity)) return;
       density = value;
+      percent = null;
       assign();
     },
   };

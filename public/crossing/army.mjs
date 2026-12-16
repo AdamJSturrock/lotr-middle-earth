@@ -405,7 +405,9 @@ export async function mount(canvas, settings, report, signal, fail) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const owned = [];
   if (plan?.view.formationTexture) owned.push(() => plan.view.formationTexture.dispose());
-  if (plan) owned.push(() => plan.view.torchField.map.dispose());
+  if (plan) {
+    owned.push(() => plan.view.torchField.dispose(), () => plan.view.torchRanks.dispose());
+  }
   const dispose = () => {
     renderer.setAnimationLoop(null);
     for (const free of owned.splice(0)) free();
@@ -470,7 +472,10 @@ export async function mount(canvas, settings, report, signal, fail) {
     const T = keys.length;
     const tallest = Math.max(...keys.map((key) => unitFor(key).height));
     const L = levelPx.length;
-    const byUnit = renderer.hasFeature('indirect-first-instance');
+    // A live torch cutoff can put every ID into one kind. Fixed picture ranges
+    // sized for the original mix would then overlap, and truncate its draw.
+    // The shared atlas path holds maxCount IDs regardless of their current kind.
+    const byUnit = !plan && renderer.hasFeature('indirect-first-instance');
 
     // Build scene, camera, lighting, shared uniforms and model buffers before
     // unit loading so `meetInMiddle` can compile each unit's WebGPU pipelines
@@ -541,6 +546,9 @@ export async function mount(canvas, settings, report, signal, fail) {
       // across each card instead of sampling the volume in every fragment.
       return plan ? grey.mul(billboard ? varying(plan.armyShade) : plan.armyShade) : grey;
     };
+    // Fire lights the exposed surfaces independently of the moon and cloud cover.
+    const torchReflection = (albedo, fill, glint) =>
+      albedo.add(glint).mul(fill).mul(vec3(1.0, 0.34, 0.07));
     const turnOf = (id) => {
       const angle = hash(uint(id).add(uint(6007))).mul(2 * Math.PI);
       const saturation = hash(uint(id).add(uint(6011))).mul(0.6).add(0.75).toVar();
@@ -610,9 +618,20 @@ export async function mount(canvas, settings, report, signal, fail) {
     const { horde, host, march: marching } = mixes(army);
     const sides = battle ? [mixTable(horde), mixTable(host, horde.length)] : [mixTable(marching)];
     const unitTable = uniformArray(sides.flat(), 'uint');
+    const bearer = keys.indexOf('uruk_torch'), substitute = keys.indexOf('uruk_sword');
+    // One decision feeds the model list, both impostor tiers and their shadows.
+    // Keep all non-bearer rolls stable as the cutoff moves. The road and the
+    // classic layout retain the original roll, including their own torch IDs.
     const unitNode = (id) => {
       const rolled = hash32(uint(id).bitXor(uint(UNIT_SALT))).toVar();
       const [north, south] = sides;
+      if (plan) {
+        const classic = unitTable.element(rolled.mod(uint(north.length))).toVar();
+        const unlit = select(classic.equal(uint(bearer)), uint(substitute), classic);
+        const limit = plan.view.torchLimit;
+        const ranked = select(plan.view.torchRank(id).lessThan(uint(limit)), uint(bearer), unlit);
+        return select(limit.lessThan(0), classic, ranked);
+      }
       if (sides.length === 1) return north.length === 1 ? uint(0) : unitTable.element(rolled.mod(uint(north.length)));
       return select(uint(id).lessThan(uint(perSide)),
         unitTable.element(rolled.mod(uint(north.length))),
@@ -1034,6 +1053,14 @@ export async function mount(canvas, settings, report, signal, fail) {
             const own = material.colorNode ?? materialColor;
             material.colorNode = vec4(graded(own.rgb), own.a);
           }
+        }
+        if (plan) {
+          // Nearby direct lights already supply the hot core and specular.
+          // Fade in only diffuse field light as the local pool falls away.
+          const reach = smoothstep(8, 44, cameraPosition.xz.distance(s.xy));
+          const fill = varying(plan.view.torchAt(s.xy).mul(reach));
+          const enabled = plan.view.torchLimit.greaterThanEqual(0).and(u.paint.lessThan(0.5));
+          material.emissiveNode = torchReflection(material.colorNode.rgb, select(enabled, fill, float(0)), 0);
         }
         return material;
       };
@@ -1953,9 +1980,6 @@ export async function mount(canvas, settings, report, signal, fail) {
   const ownerHsvArray = teamDye
     ? uniformArray(kinds.map((kind) => new THREE.Vector4(...ownerDyeHsv(kind.unit.colour ?? 0xa3241c), 0)))
     : null;
-  // Fire lights the exposed metal independently of the moon and cloud cover.
-  const torchReflection = (albedo, fill, glint) =>
-    albedo.add(glint).mul(fill).mul(vec3(1.0, 0.34, 0.07));
   const motionMip = Math.log2(1 / motionShare);
   {
     const atlas = baker.atlas, motion = baker.motion;
@@ -2218,9 +2242,11 @@ export async function mount(canvas, settings, report, signal, fail) {
   if (plan) {
     dressed = await dressPromise;
     if (signal.aborted) { dispose(); return; }
-    // Every bearer already projects its pool and contact shadows onto
-    // this surface. Nearest-light selection should only relight the models.
+    // Keep direct lights on models. Classic bearers project their own pools,
+    // while the ranked lighting field follows the translating formation.
     floorMesh.material.lightsNode = dressed.groundLights;
+    const groundFill = select(plan.view.torchLimit.greaterThanEqual(0), plan.view.torchAt(positionWorld.xz), float(0));
+    floorMesh.material.emissiveNode = torchReflection(floorMesh.material.colorNode, groundFill, 0);
     floorMesh.renderOrder = 1;
     script = musterShots(dressed);
     if (dressed.armyLight) u.light.value.fromArray(dressed.armyLight);
@@ -2601,7 +2627,19 @@ export async function mount(canvas, settings, report, signal, fail) {
     prebakedCount,
     liveBakedCount,
     totalKinds: kinds.length,
-    ...(plan && { uniqueMaps: musterMaps.size }),
+    ...(plan && {
+      uniqueMaps: musterMaps.size,
+      // On-demand check for captures. No per-frame traversal of the formation.
+      unitKey(id) {
+        if (!Number.isInteger(id) || id < 0 || id >= u.count.value) return null;
+        const classic = sides[0][unitRoll(id, sides[0].length)];
+        const limit = plan.view.torchLimit.value;
+        if (limit < 0) return keys[classic];
+        const rank = plan.view.torchRankCPU(id);
+        if (rank >= 0 && rank < limit) return keys[bearer];
+        return keys[classic === bearer ? substitute : classic];
+      },
+    }),
     loadTimes,
   };
   if (typeof window !== 'undefined') window.__crossingArmyDebug = debug;

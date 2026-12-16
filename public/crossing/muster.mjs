@@ -3,6 +3,7 @@
 // The film and the free camera share the 50k–1M WebGPU army.
 import { THREE, clone } from '../vendor/crossing-cf7c979f.mjs';
 import { crossingAssetUrl } from './crossingAssets.mjs';
+import { createTorchRanks } from './torchRanks.mjs';
 import { createMusterTorchField } from './musterTorchField.mjs';
 import { upgradeCharacterMaterials, createArkitDriver, ARKIT_52_SHAPES } from './skinShader.mjs';
 import { normalizeArkitKey, LEAD, FOLLOWER } from './musterLipRig.mjs';
@@ -931,6 +932,7 @@ export function createMuster(count) {
     if (nextCount === layout.count) return layout;
     const nextLayout = musterLayout(nextCount);
     Object.assign(layout, nextLayout);
+    torchRanks.setCount(nextCount);
     data.set(nextLayout.positions);
     formationTexture.needsUpdate = true;
     jitterU.value = nextLayout.jitter;
@@ -949,10 +951,13 @@ export function createMuster(count) {
   // The GPU sort, skinned meshes, impostors, shadows and torch attachments
   // all resolve the same ID. The packed map has no rejected or duplicate IDs.
   const travel = select(freeMode.greaterThan(0.5), float(0), time.sub(cues.march).max(0).mul(MARCH_SPEED));
-  const place = Fn(([id]) => {
+  const anchorOf = Fn(([id]) => {
     const coord = THREE.TSL.ivec2(id.mod(uint(FORMATION_WIDTH)), id.div(uint(FORMATION_WIDTH)));
     const bytes = THREE.TSL.textureLoad(formationTexture, coord).mul(255).round().toVar();
-    const anchor = bytes.xz.mul(256).add(bytes.yw).sub(32768).div(TICKS_PER_METRE);
+    return bytes.xz.mul(256).add(bytes.yw).sub(32768).div(TICKS_PER_METRE);
+  });
+  const place = Fn(([id]) => {
+    const anchor = anchorOf(id);
     const jitter = vec2(hash(id.add(uint(17))), hash(id.add(uint(29)))).mul(2).sub(1);
     return anchor.add(jitter.mul(jitterU).mul(formationScatterU)).add(vec2(0, travel));
   });
@@ -966,9 +971,13 @@ export function createMuster(count) {
     return at;
   };
 
+  const torchRanks = createTorchRanks(count);
+  const torchLimit = uniform(-1, 'int');
   const torchField = createMusterTorchField();
+  torchField.setup({ idNode: torchRanks.idNode, place, travel, clock: envTime, limit: torchLimit });
   const view = {
-    formationTexture,
+    formationTexture, anchorOf, place,
+    torchRanks, torchLimit, torchRank: torchRanks.rank, torchRankCPU: torchRanks.rankCPU,
     torchField,
     // Remove only the common march displacement, retaining each soldier's jitter.
     torchAt: (xz) => torchField.at(xz.sub(vec2(0, travel))),
@@ -1584,6 +1593,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     forges,
     layout,
     soldierTorchPosNodeFn,
+    armyView: plan?.view,
     soldierGroundYNodeFn: plan?.view?.groundY ?? null,
     soldierNodeFn: plan?.view?.soldier ?? null,
     shadowsEnabled: plan?.shadowsEnabled ?? null,
@@ -1820,6 +1830,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       torches: envState.torches,
       torchesLit: !envState.ents && (envState.march ? corridorIntensity() : torchIntensity()) > 0.005,
       torchDensity: nightTorches.torchDensity,
+      torchPercent: nightTorches.torchPercent,
       torchCount: envState.march ? helmsDeepMarch.torchSystem.count : envState.ents ? 0 : nightTorches.torchCount,
       march: envState.march,
       ents: envState.ents,
@@ -1861,6 +1872,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       envState.torches = opts.torches;
     }
     if ('torchDensity' in opts) nightTorches.setTorchDensity(opts.torchDensity);
+    if ('torchPercent' in opts) nightTorches.setTorchPercent(opts.torchPercent);
 
     if ('march' in opts) {
       const nextMarch = opts.march === 'valley' || opts.march === 'pikes' || opts.march === 'night' ? opts.march : null;
@@ -2233,8 +2245,10 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         }
       : null;
     // Keep nightTorches lights permanently visible = true with intensity = 0 outside Isengard so WebGPU LightsNode NEVER recompiles!
-    nightTorches.update((sideScene || !inIsengard) ? 0 : isengardTorchInt, camera, envT, !sideScene && inIsengard, evalTorchPos);
+    if (plan) plan.view.torchLimit.value = sideScene || nightTorches.torchPercent === null ? -1 : nightTorches.torchCount;
+    nightTorches.update((sideScene || !inIsengard) ? 0 : isengardTorchInt, camera, envT, !sideScene && inIsengard, evalTorchPos, armyMarchDist);
     plan?.view.torchField.update(nightTorches.torchBearers, nightTorches.intensityU.value);
+    if (!sideScene && inIsengard && nightTorches.intensityU.value > 0.005) plan?.view.torchField.compute(renderer);
 
     if (inMarch) {
       helmsDeepMarch.update(envT, camera, corridorIntensity(), envState.march === 'night' ? 1 : 0);
@@ -2331,6 +2345,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       grade.dispose();
       entsMarch?.dispose();
       helmsDeepMarch?.dispose();
+      nightTorches.disposeDetails();
       castDisposed = true;
       leadActor.dispose();
       otherActor.dispose();

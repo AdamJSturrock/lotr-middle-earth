@@ -966,6 +966,12 @@
   cursor: pointer;
 }
 
+.lab .torchSlider {
+  box-sizing: content-box;
+  border-block: 10px solid transparent;
+  background-clip: content-box;
+}
+
 .lab .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
