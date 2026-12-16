@@ -1,3 +1,4 @@
+import { initRaster } from './raster.mjs';
 import { THREE, GLTFLoader, OrbitControls, clone } from '../vendor/crossing-cf7c979f.mjs';
 import { KTX2Loader, MeshoptDecoder } from '../vendor/crossing-loaders-d410a21c.mjs';
 import { company, gap, pitch } from './formation.mjs';
@@ -433,7 +434,7 @@ export async function mount(canvas, settings, report, signal, fail) {
       if (!signal.aborted) report({ loading: { stage, step, steps } });
     };
   try {
-    await renderer.init();
+    await initRaster(renderer);
     if (!renderer.backend.isWebGPUBackend) throw new Error('The GPU army needs WebGPU.');
     maxTexDim = renderer.backend.device?.limits?.maxTextureDimension2D ?? 8192;
     shadowSize = insane ? Math.min(4096, maxTexDim) : baseShadowSize;

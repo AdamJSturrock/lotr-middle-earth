@@ -1,3 +1,4 @@
+import { initRaster } from './raster.mjs';
 import { THREE, OrbitControls } from '../vendor/crossing-cf7c979f.mjs';
 import { makeSurface } from './atlasSurface.mjs';
 import { createPaths } from './atlasPaths.mjs';
@@ -71,7 +72,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
   renderer.setPixelRatio(min(devicePixelRatio, 1.8));
   renderer.shadowMap.enabled = true;
   try {
-    await renderer.init();
+    await initRaster(renderer);
   } catch (error) {
     renderer.dispose();
     throw error;

@@ -51,3 +51,11 @@ npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary 
 - `public/crossing/atlas/` — Pre-baked compact landmark `.dat` meshes (`barad.dat`, `minas.dat`, `helms-deep.dat`, `edoras.dat`, `weathertop.dat`).
 - `public/vendor/` — Vendored Three.js WebGPU, Meshopt/KTX2 loaders, and Takram atmosphere assets.
 - `docs/LOCATIONS_REFERENCE_BIBLE.md` & `docs/locations_reference.json` — Complete architectural, elevation, lighting, and visual reference bible across *The Lord of the Rings* films, *The Hobbit*, and Amazon Prime's *The Rings of Power*.
+
+## WebGPU raster comparison
+
+Append `?raster=hardware`, `?raster=hybrid` or `?raster=atomic64` to the same camera URL to compare hardware meshlets, compute rasterization of small triangles, and a packed visibility buffer. Omit the parameter for the original renderer. The optional atomic path requires `atomic-vec2u-min-max` and falls back to hardware without it.
+
+Check `window.__crossingRaster()` in the console. The batch counters include shader preparation. Check `triangleSlots` for actual work in the current view. Only compatible opaque static geometry qualifies. The animated army, indirect draws and custom shader surfaces keep their existing rendering paths. The opening view can report zero slots.
+
+Rebuild the optional module with `node tools/crossing/build-visibility.mjs /path/to/three.js` from a Three.js repository containing the three revisions pinned in the script.
