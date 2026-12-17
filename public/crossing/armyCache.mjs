@@ -121,7 +121,7 @@ async function openOpfsDir() {
 async function fetchAssetManifest() {
   if (typeof fetch !== 'function') return null;
   try {
-    const res = await fetch('/asset-manifest.json');
+    const res = await fetch(new URL('../asset-manifest.json', import.meta.url));
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || typeof data !== 'object') return null;

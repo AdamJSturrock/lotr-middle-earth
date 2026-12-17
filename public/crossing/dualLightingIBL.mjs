@@ -15,8 +15,8 @@
 
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
-export const DEFAULT_CHAMBER_ENV_URL = '/crossing/textures/orthanc_chamber_env.webp';
-export const DEFAULT_EXTERIOR_ENV_URL = '/crossing/textures/isengard_overcast_env.webp';
+export const DEFAULT_CHAMBER_ENV_URL = new URL('./textures/orthanc_chamber_env.webp', import.meta.url).pathname;
+export const DEFAULT_EXTERIOR_ENV_URL = new URL('./textures/isengard_overcast_env.webp', import.meta.url).pathname;
 
 function clamp01(v) {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -35,9 +35,8 @@ function toLocalCrossingFallback(url) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return null;
   const idx = url.indexOf('/crossing/');
   if (idx < 0) return null;
-  const localPart = url.slice(idx);
-  const qIdx = localPart.indexOf('?');
-  return qIdx >= 0 ? localPart.slice(0, qIdx) : localPart;
+  const localPart = new URL(url.slice(idx + '/crossing/'.length), import.meta.url).pathname;
+  return localPart;
 }
 
 async function loadEquirectTexture(loader, url) {

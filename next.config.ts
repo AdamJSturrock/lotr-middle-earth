@@ -1,11 +1,18 @@
 import type { NextConfig } from 'next';
 
+const pages = process.env.PAGES_BUILD === '1';
+const basePath = pages ? '/lotr-middle-earth' : '';
+
 const nextConfig: NextConfig = {
+  basePath,
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  // Only the TSX pages are public. The TS artist-preview handler requires a local server.
+  ...(pages ? { output: 'export', trailingSlash: true, pageExtensions: ['tsx'] } : {}),
   distDir: process.env.NEXT_DIST_DIR || '.next',
   images: {
     unoptimized: true,
   },
-  async headers() {
+  headers: pages ? undefined : async () => {
     return [
       {
         source: '/(.*)',

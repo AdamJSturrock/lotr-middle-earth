@@ -1529,7 +1529,7 @@ export function createEntsMarch({
 
   async function loadSpecies(loader, sp) {
     const url = crossingAssetUrl(sp.relPath);
-    const local = `/crossing/${sp.relPath}`;
+    const local = new URL(sp.relPath, import.meta.url).pathname;
     const sources = url.startsWith('/') ? [url] : [url, local + new URL(url).search];
     for (const source of sources) {
       const resources = new Set();

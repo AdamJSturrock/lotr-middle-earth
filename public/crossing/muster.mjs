@@ -1156,7 +1156,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   const loadTex = (relPath, srgb = true, repeat = true) => {
     const clean = relPath.replace(/^\/+/, '').replace(/^crossing\//, '');
     const url = crossingAssetUrl(clean);
-    const localUrl = `/crossing/${clean}`;
+    const localUrl = new URL(clean, import.meta.url).pathname;
     const t = texLoader.load(url, undefined, undefined, () => {
       if (url === localUrl) return;
       texLoader.load(localUrl, (fb) => {
@@ -1176,7 +1176,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   const loadGlb = async (relPath) => {
     const clean = relPath.replace(/^\/+/, '').replace(/^crossing\//, '');
     const url = crossingAssetUrl(clean);
-    const localUrl = `/crossing/${clean}`;
+    const localUrl = new URL(clean, import.meta.url).pathname;
     try {
       return await fetchGlb(url);
     } catch (err) {

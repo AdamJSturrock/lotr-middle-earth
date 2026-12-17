@@ -1138,7 +1138,7 @@ export async function mount(canvas, settings, report, signal, fail) {
 
     // The game's unit files are meshopt-compressed with KTX2 textures; the
     // Basis transcoder is the game's own.
-    const ktx2 = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(Math.min(8, Math.max(4, navigator.hardwareConcurrency ?? 4))).detectSupport(renderer);
+    const ktx2 = new KTX2Loader().setTranscoderPath(new URL('../basis/', import.meta.url).href).setWorkerLimit(Math.min(8, Math.max(4, navigator.hardwareConcurrency ?? 4))).detectSupport(renderer);
     owned.push(() => ktx2.dispose());
     loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
     const cache = settings.cache !== false ? await openArmyCache() : null;
@@ -1152,7 +1152,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     // so they stack seamlessly alongside live-baked BC3 layers in one texture array.
     let prebakeKtx2 = ktx2;
     if (meetInMiddle) {
-      prebakeKtx2 = new KTX2Loader().setTranscoderPath('/basis/').setWorkerLimit(Math.min(6, Math.max(4, navigator.hardwareConcurrency ?? 4))).detectSupport(renderer);
+      prebakeKtx2 = new KTX2Loader().setTranscoderPath(new URL('../basis/', import.meta.url).href).setWorkerLimit(Math.min(6, Math.max(4, navigator.hardwareConcurrency ?? 4))).detectSupport(renderer);
       prebakeKtx2.workerConfig = {
         astcSupported: false, astcHDRSupported: false,
         etc1Supported: false, etc2Supported: false,
@@ -3004,8 +3004,8 @@ function ground(pit = false, shade = null, planShade = null, cutout = null) {
       t.anisotropy = aniso;
       return t;
     };
-    const alb = loadGroundTex('textures/isengard_ground_albedo.webp', '/crossing/textures/isengard_ground_albedo.jpg', true, 8);
-    const nrm = loadGroundTex('textures/isengard_ground_normal.webp', '/crossing/textures/isengard_ground_normal.jpg', false, 4);
+    const alb = loadGroundTex('textures/isengard_ground_albedo.webp', new URL('./textures/isengard_ground_albedo.jpg', import.meta.url).pathname, true, 8);
+    const nrm = loadGroundTex('textures/isengard_ground_normal.webp', new URL('./textures/isengard_ground_normal.jpg', import.meta.url).pathname, false, 4);
     // Dual-scale tiling breaks any visible texture repetition from high aerial shots!
     const tNear = texture(alb, positionWorld.xz.mul(0.055)).rgb;
     const tFar = texture(alb, positionWorld.xz.mul(0.009).add(vec2(0.37, 0.71))).rgb;

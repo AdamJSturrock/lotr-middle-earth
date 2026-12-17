@@ -72,6 +72,6 @@ export function crossingAssetUrl(relPath) {
     && new URLSearchParams(location.search).get('localAssets') === '1';
   const hash = CROSSING_ASSET_HASHES[clean];
   const suffix = hash ? `?v=${hash}` : '';
-  if (useLocal) return `/crossing/${clean}${suffix}`;
+  if (useLocal) return new URL(clean, import.meta.url).pathname + suffix;
   return `${CROSSING_CDN}/${clean}${suffix}`;
 }

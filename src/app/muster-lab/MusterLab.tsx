@@ -15,19 +15,22 @@ import {
 import type { NavigationMode } from './IsengardMinimap';
 import type { WaterSettings, WaterStyle } from './waterSettings';
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const ASSET_CDN_BASE = (process.env.NEXT_PUBLIC_ASSET_BASE_URL || 'https://assets.shardsofstone.com').replace(/\/+$/, '');
 const mediaUrl = (localPath: string) => {
   if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('localAssets') === '1') {
-    return localPath;
+    return basePath + localPath;
   }
   return `${ASSET_CDN_BASE}${localPath}`;
 };
 const SOUNDTRACK_PATH = '/crossing/lotr-preview.mp3?v=19s';
 const COMPARE_VIDEO_PATH = '/crossing/lotr-compare-hd.mp4';
-const LOCAL_LOGO_URL = '/crossing/textures/isengard_logo.webp';
-const LOCAL_LOADING_BG_URL = '/crossing/textures/isengard_loading_bg.webp';
-const CDN_LOGO_URL = `${ASSET_CDN_BASE}${LOCAL_LOGO_URL}`;
-const CDN_LOADING_BG_URL = `${ASSET_CDN_BASE}${LOCAL_LOADING_BG_URL}`;
+const LOGO_PATH = '/crossing/textures/isengard_logo.webp';
+const LOADING_BG_PATH = '/crossing/textures/isengard_loading_bg.webp';
+const LOCAL_LOGO_URL = basePath + LOGO_PATH;
+const CDN_LOGO_URL = ASSET_CDN_BASE + LOGO_PATH;
+const LOCAL_LOADING_BG_URL = basePath + LOADING_BG_PATH;
+const CDN_LOADING_BG_URL = ASSET_CDN_BASE + LOADING_BG_PATH;
 const counts = [50000, 100000, 250000, 1000000];
 const number = new Intl.NumberFormat('en-US');
 
@@ -1188,7 +1191,7 @@ function MusterCinema() {
         fail('The Muster needs WebGPU. Try a recent desktop Chrome or Edge.');
         return;
       }
-      const path = '/crossing/army.mjs';
+      const path = basePath + '/crossing/army.mjs';
       const motion = params.get('motion');
       const [engine, cadence] = await Promise.all([
         import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path) as Promise<{ mount: Mount }>,

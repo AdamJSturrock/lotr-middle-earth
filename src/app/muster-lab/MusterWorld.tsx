@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './world.module.css';
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+
 type Place = {
   id: string;
   name: string;
@@ -78,7 +80,7 @@ function Readout({ view, place, follow }: { view: View; place?: Place; follow(fr
               defaultValue={Math.round(view.road.km / view.road.total * 1000)}
               onChange={e => follow(e.target.valueAsNumber / 1000)} />
           </label>
-          <a className={styles.vision} href="/muster-lab?mode=fly&amp;march=pikes">Join the column ↗</a>
+          <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&march=pikes'}>Join the column ↗</a>
         </div>
       )}
       {place && (
@@ -86,7 +88,7 @@ function Readout({ view, place, follow }: { view: View; place?: Place; follow(fr
           <h2>{place.name}</h2>
           <p>{place.description}</p>
           {place.id === 'isengard' && (
-            <a href="/muster-lab?mode=fly&amp;look=ese" className={styles.vision}>Look to Mordor ↗</a>
+            <a href={basePath + '/muster-lab/?mode=fly&look=ese'} className={styles.vision}>Look to Mordor ↗</a>
           )}
         </div>
       )}
@@ -149,7 +151,7 @@ export default function MusterWorld() {
     };
 
     async function start() {
-      const path = '/crossing/musterWorld.mjs';
+      const path = basePath + '/crossing/musterWorld.mjs';
       const { places, mountWorld } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path) as WorldModule;
       if (signal.aborted || !canvas.current || !labels.current) return;
       const requested = new URLSearchParams(window.location.search).get('place');
@@ -205,7 +207,7 @@ export default function MusterWorld() {
       {showHud && (
         <header className={styles.nav}>
           <div className={styles.title}>
-            <a href="/muster-lab?mode=fly">
+            <a href={basePath + '/muster-lab/?mode=fly'}>
               <svg aria-hidden="true" width="16" height="14" viewBox="0 0 16 14">
                 <path d="M15 7H1m6-6L1 7l6 6" />
               </svg>

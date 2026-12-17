@@ -2,6 +2,8 @@
 
 A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-synced *The Two Towers* Isengard Muster cinema (up to 1,000,000 animated Uruk-hai below the Tower of Orthanc) with a **single unified, chunk-streamed Middle-earth continent** spanning Isengard, Fangorn, Helm's Deep, Edoras, Minas Tirith, Osgiliath, Minas Morgul, Mount Doom, Barad-dûr, and beyond.
 
+[Explore Middle-earth](https://adamjsturrock.github.io/lotr-middle-earth/) · [Open the atlas](https://adamjsturrock.github.io/lotr-middle-earth/atlas/)
+
 ## Highlights
 
 - **Unified HD Middle-earth World**: HD Isengard sits at world origin `(0, 0, 0)` inside the full continental landscape — no separate map split. Web Worker concentric clipmap terrain streaming (`25–160 km` live Render Distance slider) with automatic HD Isengard GPU army culling beyond `6.2 km` (`60 FPS` in Gondor & Mordor).
@@ -59,3 +61,9 @@ Append `?raster=hardware`, `?raster=hybrid` or `?raster=atomic64` to the same ca
 Check `window.__crossingRaster()` in the console. The batch counters include shader preparation. Check `triangleSlots` for actual work in the current view. Only compatible opaque static geometry qualifies. The animated army, indirect draws and custom shader surfaces keep their existing rendering paths. The opening view can report zero slots.
 
 Rebuild the optional module with `node tools/crossing/build-visibility.mjs /path/to/three.js` from a Three.js repository containing the three revisions pinned in the script.
+
+## GitHub Pages
+
+Use Node.js 22.14 or later and run `npm ci` in a clean checkout. Use `npm run build:pages` for a static export in `out/` mounted under `/lotr-middle-earth/`. The local preview API is available only through the development server.
+
+After checking the production build and tests, run `npm run deploy:pages` from main to publish the export to the root of the `gh-pages` branch. The release check rejects untracked files under `public/`, including local copies of the external media. Models, textures, film and audio continue to stream from the asset CDN.

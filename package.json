@@ -12,7 +12,9 @@
     "lint": "eslint",
     "test": "node --import tsx --test src/app/muster-lab/*.test.ts src/app/crossing-lab/*.test.ts tools/crossing/*.test.mjs",
     "sync:r2": "node tools/sync-crossing-r2.mjs",
-    "sync:r2:dry": "node tools/sync-crossing-r2.mjs --dry-run"
+    "sync:r2:dry": "node tools/sync-crossing-r2.mjs --dry-run",
+    "build:pages": "PAGES_BUILD=1 next build",
+    "deploy:pages": "npm run build:pages && node tools/check-pages.mjs && gh-pages --dist out --nojekyll"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.3.0",
@@ -37,6 +39,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
+    "gh-pages": "^6.3.0",
     "ktx-parse": "^1.1.0",
     "pngjs": "^7.0.0",
     "puppeteer-core": "^24.42.0",
