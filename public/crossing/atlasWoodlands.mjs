@@ -271,8 +271,39 @@ const PALETTES = [
   palette(OLD, .18, 0x243e23, 0x2f4927, 0x405126, 0x2e4024),
   palette(ITHILIEN, .32, 0x2e5229, 0x3b5f31, 0x405b25, 0x425d36),
 ];
-export function forestPalette(x, z, seed = .5, elevationM = 0) {
-  const kind = forestBiome(x, z);
+// The mean colour of a wood in linear light, muted the way its crowns are.
+// The ground wears it beyond the last tree. Firs take over up the slope.
+const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+export function muted(rgb) {
+  const luma = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2], keep = rgb[1] > rgb[0] ? .78 : 1;
+  return rgb.map(v => luma + (v - luma) * keep);
+}
+const channels = hex => [16, 8, 0].map(shift => linear((hex >> shift & 255) / 255));
+const MEANS = PALETTES.map(shades => channels(shades[0].hex).map((_, k) =>
+  shades.reduce((sum, { hex }) => sum + channels(hex)[k], 0) / shades.length));
+const TONES = MEANS.map(muted);
+// How far the firs have taken over from the realm's own trees.
+const firs = (kind, elevationM) => kind === FOREST_GOLD ? 0 : smooth((elevationM - 300) / 450);
+export function canopyTone(x, z, elevationM, out, at = 0, weight = 1, kind = forestBiome(x, z)) {
+  const high = firs(kind, elevationM);
+  for (let k = 0; k < 3; k++) out[at + k] = weight * (TONES[kind][k] * (1 - high) + TONES[FIR][k] * high);
+  return out;
+}
+// A grove holds every shade of its realm, so it stays close to the mean. What
+// difference is left drifts over half a kilometre instead of grove by grove.
+export function grovePalette(x, z, seed, elevationM, realm = forestBiome(x, z)) {
+  const { kind, coniferBias } = forestPalette(x, z, seed, elevationM, realm);
+  const high = firs(realm, elevationM), shades = PALETTES[realm];
+  const at = 2.999 * Math.min(1, Math.max(0, .5 + 1.5 * (noise(x * .55, z * .55) - .5) + .2 * (seed - .5))), i = Math.floor(at);
+  const a = channels(shades[i].hex), b = channels(shades[i + 1].hex);
+  const mixed = a.map((v, k) => {
+    const own = v + (b[k] - v) * (at - i);
+    const c = (own * .6 + MEANS[realm][k] * .4) * (1 - high) + MEANS[FIR][k] * high;
+    return Math.round(255 * (c <= .0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - .055));
+  });
+  return { kind, coniferBias, hex: mixed[0] << 16 | mixed[1] << 8 | mixed[2] };
+}
+export function forestPalette(x, z, seed = .5, elevationM = 0, kind = forestBiome(x, z)) {
   // Stagger treeline changes across several hundred metres to avoid a
   // uniform band of dark conifers at a single contour.
   const high = kind !== FOREST_GOLD && elevationM > 300 + 450 * seed;

@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
-import { RECIPE_TONE } from '../../public/crossing/forestSpecies.mjs';
+import { FANGORN_SPECIES, RECIPE_TONE } from '../../public/crossing/forestSpecies.mjs';
 import { bakeForestAtlas } from './forestAtlasBake.mjs';
 
 const args = process.argv.slice(2);
@@ -328,65 +328,103 @@ async function maps(tree, size, write) {
 // trees can use forestImpostors.mjs unchanged. Leaves are brought to the neutral
 // crown colour the realms' palettes expect, and bark is damp and dark, as a
 // palette tints that too.
-async function views(mesh, tree, id, height, sky, neutral) {
-  const grid = 8, size = 128, dim = grid * size;
+const GRID = 8, TILE = 128;
+// One mesh as the sheet sees it, with the light of its place in the crown.
+function exposed(geo, map, tint, sky) {
+  const p = geo.attributes.position.array, c = geo.attributes.color.array, color = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 3) {
+    const light = .44 + .86 * sky(p[i], p[i + 1], p[i + 2]);
+    for (let k = 0; k < 3; k++) color[i + k] = c[i + k] * light * tint[k];
+  }
+  return { position: p, uv: geo.attributes.uv.array, color, index: geo.index.array, map, alphaTest: .4 };
+}
+function sheetParts(mesh, tree, sky, neutral) {
   const mean = [0, 0, 0], bark = tree.maps.bark.albedo.image.data;
   for (let i = 0; i < bark.length; i += 4) for (let k = 0; k < 3; k++) mean[k] += linear(bark[i + k] / 255) * 4 / bark.length;
-  const part = (geo, map, tint) => {
-    const p = geo.attributes.position.array, c = geo.attributes.color.array, color = new Float32Array(p.length);
-    for (let i = 0; i < p.length; i += 3) {
-      const light = .44 + .86 * sky(p[i], p[i + 1], p[i + 2]);
-      for (let k = 0; k < 3; k++) color[i + k] = c[i + k] * light * tint[k];
+  return [exposed(mesh.bark, null, mean.map((c, k) => c * [.27, .29, .26][k]), sky), exposed(mesh.leaf, tree.maps.leaf.albedo.image, neutral, sky)];
+}
+// Carry the crown's colour out under the clear pixels around it. Filtering
+// reads them at every leaf edge, and black or white there would show as specks.
+function bleed(pixels, width, left, top) {
+  const solid = 110, levels = [];
+  let size = TILE, level = new Float32Array(size * size * 4);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const p = ((top + y) * width + left + x) * 4, o = (y * size + x) * 4;
+    if (pixels[p + 3] < solid) continue;
+    for (let k = 0; k < 3; k++) level[o + k] = pixels[p + k];
+    level[o + 3] = 1;
+  }
+  while (size > 1) {
+    levels.push([size, level]);
+    const half = size / 2, next = new Float32Array(half * half * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++)
+      for (let k = 0; k < 4; k++) next[((y >> 1) * half + (x >> 1)) * 4 + k] += level[(y * size + x) * 4 + k];
+    size = half; level = next;
+  }
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const p = ((top + y) * width + left + x) * 4;
+    if (pixels[p + 3] >= solid) continue;
+    // Five leaves or more, so no single bright one spreads.
+    let o = 0, from = level;
+    for (const [i, [wide, data]] of levels.entries()) {
+      const at = ((y >> i) * wide + (x >> i)) * 4;
+      if (data[at + 3] >= 5) { from = data; o = at; break; }
     }
-    return { position: p, uv: geo.attributes.uv.array, color, index: geo.index.array, map, alphaTest: .4 };
-  };
-  const leafMap = tree.maps.leaf.albedo.image;
-  const parts = [part(mesh.bark, null, mean.map((c, k) => c * [.27, .29, .26][k])), part(mesh.leaf, leafMap, neutral)];
-  const center = [0, height / 2, 0];
+    if (from[o + 3]) for (let k = 0; k < 3; k++) pixels[p + k] = from[o + k] / from[o + 3];
+  }
+}
+async function views(parts, id, height, supersample = 4) {
+  const dim = GRID * TILE, center = [0, height / 2, 0];
   let radius = 0;
   for (const { position: p } of parts) for (let i = 0; i < p.length; i += 3) radius = Math.max(radius, Math.hypot(p[i], p[i + 1] - center[1], p[i + 2]));
   radius *= 1.05;
-  const atlas = bakeForestAtlas(parts, { grid, size: size * 4, center, radius });
+  const atlas = bakeForestAtlas(parts, { grid: GRID, size: TILE * supersample, center, radius }), wide = dim * supersample;
   for (let i = 0; i < atlas.length; i += 4) if (atlas[i + 3]) for (let k = 0; k < 3; k++) atlas[i + k] = 255 * srgb(atlas[i + k] / 255);
-  const file = keep(id + '-views', 'webp', await sharp(Buffer.from(atlas.buffer), { raw: { width: dim * 4, height: dim * 4, channels: 4 } })
-    .flip().resize(dim, dim, { kernel: 'linear' }).webp({ quality: 76, alphaQuality: 82, effort: 6 }).toBuffer());
+  const small = await sharp(Buffer.from(atlas.buffer), { raw: { width: wide, height: wide, channels: 4 } })
+    .flip().resize(dim, dim, { kernel: 'linear' }).raw().toBuffer();
+  for (let row = 0; row < GRID; row++) for (let col = 0; col < GRID; col++) bleed(small, dim, col * TILE, row * TILE);
+  const file = keep(id + '-views', 'webp', await sharp(small, { raw: { width: dim, height: dim, channels: 4 } }).webp({ quality: 76, alphaQuality: 82, effort: 6, exact: true }).toBuffer());
   return { file, height: +height.toFixed(3), radius: +radius.toFixed(4) };
 }
 
-
-// A tile of fallen leaves, three metres across, for the ground of both groves.
-function litterMap(leafMaps) {
-  const n = 1024, rgb = new Float32Array(n * n * 3), tilt = new Float32Array(n * n * 3), depth = new Float32Array(n * n);
-  let seed = 4242;
+// Far woods are drawn a grove at a time. Each clump is a disc of whole trees,
+// baked to one sheet like a single tree, so a closed canopy costs two triangles.
+const clumps = {
+  broadSmall: { radius: 24, gap: 9.5, kinds: ['FangornOak', 'FangornBeech', 'FangornBeech'] },
+  firSmall: { radius: 24, gap: 9.5, kinds: ['MethedrasSpruce'] },
+  broadLarge: { radius: 62, gap: 10.5, kinds: ['FangornOak', 'FangornBeech', 'FangornBeech'] },
+  firLarge: { radius: 62, gap: 11, kinds: ['MethedrasSpruce'] },
+};
+async function clump(id, { radius, gap, kinds: names }, stock) {
+  let seed = 991 + id.length * 37;
   const rand = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
-  for (let i = 0; i < n * n; i++) { const v = .7 + .5 * rand(); rgb.set([46 * v, 35 * v, 24 * v], i * 3); tilt[i * 3 + 2] = 1; }
-  const tones = [[112, 78, 44], [86, 60, 36], [134, 98, 54], [70, 52, 34], [98, 84, 48], [120, 70, 38]];
-  const total = 5200;
-  for (let j = 0; j < total; j++) {
-    const map = leafMaps[rand() < .4 ? 0 : 1], w = map.width, half = w / 2, q = rand() * 4 | 0, ox = (q % 2) * half, oy = (q >> 1) * half;
-    const size = (leafMaps[0] === map ? 34 : 19) * (.7 + rand() * .6), a = rand() * 6.2832, c = Math.cos(a), z = Math.sin(a), cx = rand() * n, cy = rand() * n;
-    const age = j / total, tone = tones[rand() * tones.length | 0], light = (.5 + .62 * age) * (.8 + rand() * .4), lean = [(rand() - .5) * .9, (rand() - .5) * .9];
-    const R = Math.ceil(size * .75);
-    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
-      const u = (x * c + y * z) / size + .5, v = (y * c - x * z) / size + .5;
-      if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
-      const k = ((oy + (v * half | 0)) * w + ox + (u * half | 0)) * 4;
-      if (map.data[k + 3] < 120) continue;
-      const i = ((Math.floor(cy + y) + n) % n) * n + (Math.floor(cx + x) + n) % n;
-      const vein = .75 + (map.data[k] + map.data[k + 1]) / 640;
-      for (let m = 0; m < 3; m++) rgb[i * 3 + m] = tone[m] * light * vein;
-      tilt.set([lean[0] + (u - .5) * .9, lean[1] + (v - .5) * .9, 1], i * 3);
-      depth[i] = age;
+  const spots = [], parts = [];
+  for (let i = 0; i < 9000; i++) {
+    const r = radius * Math.sqrt(rand()), a = rand() * 2 * Math.PI, x = r * Math.cos(a), z = r * Math.sin(a);
+    if (spots.every(s => (s[0] - x) ** 2 + (s[1] - z) ** 2 > gap * gap)) spots.push([x, z]);
+  }
+  let top = 0;
+  for (const [x, z] of spots) {
+    const name = names[rand() * names.length | 0], item = FANGORN_SPECIES.find(s => s.name === name), tree = stock[name][rand() * 2 | 0];
+    const size = item.height * (.82 + .5 * rand()), k = size / tree.height, yaw = rand() * 2 * Math.PI, c = Math.cos(yaw) * k, q = Math.sin(yaw) * k;
+    // Each tree keeps its own shade, so a grove is never one flat colour.
+    const bright = .7 + .6 * rand(), warm = .26 * (rand() - .5), own = [bright * (1 + warm), bright, bright * (1 - warm)];
+    top = Math.max(top, size);
+    for (const part of tree.parts) {
+      const n = part.position.length, position = new Float32Array(n), color = new Float32Array(n);
+      for (let i = 0; i < n; i += 3) {
+        const [px, py, pz] = [part.position[i], part.position[i + 1], part.position[i + 2]];
+        position[i] = x + px * c + pz * q; position[i + 1] = py * k; position[i + 2] = z - px * q + pz * c;
+        // Neighbours close in around the lower crowns.
+        const lit = (.5 + .5 * Math.min(1, Math.max(0, py / tree.height) ** 1.3 * 1.15));
+        for (let j = 0; j < 3; j++) color[i + j] = part.color[i + j] * lit * own[j];
+      }
+      parts.push({ ...part, position, color });
     }
   }
-  const bump = new Uint8Array(n * n * 3);
-  for (let i = 0; i < n * n; i++) {
-    const len = Math.hypot(tilt[i * 3], tilt[i * 3 + 1], tilt[i * 3 + 2]);
-    for (let k = 0; k < 3; k++) bump[i * 3 + k] = 127.5 + 127.5 * tilt[i * 3 + k] / len;
-  }
-  const raw = { raw: { width: n, height: n, channels: 3 } };
-  return Promise.all([sharp(Buffer.from(Uint8Array.from(rgb, v => Math.min(255, v))), raw).webp({ quality: 88 }).toFile(groveDir + 'litter.webp'),
-    sharp(Buffer.from(bump), raw).webp({ quality: 90 }).toFile(groveDir + 'litter-normal.webp')]);
+  const sheet = await views(parts, id, top, 3);
+  console.log(id, spots.length, 'trees', (parts.reduce((t, p) => t + p.index.length / 3, 0) / 1000).toFixed(0) + 'k triangles');
+  return { ...sheet, radiusM: radius };
 }
 
 // The crown's mean colour in linear light, so a realm's palette can replace
@@ -402,10 +440,11 @@ function meanTone(tree, leaf) {
   return sum.map((v, k) => +(v / weight * tint[k]).toFixed(5));
 }
 
-const manifest = { beard: await beardMap(), species: {}, kinds: {} };
+const manifest = { beard: await beardMap(), species: {}, kinds: {}, clumps: {} }, stock = {};
 const fallen = [];
 for (const [kind, pair] of Object.entries(kinds)) {
   manifest.kinds[kind] = [];
+  stock[kind] = [];
   for (const [id, seed] of pair) {
     const started = performance.now(), { name, height, recipe, levels, spray, fill = .24 } = species[id];
     const tree = createTree({ species: name, height, seed, ...recipe, resolution: 1024 });
@@ -435,13 +474,15 @@ for (const [kind, pair] of Object.entries(kinds)) {
     const parts = meshes.map((m, i) => ({ bark: pack(m.bark, { reach, sky }), leaf: pack(m.leaf, { reach, sky, steps: 2047 }),
       ...(i < 2 && { beard: pack(beard(meshes[0].bark, top, i ? 90 : 260, seed, sky), { reach, sky, steps: 2047 }) }) }));
     const label = id + manifest.kinds[kind].filter(v => v.species === id).length, data = packed();
-    manifest.kinds[kind].push({ species: id, seed, height: +top.toFixed(3), file: keep(label, 'bin', data), levels: parts, views: await views(meshes[0], tree, label, top, sky,
-      RECIPE_TONE[kind === 'MethedrasSpruce' ? 'conifer' : 'broadleaf'].map((v, k) => v / manifest.species[id].tone[k])) });
+    const neutral = RECIPE_TONE[kind === 'MethedrasSpruce' ? 'conifer' : 'broadleaf'].map((v, k) => v / manifest.species[id].tone[k]);
+    manifest.kinds[kind].push({ species: id, seed, height: +top.toFixed(3), file: keep(label, 'bin', data), levels: parts, views: await views(sheetParts(meshes[0], tree, sky, neutral), label, top) });
+    stock[kind].push({ height: top, parts: sheetParts(meshes[kind === 'MethedrasSpruce' ? 2 : 1], tree, sky, neutral).map(p => ({ ...p, position: p.position.slice(), map: p.map && { ...p.map, data: p.map.data.slice() } })) });
     console.log(label, name, 'full', tree.stats.triangles, '->', parts.map(l => Object.values(l).map(p => p.count / 3).join('+')).join('  '),
       'top', top.toFixed(1), (data.length / 1024).toFixed(0) + ' KB', Math.round(performance.now() - started) + ' ms');
     tree.dispose();
   }
 }
+for (const [id, plan] of Object.entries(clumps)) manifest.clumps[id] = await clump(id, plan, stock);
 writeFileSync('public/crossing/grownTreeFiles.mjs', '// Generated by node tools/crossing/bake-grown-trees.mjs\nexport const grownTreeFiles = ' + JSON.stringify(manifest) + ';\n');
 console.log(readdirSync(treeDir).length + ' files,', (bytes / 1048576).toFixed(2) + ' MB');
 

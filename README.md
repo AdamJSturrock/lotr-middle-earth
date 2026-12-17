@@ -21,7 +21,9 @@ The default view uses the same individual torches and crowd flames as the hosted
 
 ## Forests
 
-The trees of Fangorn, Lothlórien, Mirkwood and the rest of the continent are grown with [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree): Sessile Oak, Silver Beech and Norway Spruce, each in two shapes with three mesh levels and an octahedral sheet of views for the distance. Each realm's palette sets their colour. The 6.8 MB of models in `public/crossing/forest-trees/` load with the other world assets. If they cannot load, the original trees are planted instead. Add `?trees=classic` to compare.
+The trees of Fangorn, Lothlórien, Mirkwood and the rest of the continent are grown with [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree): Sessile Oak, Silver Beech and Norway Spruce, each in two shapes with three mesh levels and an octahedral sheet of views for the distance. Each realm's palette sets their colour. The 7.5 MB of models in `public/crossing/forest-trees/` load with the other world assets. If they cannot load, the original trees are planted instead. Add `?trees=classic` to compare.
+
+A wood stays closed from the ground to high above the mountains in three layers. Single trees stand within about 1.2 km. Beyond them one card carries a whole grove, out to 27 km. Past that, and between the groves, the ground wears the mean colour of the canopy. Isengard's valley shares its palette, air and ground with the rest of Fangorn.
 
 ```bash
 git clone https://github.com/SamG-Coder/ProcThreeTree.git ../ProcThreeTree

@@ -1,13 +1,19 @@
-// Generate stable tree sites on the terrain worker. Extra understory and
-// individual stems drop out before the more widely spaced dominant crowns.
-// The ground colours carry the same woodland field beyond the last crown.
-import { hash, forestDensity, forestPalette, FOREST_GOLD, OLD, MIRK } from './atlasWoodlands.mjs';
+// Generate stable tree sites on the terrain worker. Near the camera every root
+// is a tree. Farther out the same grids carry whole groves, each drawn from one
+// sheet, so a wood stays closed from the ground to high above the mountains.
+// Past the last grove the ground wears the canopy's own colour.
+import { FIR, hash, forestDensity, forestPalette, grovePalette, FOREST_GOLD, OLD, MIRK } from './atlasWoodlands.mjs';
 import { roadDistance } from './atlasRoads.mjs';
-import { FANGORN_REACH_M } from './forestSpecies.mjs';
 import { WORLD_KM_TO_M, sampleMiddleEarth } from './middleEarthTerrain.mjs';
 
 export const TREE_STRIDE = 8;
-const bands = [[17, 1280], [43, 2960], [104, 6800]];
+// Kinds 0 to 5 are two shapes of oak, spruce and beech. These follow them.
+export const CLUMP_KINDS = ['broadSmall', 'firSmall', 'broadLarge', 'firLarge'];
+const FIRST_CLUMP = 6;
+// [spacing, reach, reach of single trees, grove: 0 small or 1 large, its scale]
+const bands = [[17, 1280, 1280], [43, 3100, 1180, 0, 1.12], [104, 7400, 2700, 1, 1], [262, 27000, 0, 1, 2.45]];
+const CLUMPS_FROM = 6200;
+const VALLEY_M = 2050;
 
 // Leave room for larger crowns even when their band streams out. Checking
 // the fixed grid instead of the accepted sites keeps neighbours deterministic.
@@ -15,8 +21,8 @@ function jitter(i, j, step, salt) {
   return (hash(i, j, step + salt) - .5) * .74;
 }
 function crowded(x, z, step) {
-  for (const [spacing] of bands) {
-    if (spacing <= step) continue;
+  for (const [spacing, , single] of bands) {
+    if (spacing <= step || !single) continue;
     const i = Math.round(x / spacing), j = Math.round(z / spacing);
     const dx = x - (i + jitter(i, j, spacing, 11)) * spacing;
     const dz = z - (j + jitter(i, j, spacing, 29)) * spacing;
@@ -46,30 +52,73 @@ function rootHeight(terrain, dx, dz) {
   return lower ? y + u*sx + v*sz : y + (1-v)*sx + (1-u)*sz;
 }
 
+// Height range of the drawn ground under a grove. A wide one on a steep slope
+// would hang in the air on one side.
+function rise(terrain, dx, dz, r, y) {
+  let low = y, high = y;
+  for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+    const h = rootHeight(terrain, dx + a, dz + b);
+    if (!Number.isFinite(h)) return Infinity;
+    low = Math.min(low, h); high = Math.max(high, h);
+  }
+  return high - low;
+}
+
 export function regionalTreeSites({ cx, cz, alt }, terrain) {
-  if (alt >= 6800) return new Float32Array(0);
   const records = [], s = {};
-  for (const [step, reach] of bands) {
+  for (const [step, reach, single, size, spread] of bands) {
     if (alt >= reach) continue;
+    const inner = step > 200 ? CLUMPS_FROM : 0;
     const firstX = Math.floor((cx-reach)/step), lastX = Math.ceil((cx+reach)/step);
     const firstZ = Math.floor((cz-reach)/step), lastZ = Math.ceil((cz+reach)/step);
     for (let j = firstZ; j <= lastZ; j++) for (let i = firstX; i <= lastX; i++) {
       const x = (i + jitter(i, j, step, 11)) * step;
       const z = (j + jitter(i, j, step, 29)) * step;
       const dx = x-cx, dz = z-cz;
-      const radius = reach * (.76 + .24 * hash(i,j,step+31));
-      if (dx*dx + dz*dz + alt*alt > radius*radius ||
-          x*x + z*z < FANGORN_REACH_M * FANGORN_REACH_M) continue;
+      const edge = .86 + .14 * hash(i,j,step+31), far = Math.sqrt(dx*dx + dz*dz + alt*alt) / edge;
+      if (far > reach || far < inner) continue;
+      const clump = far > single;
+      // Isengard plants its own trees, until they leave the view. The streamed
+      // wood closes in around them from the east.
+      if (x*x + z*z < VALLEY_M * VALLEY_M && far < 17000) continue;
       const ax = x/WORLD_KM_TO_M, az = z/WORLD_KM_TO_M;
-      const roll = hash(i,j,step+73);
-      if (roll >= forestDensity(ax, az, .1) || crowded(x, z, step)) continue;
+      const roll = hash(i,j,step+73), cover = forestDensity(ax, az, .1), least = step > 200 ? .42 + .2 * roll : .16 + .34 * roll;
+      if (clump ? cover < least : roll >= cover || crowded(x, z, step)) continue;
       const y = rootHeight(terrain, dx, dz);
       if (!Number.isFinite(y)) continue;
       sampleMiddleEarth(x, z, s);
-      if (s.isWater || s.forest <= roll || s.ash > .6 || s.snow > .4 || roadDistance(ax, az) < .045) continue;
+      if (s.isWater || (clump ? s.forest < least : s.forest <= roll) || s.ash > .6 || s.snow > .4 || roadDistance(ax, az) < (clump ? .02 : .045)) continue;
       const seed = hash(i,j,step+131);
-      const palette = forestPalette(ax, az, seed, s.y);
-      const fir = hash(i,j,step+197) < palette.coniferBias;
+      const shades = clump ? grovePalette : forestPalette, realm = shades(ax, az, seed, s.y);
+      const fir = hash(i,j,step+197) < realm.coniferBias;
+      // Firs stay dark among oaks and beeches. In Mirkwood everything already is.
+      const palette = fir && realm.kind !== MIRK ? { ...shades(ax, az, seed, s.y, FIR), kind: realm.kind } : realm;
+      const yaw = hash(i,j,step+311)*Math.PI*2;
+      const tree = (tx, ty, tz, n) => records.push(tx, ty, tz, fir || n > 1 ? 2 + (n & 1) : 4 + (n & 1),
+        .95 + .5 * hash(i,j,step+461+n), yaw + n * 1.7, palette.hex, hash(i,j,step+491+n));
+      if (clump) {
+        // A wide disc would hang off a steep slope and scallop the edge of the
+        // wood. Break it up there, at last into single trees.
+        const grow = .94 + .14 * hash(i,j,step+251);
+        const grove = (gx, gz, large, scale, turn) => {
+          const r = (large ? 40 : 18) * scale, gy = rootHeight(terrain, gx-cx, gz-cz), tilt = rise(terrain, gx-cx, gz-cz, r, gy);
+          if (!(tilt < .36 * r)) return false;
+          records.push(gx, gy - tilt * .18, gz, FIRST_CLUMP + 2 * large + (fir ? 1 : 0), scale, yaw + turn, palette.hex, seed);
+          return true;
+        };
+        // Rock shows through a thin wood. Dark discs on it would give them away.
+        const thick = Math.min(cover, s.forest);
+        if (thick > (size ? .62 : .4) && grove(x, z, size, spread * grow, 0)) continue;
+        if (!size) { tree(x, y, z, 0); continue; }
+        const far = step > 200, parts = far ? 3 : 4;
+        for (let n = 0; n < parts; n++) {
+          const a = yaw + n * 2 * Math.PI / parts, gx = x + step * .27 * Math.cos(a), gz = z + step * .27 * Math.sin(a);
+          if (forestDensity(gx/WORLD_KM_TO_M, gz/WORLD_KM_TO_M, .1) < .2 || thick > .4 && grove(gx, gz, far ? 1 : 0, (far ? 1.1 : 1.15) * grow, n * 1.7) || far) continue;
+          const ty = rootHeight(terrain, gx-cx, gz-cz);
+          if (Number.isFinite(ty)) tree(gx, ty, gz, n);
+        }
+        continue;
+      }
       // Preserve the oak/spruce/beech order shared by live and baked trees.
       // Taller, narrower crowns predominate in the Golden Wood.
       const beechShare = palette.kind === FOREST_GOLD ? .82 : palette.kind === OLD ? .43
@@ -77,7 +126,7 @@ export function regionalTreeSites({ cx, cz, alt }, terrain) {
       const species = fir ? 1 : hash(i,j,step+239) < beechShare ? 2 : 0;
       const variant = hash(i,j,step+249) < .5 ? 0 : 1;
       const scale = (.79 + hash(i,j,step+251)*.68) * (step === 104 ? 1.24 : 1);
-      records.push(x, y, z, 2 * species + variant, scale, hash(i,j,step+311)*Math.PI*2, palette.hex, seed);
+      records.push(x, y, z, 2 * species + variant, scale, yaw, palette.hex, seed);
     }
   }
   return Float32Array.from(records);

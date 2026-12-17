@@ -10,7 +10,7 @@ import { buildGrownForest, inflate, unpackPart } from '../../public/crossing/gro
 
 const dir = new URL('../../public/crossing/forest-trees/', import.meta.url);
 const named = [grownTreeFiles.beard, ...Object.values(grownTreeFiles.species).flatMap(s => Object.values(s.maps).flatMap(m => Object.values(m))),
-  ...Object.values(grownTreeFiles.kinds).flat().flatMap(v => [v.file, v.views.file])];
+  ...Object.values(grownTreeFiles.kinds).flat().flatMap(v => [v.file, v.views.file]), ...Object.values(grownTreeFiles.clumps).map(c => c.file)];
 
 async function library() {
   await MeshoptDecoder.ready;
@@ -34,7 +34,7 @@ test('every tree file is listed, hashed and within the download budget', () => {
     total += data.length;
     assert.ok(file.includes('-' + createHash('sha256').update(data).digest('hex').slice(0, 10) + '.'), file);
   }
-  assert.ok(total < 7.5 * 1048576, (total / 1048576).toFixed(1) + ' MB');
+  assert.ok(total < 8.5 * 1048576, (total / 1048576).toFixed(1) + ' MB');
 });
 
 test('models unpack to sound geometry that shrinks with distance', () => {

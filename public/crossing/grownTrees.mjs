@@ -4,7 +4,8 @@
 // streamed continent and the test grove all plant them the same way.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { MeshoptDecoder } from '../vendor/crossing-loaders-d410a21c.mjs';
-import { forestCardBatch } from './forestImpostors.mjs';
+import { forestCardBatch, forestCardMaterial } from './forestImpostors.mjs';
+import { muted } from './atlasWoodlands.mjs';
 import { RECIPE_TONE } from './forestSpecies.mjs';
 import { grownTreeFiles } from './grownTreeFiles.mjs';
 
@@ -81,12 +82,17 @@ export const classicTrees = () => typeof document === 'undefined'
 
 export async function loadGrownTrees() {
   const base = new URL('./forest-trees/', import.meta.url), loader = new THREE.TextureLoader();
-  const species = {}, kinds = {};
+  const species = {}, kinds = {}, clumps = {};
   let beard;
   await MeshoptDecoder.ready;
   await Promise.all([
     treeImage(loader, new URL(grownTreeFiles.beard, base).href, { srgb: true }).then(map => { beard = map; }),
     ...Object.entries(grownTreeFiles.species).map(async ([id, item]) => { species[id] = { ...item, maps: await treeMaps(loader, base, item.maps) }; }),
+    ...Object.entries(grownTreeFiles.clumps).map(async ([id, sheet]) => {
+      const map = await loader.loadAsync(new URL(sheet.file, base).href);
+      map.colorSpace = THREE.SRGBColorSpace;
+      clumps[id] = { ...sheet, texture: map };
+    }),
     ...Object.entries(grownTreeFiles.kinds).map(async ([kind, variants]) => {
       kinds[kind] = await Promise.all(variants.map(async v => {
         const [response, sheet] = await Promise.all([fetch(new URL(v.file, base)), loader.loadAsync(new URL(v.views.file, base).href)]);
@@ -98,7 +104,7 @@ export async function loadGrownTrees() {
       }));
     }),
   ]);
-  return { species, kinds, beard };
+  return { species, kinds, clumps, beard };
 }
 
 // ---------------------------------------------------------------------------
@@ -147,12 +153,68 @@ function cutLeaves(mat, map, size, fill) {
   mat.opacityNode = clamp(alpha.sub(.43).div(max(fwidth(alpha), .001)).add(.5), 0, 1);
   mat.maskNode = mat.opacityNode.greaterThan(.06);
 }
-// Distance haze of the streamed continent. The valley uses the scene's fog.
+// The shared air dims a tree through `cShad` and adds its own light here.
 function hazed(mat, env) {
   if (!env.haze) return mat;
   mat.fog = false;
   mat.emissiveNode = env.haze;
   return mat;
+}
+
+// A realm's palette as a tint for the neutral crown.
+const shade = new THREE.Color();
+export function realmTint(out, at, hex, seed, conifer) {
+  shade.setHex(hex).multiplyScalar(.82 + .36 * seed);
+  const tone = conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
+  out[at] = shade.r / tone[0];
+  out[at + 1] = shade.g / tone[1];
+  out[at + 2] = shade.b / tone[2];
+  out[at + 3] = seed;
+}
+
+// Groves beyond the single trees. Each is one card, placed by the terrain
+// worker. Nothing is chosen per frame, so the count hardly matters to the CPU.
+const CLUMPS = ['broadSmall', 'firSmall', 'broadLarge', 'firLarge'];
+export function buildClumps(library, { haze, cShad }) {
+  const root = new THREE.Group();
+  root.name = 'GrownGroves';
+  const batches = CLUMPS.map((id, kind) => {
+    const sheet = library.clumps[id];
+    return { sheet, tone: kind & 1 ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf, capacity: 0, count: 0, card: null,
+      material: forestCardMaterial(sheet, false, { shade: cShad.mul(1.12), haze, clear: true }) };
+  });
+  const colour = new Float32Array(4);
+  const groves = {
+    root,
+    get counts() { return batches.map(b => b.count); },
+    // Start again with room for `sizes` groves of each kind.
+    begin(sizes) {
+      for (const [i, b] of batches.entries()) {
+        b.count = 0;
+        if (sizes[i] <= b.capacity) continue;
+        b.card?.mesh.geometry.dispose();
+        b.card?.mesh.removeFromParent();
+        b.capacity = Math.max(4096, 2 ** Math.ceil(Math.log2(sizes[i])));
+        b.card = forestCardBatch(root, b.sheet, b.capacity, false, null, b.material);
+      }
+    },
+    add(kind, x, y, z, scale, yaw, hex, seed) {
+      const b = batches[kind], slot = b.count++, tall = Math.min(scale, 1.3);
+      realmTint(colour, 0, hex, .4 + .2 * seed, kind & 1);
+      const tint = muted([0, 1, 2].map(k => colour[k] * b.tone[k]));
+      for (let k = 0; k < 3; k++) b.card.tint.array[slot * 4 + k] = tint[k] / b.tone[k];
+      b.card.tint.array[slot * 4 + 3] = seed;
+      b.card.write(slot, x, y - 1.2 * tall, z, Math.cos(yaw), Math.sin(yaw), scale, tall);
+    },
+    end() { for (const b of batches) if (b.card) { b.card.finish(b.count, true); b.card.tint.needsUpdate = true; } },
+    dispose() { for (const b of batches) { b.card?.mesh.geometry.dispose(); b.material.dispose(); } },
+  };
+  // One speck of each, so the shaders compile under the loading screen and not
+  // in the first frame of a flight. The first real planting replaces them.
+  groves.begin(batches.map(() => 16384));
+  for (const kind of batches.keys()) groves.add(kind, 0, -500, 0, .001, 0, 0x2f4927, .5);
+  groves.end();
+  return groves;
 }
 
 function leafMaterial({ leaf }, env, fill) {
@@ -264,15 +326,13 @@ export function buildGrownForest(library, speciesList, { haze, timeU, gustStreng
       const { tone } = library.species[variant.species];
       // A realm's tint was written for the original neutral crown, and the view
       // sheets keep that colour. Meshes carry it over from the species' own
-      // green. In the valley the species keeps more of itself.
-      const own = stand ? 0 : shadows ? 1 : conifer ? .12 : .6;
+      // green. Only the test grove shows the species as they are.
+      const own = shadows ? 1 : 0;
       // Palette colours are purer than leaves ever look under a grey sky.
       function tinted(tints, at, out, slot, view) {
         const c = [0, 1, 2].map(k => tints[at + k] * recipe[k] * (1 - own) + (1 + (tints[at + k] * 1.08 - 1) * .55) * tone[k] * own);
-        const luma = .2126 * c[0] + .7152 * c[1] + .0722 * c[2], base = view ? recipe : tone;
-        // Gold keeps its full strength.
-        const vivid = stand && c[1] > c[0] ? .78 : 1;
-        for (let k = 0; k < 3; k++) out[slot * 4 + k] = (luma + (c[k] - luma) * vivid) / base[k];
+        const worn = own ? c : muted(c), base = view ? recipe : tone;
+        for (let k = 0; k < 3; k++) out[slot * 4 + k] = worn[k] / base[k];
         out[slot * 4 + 3] = tints[at + 3];
       }
       const levels = variant.meshes.map((level, i) => {
