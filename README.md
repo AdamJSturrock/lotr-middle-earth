@@ -11,7 +11,7 @@ A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-s
 
 ## Isengard at night
 
-Open [a million torchbearers](http://localhost:3055/muster-lab?mode=fly&count=1000000&night=1&torchPercent=100) after starting the server. Under **World → Night Torches**, move **Torchbearers** between 0% and 100% of the entire formation. **In the ranks** shows the light pools and shadows up close. **Balcony** and **Tower** show the scale. **Host & GPU** controls population and shadows.
+Open [a million torchbearers](http://localhost:3055/muster-lab?mode=fly&count=1000000&sky=night&torchPercent=100) after starting the server. Under **World → Night Torches**, move **Torchbearers** between 0% and 100% of the entire formation. **In the ranks** shows the light pools and shadows up close. **Balcony** and **Tower** show the scale. **Host & GPU** controls population and shadows.
 
 The percentage selects a stable set of soldiers. Each contributes to a shared GPU light field when lit. Nearby bearers have animated flames, local shadows and a pool of four direct lights. The 18 fixed braziers remain at 0%. Select **1×**, **2×** or **4×** to restore the original sparse placements.
 
