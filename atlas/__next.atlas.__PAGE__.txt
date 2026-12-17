@@ -1,0 +1,7 @@
+1:"$Sreact.fragment"
+2:I[35991,["/lotr-middle-earth/_next/static/chunks/f418f5f654c76d36.js"],"default"]
+3:I[97367,["/lotr-middle-earth/_next/static/chunks/2f236954d6a65e12.js"],"OutletBoundary"]
+4:"$Sreact.suspense"
+:HL["/lotr-middle-earth/_next/static/chunks/144a6cc7e88fdbf9.css","style"]
+0:{"buildId":"fuzsG8rFaGT1ejYkTV0Kh","rsc":["$","$1","c",{"children":[["$","$L2",null,{}],[["$","link","0",{"rel":"stylesheet","href":"/lotr-middle-earth/_next/static/chunks/144a6cc7e88fdbf9.css","precedence":"next"}],["$","script","script-0",{"src":"/lotr-middle-earth/_next/static/chunks/f418f5f654c76d36.js","async":true}]],["$","$L3",null,{"children":["$","$4",null,{"name":"Next.MetadataOutlet","children":"$@5"}]}]]}],"loading":null,"isPartial":false}
+5:null

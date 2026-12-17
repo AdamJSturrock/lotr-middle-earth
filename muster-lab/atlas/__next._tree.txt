@@ -1,0 +1,4 @@
+:HL["/lotr-middle-earth/_next/static/chunks/72b4a5f8ca812d49.css","style"]
+:HL["/lotr-middle-earth/_next/static/media/Exo2_wght-s.p.f338120e.ttf","font",{"crossOrigin":"","type":"font/ttf"}]
+:HL["/lotr-middle-earth/_next/static/chunks/144a6cc7e88fdbf9.css","style"]
+0:{"buildId":"fuzsG8rFaGT1ejYkTV0Kh","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"muster-lab","paramType":null,"paramKey":"muster-lab","hasRuntimePrefetch":false,"slots":{"children":{"name":"atlas","paramType":null,"paramKey":"atlas","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":false}},"isRootLayout":false}},"isRootLayout":true},"staleTime":300}

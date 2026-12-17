@@ -1,0 +1,2 @@
+:HL["/lotr-middle-earth/_next/static/chunks/72b4a5f8ca812d49.css","style"]
+0:{"buildId":"fuzsG8rFaGT1ejYkTV0Kh","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"/_not-found","paramType":null,"paramKey":"/_not-found","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":false}},"isRootLayout":true},"staleTime":300}

@@ -1,0 +1,174 @@
+// This atlas measures all three axes in km. The camera orbits the survey
+// point, so the most detailed part of the ground always sits under the lens.
+import { relief, noise } from './atlasRelief.mjs';
+import { roadDistance } from './atlasRoads.mjs';
+import { hydro } from './atlasWaters.mjs';
+import { forestDensity, forestBiome, FOREST_GOLD } from './atlasWoodlands.mjs';
+
+const { abs, min, max, hypot, sin, cos } = Math;
+function smooth(a, b, t) {
+  const u = min(1, max(0, (t - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+}
+
+// Flatten only the sites themselves, so the printed bases can meet the ground.
+// The Isen skirts the ring wall instead of passing through the tower.
+export function sample(x, z, out) {
+  const isen = abs(x) < 8 && abs(z) < 8;
+  const tirith = abs(x - 464) < 6 && abs(z - 282) < 6;
+  const tower = abs(x - 667) < 5 && abs(z - 272) < 5;
+  let h = relief(x, z);
+  if (isen) {
+    const r = hypot(x, z);
+    const valley = smooth(.77, 4.6, r) * (1 - smooth(2, 5, z));
+    const ridges = .64 + .17 * sin(x * 2.7 + z) + .08 * sin(z * 4.8 - x) + .065 * sin(x * 12 + cos(z * 11));
+    h = .29 + (h - .29) * smooth(.84, 4, r)
+      + valley * ridges * (1 - smooth(4.5, 7.8, r));
+  }
+  hydro(x, z, h, out);
+  let y = out.height;
+  if (isen || tirith || tower) {
+    const r = isen ? hypot(x, z) : tirith ? hypot(x - 464, z - 282) : hypot(x - 667, z - 272);
+    const floor = isen ? .29 : tirith ? .135 : .55;
+    const f = isen ? smooth(.61, .77, r) : tirith ? smooth(.87, 1.85, r) : smooth(.86, 1.7, r);
+    y = floor + f * (y - floor);
+    if (f === 0) out.water = -1;
+  }
+  let clearing = 0;
+  if (abs(x - 5) < 2 && abs(z - 72) < 2) {
+    const u = x - 5, v = 72 - z, r = hypot(u,v);
+    const ridge = .08 * noise(14*u, 12*v) + .032 * noise(40*u, 41*v);
+    const bluff = smooth(.285, .52, max(abs(u)*.90, -v) + ridge * smooth(.285, .43, r));
+    const rise = (.255 + ridge + .09 * noise(4*u,4*v)) * bluff * (1 - smooth(.02, .67, v));
+    clearing = 1 - smooth(.29, .71, r);
+    y += (.37 - y) * clearing + rise * (1 - smooth(.59, 1.46, r));
+  } else if (abs(x - 151) < 1 && abs(z - 118) < 1) {
+    clearing = 1 - smooth(.234, .8, hypot(x - 151, z - 118));
+    y += (.32 - y) * clearing;
+  } else if (abs(x + 368) < 1 && abs(z + 550) < 1) {
+    const r = hypot(x + 368, z + 550);
+    clearing = 1 - smooth(.063, .55 + .15 * noise(9*x, 9*z), r);
+    y += (.55 - y) * clearing;
+  }
+  if (clearing === 1) out.water = -1;
+  // The grate is 110 m west of the origin. The stream follows the north
+  // approach along its western bank and sinks into the gravel below.
+  if (z < 71.976 && z > 71.53 && abs(x - 4.89) < .105) {
+    const run = 71.976 - z;
+    const axis = 4.89 - smooth(0, .44, run) * .05 + sin(run * 52) * .007;
+    const channel = (1 - smooth(.005, .018, abs(x - axis))) * (1 - smooth(.32, .44, run));
+    if (channel > 0) {
+      out.water = .3701 - run * .003;
+      y += (out.water - .003 - y) * channel;
+    }
+  }
+  out.height = y;
+  out.isWater = out.water > -1 && y < out.water;
+  out.y = out.isWater ? out.water : y;
+  out.forest = out.isWater || (isen && x*x + z*z < .63)
+    ? 0 : forestDensity(x, z, y) * (1 - clearing);
+  if (out.forest > 0) out.forest *= smooth(.012, .02, roadDistance(x, z)) * (1 - smooth(.78, .99, out.wet));
+  return out;
+}
+
+// Terrain colours are linear. Gradients are evaluated once per vertex in
+// the streaming worker, outside the GPU frame loop.
+function tint(c, i, x, z, s, slope, cover, j) {
+  const { y, forest, wet } = s;
+  if (s.isWater) {
+    cover[j] = 255;
+    const shoal = 1 - smooth(.001, .095, y - s.height);
+    c[i] = .015 + .042 * shoal;
+    c[i+1] = .078 + .168 * shoal;
+    c[i+2] = .135 + .145 * shoal;
+    return;
+  }
+  // Non-periodic meadow patches avoid moiré at orbital scales.
+  const ridge = .63 * noise(.018 * x + 11, .018 * z + 45)
+    + .43 * noise(.071 * x + 62, .079 * z - 21)
+    + .28 * noise(.38 * x + 1, .38 * z + 8)
+    + .18 * noise(3.2 * x, 3.2 * z) + .1 * noise(36 * x, 36 * z);
+  const ash = smooth(506, 566, x) * smooth(153, 221, z) * (1 - smooth(446, 535, z)) *
+    (1 - smooth(875, 1170, x));
+  const basin = 1 - smooth(.56, .92, hypot(x, z));
+  const arid = max(ash, basin, smooth(460, 810, z) * smooth(122, 328, x), smooth(600, 1250, x));
+  const snow = smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
+  const meadow = smooth(-.62, .96, ridge + .22 * noise(x*.97, z*1.05));
+  const granite = smooth(.16, .76, slope + y * .18 + ridge * .09 + ash * .23);
+  cover[j+1] = Math.round(ash * 255);
+  cover[j+2] = Math.round(snow * 255);
+  cover[j+3] = Math.round(granite * 255);
+  const beach = (1 - smooth(.002, .017, y)) * (1 - granite);
+  const woods = forest * (1 - granite * .5);
+  const olive = woods > 0 && forestBiome(x, z) === FOREST_GOLD ? 1 : 0;
+  const green = (.15 + .06 * meadow + wet * .03) * (1 - arid) + .16 * arid;
+  const dark = (1 - .77 * ash - .55 * basin) * (.82 + .28 * ridge);
+  let r = (.10 + .11 * meadow + .14 * arid) * (1 - woods) + (.022 + olive * .32) * woods;
+  let g = green * (1 - woods) + (.075 + olive * .14) * woods;
+  let b = .057 + .028 * arid - .035 * woods;
+  r += (.20 - r) * granite + .21 * beach;
+  g += (.19 - g) * granite + .16 * beach;
+  b += (.18 - b) * granite + .11 * beach;
+  c[i]   = r * dark * (1 - snow) + snow * .80;
+  c[i+1] = g * dark * (1 - snow) + snow * .84;
+  c[i+2] = b * dark * (1 - snow) + snow * .90;
+}
+
+// Each successive ring covers four times the area for the same vertex cost.
+// Even vertices coincide exactly. Collapse odd edge heights to the midpoint
+// of their coarse neighbours to close the T junctions, even on cliffs.
+export function buildTerrain({x, z, range, half = 56}) {
+  const step = 2 ** Math.floor(Math.log2(range * .96 / half));
+  const rings = min(12, max(1, 1 + Math.ceil(Math.log2(min(4600, max(75, 8 * range)) / (step * half)))));
+  const stride = half * 2 + 1;
+  const n = stride ** 2 * rings;
+  const positions = new Float32Array(n * 3);
+  const colors = new Float32Array(n * 3);
+  const cover = new Uint8Array(n * 4);
+  const indices = new Uint32Array((half * half * (1 + 3 * rings)) * 6);
+  const s = {};
+  let k = 0;
+  for (let level = 0; level < rings; level++) {
+    const dx = step * (2 ** level);
+    const mid = level ? half / 2 : 0;
+    const off = stride ** 2 * level;
+    for (let row = -half; row <= half; row++) for (let col = -half; col <= half; col++) {
+      if (max(abs(col), abs(row)) < mid) continue;
+      const a = (row + half) * stride + col + half + off;
+      const px = x + col * dx, pz = z + row * dx;
+      sample(px, pz, s);
+      const j = 3 * a;
+      positions[j] = px;
+      positions[j+1] = s.y;
+      positions[j+2] = pz;
+      // Backwards differences with one-sided sampling at hole/outer edges.
+      const left = col === -half || (col === mid && abs(row) < mid) ? s.y : positions[j-2];
+      const up = row === -half || (row === mid && abs(col) < mid) ? s.y : positions[j-stride*3+1];
+      const slope = hypot(s.y - left, s.y - up) / dx;
+      tint(colors, j, px, pz, s, slope, cover, a * 4);
+      // Aerial relief shading keeps the east and west flanks legible at
+      // map scale without changing physical elevations.
+      if (dx > .2 && !s.isWater) {
+        const side = ((s.y - left) * .65 + (s.y - up) * .35) / dx;
+        const shade = 1 - smooth(.2, 5, dx) * max(-.14, min(.65, side * 3.8 + .07));
+        for (let ch = j; ch < j+3; ch++) colors[ch] *= shade;
+      }
+      if (row === half || col === half || (row >= -mid && row < mid && col >= -mid && col < mid)) continue;
+      indices[k++] = a; indices[k++] = a + stride; indices[k++] = a + 1;
+      indices[k++] = a + 1; indices[k++] = a + stride; indices[k++] = a + stride + 1;
+    }
+    if (level + 1 < rings) {
+      const align = (a, d) => {
+        const i = a * 3 + 1;
+        positions[i] = (positions[i - d*3] + positions[i + d*3]) / 2;
+      };
+      for (let i = 1; i < stride-1; i += 2) {
+        align(off + i, 1);
+        align(off + i + (stride-1) * stride, 1);
+        align(off + i * stride, stride);
+        align(off + i * stride + stride-1, stride);
+      }
+    }
+  }
+  return {positions, colors, cover, indices, step, rings};
+}
