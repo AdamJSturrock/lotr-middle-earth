@@ -9,6 +9,10 @@ export const FANGORN_SPECIES = [
   { name: 'FangornBeech', height: 19, widths: [1.60, 1.49], conifer: false },
 ];
 
+// Mean colour of the original crowns in linear light. Palettes are absolute
+// colours, so a tint is the palette divided by this.
+export const RECIPE_TONE = { broadleaf: [.064, .092, .035], conifer: [.023, .068, .042] };
+
 // Grove centres [east, south, half-width] in metres. Both the valley map
 // and the planting curves follow the same bends in the foothills.
 export const FANGORN_BELTS = {

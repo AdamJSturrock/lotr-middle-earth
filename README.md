@@ -19,6 +19,18 @@ The percentage selects a stable set of soldiers. Each contributes to a shared GP
 
 The default view uses the same individual torches and crowd flames as the hosted Muster Lab. To try distance grouping in free flight, add `&torchLod=1` to the link above and fly towards the army. Distant flames share an 8 m cell, then split into 4 m groups and individual flames as they grow on screen. Each glow sits at the brightness-weighted centre of its bearers. The original IDs keep marching and flickering throughout. This reduces the number of flame triangles at distance while every lit bearer still contributes to the light on the ground and armour.
 
+## Forests
+
+The trees of Fangorn, Lothlórien, Mirkwood and the rest of the continent are grown with [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree): Sessile Oak, Silver Beech and Norway Spruce, each in two shapes with three mesh levels and an octahedral sheet of views for the distance. Each realm's palette sets their colour. The 6.8 MB of models in `public/crossing/forest-trees/` load with the other world assets. If they cannot load, the original trees are planted instead. Add `?trees=classic` to compare.
+
+```bash
+git clone https://github.com/SamG-Coder/ProcThreeTree.git ../ProcThreeTree
+git -C ../ProcThreeTree checkout d356b5c && npm --prefix ../ProcThreeTree ci
+node tools/crossing/bake-grown-trees.mjs ../ProcThreeTree --floor
+```
+
+`--floor` also grows the ferns and boulders of a small test grove. Run `node tools/crossing/serve-grove.mjs` and open [http://localhost:3077](http://localhost:3077) to compare the old and new trees on the same roots.
+
 ## Quick Start
 
 ```bash

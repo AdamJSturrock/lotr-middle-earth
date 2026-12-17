@@ -24,6 +24,7 @@
 import { forestCardBatch } from './forestImpostors.mjs';
 import { fangornTemplates } from './fangornTemplates.mjs';
 import { FANGORN_REACH_M, FANGORN_SPECIES, FANGORN_BELTS } from './forestSpecies.mjs';
+import { buildGrownForest } from './grownTrees.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { bindSierraMaterial, createSierraWaterMaterial } from './sierraWater.mjs';
 
@@ -3137,6 +3138,7 @@ function buildDistantLoggingFront(stumps, logs, snags, cloudShadow) {
 }
 
 export function buildFangornForestAndStumps({
+  grown = null,
   sheets = null,
   barkAlb = null,
   timberAlb = null,
@@ -3448,9 +3450,9 @@ export function buildFangornForestAndStumps({
   plantGroves(shelf, INNER_LIVING + 2350);
   plantGroves(oldGrowth, INNER_LIVING + 4200);
 
-  const living = buildRecipeForest([oakBuilder, beechBuilder, spruceBuilder], {
-    sheets, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex,
-  });
+  const planted = [oakBuilder, beechBuilder, spruceBuilder];
+  const living = grown ? buildGrownForest(grown, planted, { timeU, gustStrengthU, sunU, cShad })
+    : buildRecipeForest(planted, { sheets, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex });
   group.add(living.root);
   group.userData.updateLod = living.update;
   const detailed = new THREE.Group();

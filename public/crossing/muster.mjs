@@ -36,6 +36,7 @@ import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
 import { fordHeight, southPassHeight, southRoadX, worldRoadPose } from './musterRoad.mjs';
 import { loadForestSheets } from './forestImpostors.mjs';
+import { classicTrees, loadGrownTrees } from './grownTrees.mjs';
 import { createUnifiedMiddleEarth } from './middleEarthWorld.mjs';
 import { createSierraWater } from './sierraWater.mjs';
 import { WORLD_PLACES, sampleMiddleEarth, shadeVertex } from './middleEarthTerrain.mjs';
@@ -1211,6 +1212,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     ridgeModel ?? loadGlb('models/uruk_hero.glb'),
   ]);
   heroGlbsPromise.catch(() => {});
+  // The forests load alongside. Without them the original trees still stand.
+  const grownTreesPromise = classicTrees() ? null : loadGrownTrees().catch((err) => {
+    console.warn('[muster] Planting the original trees:', err);
+    return null;
+  });
   const skyTex = loadTile('textures/overcast_sky.webp', true);
   const stoneAlb = loadTile('textures/obsidian_stone_albedo.webp', true);
   const stoneNrm = loadTile('textures/obsidian_stone_normal.webp', false);
@@ -1566,9 +1572,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     water,
     env: ENV_U,
   });
-  const sheets = loadForestSheets();
+  const grown = await grownTreesPromise;
+  const sheets = grown ? null : loadForestSheets();
   const forestSurface = {};
   const forestGroup = buildFangornForestAndStumps({
+    grown,
     sheets,
     barkAlb: timberAlb,
     timberAlb,
@@ -1713,7 +1721,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // 9. Unified HD Middle-earth World (seamless continental terrain, landmarks, ocean & Mordor volcano
   //    mounted directly in the single HD WebGPU scene — completely hidden during Film Script mode!)
   const middleEarth = createUnifiedMiddleEarth({
-    sheets, valleySurface, riverIsenDist,
+    grown, sheets, valleySurface, riverIsenDist,
     scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
   });
   let latestWorldInfo = null;

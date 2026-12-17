@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fangorn test grove</title>
+<style>
+  :root { color-scheme: dark; --ink: #e9eee6; --dim: #a7b3a4; --line: #ffffff24; --panel: #0f1612d9; --accent: #c5dec8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #10160f; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #divider { position: fixed; top: 0; bottom: 0; width: 28px; margin-left: -14px; cursor: ew-resize; touch-action: none; border: 0; padding: 0; background: none; }
+  #divider::before { content: ''; position: absolute; top: 0; bottom: 0; left: 13px; width: 2px; background: #f4f7f0cc; }
+  #divider::after { content: ''; position: absolute; top: 50%; left: 0; width: 28px; height: 44px; margin-top: -22px; border-radius: 14px; background: #f4f7f0; box-shadow: 0 2px 10px #0008; }
+  #divider:focus-visible::after { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .side { position: fixed; top: 16px; padding: 6px 12px; border-radius: 6px; background: var(--panel); font-weight: 600; }
+  .side small { display: block; font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #left { left: 16px; } #right { right: 16px; text-align: right; }
+  #bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 10px; background: var(--panel); }
+  .group { display: flex; gap: 4px; }
+  button.pick { font: inherit; color: var(--ink); background: none; border: 1px solid transparent; border-radius: 6px; padding: 6px 11px; cursor: pointer; }
+  button.pick:hover { border-color: var(--line); }
+  button.pick[aria-pressed=true] { background: var(--accent); color: #10200f; font-weight: 600; }
+  button.pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #note { position: fixed; inset: 0; display: grid; place-items: center; background: #10160f; color: var(--dim); }
+  body.bare #bar, body.bare .side, body.bare #divider { display: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Fangorn grove. Drag to look, W A S D to walk, Q and E to move down and up."></canvas>
+<div id="left" class="side">Today<small></small></div>
+<div id="right" class="side">ProcThreeTree<small></small></div>
+<button id="divider" role="slider" aria-label="Move the divider between the two groves" aria-valuemin="0" aria-valuemax="100"></button>
+<div id="bar">
+  <div class="group" id="trees"><button class="pick" data-trees="today">Today</button><button class="pick" data-trees="split">Split</button><button class="pick" data-trees="grown">ProcThreeTree</button></div>
+  <div class="group" id="views"></div>
+  <div class="group" id="moods"><button class="pick" data-mood="film">Overcast</button><button class="pick" data-mood="twilight">Twilight</button></div>
+</div>
+<div id="note">Growing the grove…</div>
+<script type="module">
+import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { buildGroves, groundY, pathX, MOODS } from './fangornGrove.mjs';
+
+const query = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const canvas = $('view'), note = $('note');
+const VIEWS = {
+  path: { name: 'Path', eye: [pathX(34) , 1.75, 34], look: [pathX(6), 6.5, 0], fov: 58 },
+  roots: { name: 'Roots', eye: [pathX(8) + 1.5, .7, 10], look: [-9, 3.4, -9], fov: 52 },
+  canopy: { name: 'Canopy', eye: [4, 1.4, 5], look: [-5, 24, -12], fov: 66 },
+  edge: { name: 'From outside', eye: [12, 2.2, 190], look: [-3, 11, 60], fov: 46 },
+  above: { name: 'From above', eye: [60, 74, 120], look: [-8, 6, -20], fov: 46 },
+};
+const state = { trees: query.get('trees') ?? 'split', view: query.get('view') ?? 'path', mood: MOODS[query.get('mood')] ? query.get('mood') : 'film', split: +(query.get('split') ?? .5) };
+if (query.get('hud') === '0') document.body.classList.add('bare');
+
+function fail(text) { note.textContent = text; note.hidden = false; window.__grove = { failed: text }; }
+
+async function start() {
+  if (!navigator.gpu) return fail('This page needs a browser with WebGPU, such as Chrome.');
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMappingExposure = MOODS[state.mood].exposure;
+  await renderer.init();
+  const { worlds, env } = await buildGroves(renderer, state.mood);
+  const camera = new THREE.PerspectiveCamera(58, 1, .08, 1200);
+  const target = () => new THREE.RenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+  const pictures = { today: target(), grown: target() };
+  const { texture, uniform, screenUV } = THREE.TSL;
+  const cut = uniform(.5);
+  const material = new THREE.NodeMaterial();
+  material.colorNode = screenUV.x.lessThan(cut).select(texture(pictures.today.texture, screenUV), texture(pictures.grown.texture, screenUV)).rgb;
+  material.depthTest = material.depthWrite = false;
+  const sheet = new THREE.QuadMesh(material);
+
+  let yaw = 0, pitch = 0;
+  function aim(name) {
+    const { eye, look, fov } = VIEWS[name];
+    const floor = groundY(eye[0], eye[2]);
+    camera.position.set(eye[0], eye[1] + (eye[1] < 10 ? floor : 0), eye[2]);
+    const d = new THREE.Vector3(look[0], look[1] + (look[1] < 10 ? groundY(look[0], look[2]) : 0), look[2]).sub(camera.position).normalize();
+    yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(d.y);
+    camera.fov = fov;
+    state.view = name;
+    paint();
+  }
+  function paint() {
+    for (const b of document.querySelectorAll('[data-trees]')) b.setAttribute('aria-pressed', b.dataset.trees === state.trees);
+    for (const b of document.querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === state.view);
+    for (const b of document.querySelectorAll('[data-mood]')) b.setAttribute('aria-pressed', b.dataset.mood === state.mood);
+    cut.value = state.trees === 'today' ? 2 : state.trees === 'grown' ? -1 : state.split;
+    $('divider').hidden = state.trees !== 'split';
+    $('divider').style.left = state.split * 100 + '%';
+    $('divider').setAttribute('aria-valuenow', Math.round(state.split * 100));
+    $('left').hidden = state.trees === 'grown';
+    $('right').hidden = state.trees === 'today';
+  }
+  for (const [id, { name }] of Object.entries(VIEWS)) {
+    const b = document.createElement('button');
+    b.className = 'pick'; b.dataset.view = id; b.textContent = name;
+    b.onclick = () => aim(id);
+    $('views').append(b);
+  }
+  for (const b of document.querySelectorAll('[data-trees]')) b.onclick = () => { state.trees = b.dataset.trees; paint(); };
+  for (const b of document.querySelectorAll('[data-mood]')) b.onclick = () => {
+    const next = new URLSearchParams({ trees: state.trees, view: state.view, mood: b.dataset.mood });
+    location.search = next;
+  };
+  const divider = $('divider'), move = v => { state.split = Math.min(.98, Math.max(.02, v)); paint(); };
+  divider.onpointerdown = e => divider.setPointerCapture(e.pointerId);
+  divider.onpointermove = e => { if (divider.hasPointerCapture(e.pointerId)) move(e.clientX / innerWidth); };
+  divider.onkeydown = e => { const step = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (step) { move(state.split + step); e.stopPropagation(); } };
+  const keys = new Set();
+  addEventListener('keydown', e => { if (!e.metaKey && !e.ctrlKey) keys.add(e.code); });
+  addEventListener('keyup', e => keys.delete(e.code));
+  addEventListener('blur', () => keys.clear());
+  canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId);
+  canvas.onpointermove = e => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    yaw += e.movementX * .0032 * camera.fov / 58;
+    pitch = Math.max(-1.5, Math.min(1.5, pitch + e.movementY * .0032 * camera.fov / 58));
+    state.view = ''; paint();
+  };
+
+  const ratio = +(query.get('dpr') ?? Math.min(devicePixelRatio, 1.5));
+  function resize() {
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(innerWidth, innerHeight, false);
+    for (const p of Object.values(pictures)) p.setSize(Math.round(innerWidth * ratio), Math.round(innerHeight * ratio));
+    camera.aspect = innerWidth / innerHeight;
+  }
+  addEventListener('resize', resize);
+  resize();
+  aim(VIEWS[state.view] ? state.view : 'path');
+
+  const fixed = query.has('t') ? +query.get('t') : null, floor = query.get('floor') !== '0';
+  for (const w of Object.values(worlds)) w.floor.root.visible = floor;
+  const thousands = n => Math.round(n).toLocaleString('en-GB');
+  let last = performance.now(), frames = 0;
+  function draw(now = performance.now()) {
+    const dt = Math.min(.1, (now - last) / 1000);
+    last = now;
+    env.clock.value = fixed ?? now / 1000;
+    const walk = (keys.has('ShiftLeft') ? 22 : 5.5) * dt, forward = (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')), side = (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
+    const climb = keys.has('KeyE') - keys.has('KeyQ');
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (forward || side || climb) {
+      const d = new THREE.Vector3(side, 0, -forward).applyEuler(camera.rotation).multiplyScalar(walk);
+      const above = camera.position.y - groundY(camera.position.x, camera.position.z);
+      camera.position.add(d);
+      const y = groundY(camera.position.x, camera.position.z);
+      camera.position.y = above < 3 && !climb ? y + Math.max(1.2, above) : Math.max(y + 1.2, camera.position.y + climb * walk);
+      state.view = ''; paint();
+    }
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    for (const name of ['today', 'grown']) {
+      if (state.trees !== 'split' && state.trees !== name) continue;
+      worlds[name].forest.update(camera, innerHeight * ratio);
+      renderer.setRenderTarget(pictures[name]);
+      renderer.render(worlds[name].scene, camera);
+    }
+    renderer.setRenderTarget(null);
+    sheet.render(renderer);
+    if (frames++ % 20 === 0) for (const [id, name] of [['left', 'today'], ['right', 'grown']]) $(id).querySelector('small').textContent = thousands(worlds[name].forest.triangles) + ' tree triangles';
+  }
+  if (query.get('loop') !== '0') renderer.setAnimationLoop(draw);
+  else draw();
+  note.hidden = true;
+  window.__grove = { THREE, renderer, worlds, state, aim, paint, draw, camera, ready: true,
+    look(p) { yaw = p.yaw ?? yaw; pitch = p.pitch ?? pitch; if (p.eye) camera.position.set(...p.eye); if (p.fov) camera.fov = p.fov; } };
+}
+start().catch(e => { console.error(e); fail(e.message ? 'The grove could not load. ' + e.message : 'Some grove files are missing. Run tools/crossing/bake-fangorn-grove.mjs, then reload.'); });
+</script>
+</body>
+</html>

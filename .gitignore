@@ -25,3 +25,6 @@ tmp/
 
 # Local fitting and motion previews
 .muster-private/
+
+# Fangorn test grove, grown by tools/crossing/bake-fangorn-grove.mjs
+public/crossing/grove/
