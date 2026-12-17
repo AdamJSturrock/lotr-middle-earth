@@ -1,8 +1,8 @@
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { applyEyeOptics } from './musterOptics.mjs';
 import { LEAD, FOLLOWER } from './musterLipRig.mjs';
 
-const { abs, dot, float, mix, normalize, positionGeometry, positionLocal, positionViewDirection,
-  pow, select, smoothstep, texture, transformNormalToView, uniform, vec2, vec3 } = THREE.TSL;
+const { abs, dot, float, mix, positionGeometry, positionLocal, select, smoothstep, uniform, vec2, vec3 } = THREE.TSL;
 
 // An imported head can reuse the original name AND topology. The importer
 // sets this own property even when the replacement uses the stock lip seam.
@@ -62,10 +62,72 @@ function sockets(source, y) {
   return geo;
 }
 
-export function bindGaze(root, isSaruman) {
+// The iris is masked in head space, independently of the skin. Pass the
+// expression through to the aperture, too. Limit widening to the extent of
+// the painted socket, and let a blink fully cover even a surprised eye.
+export function lidAdjustment(wide, squint, blink) {
+  return THREE.MathUtils.clamp(0.32 * wide - 0.46 * squint, -0.46, 0.20) * (1 - blink);
+}
+
+// The replacement has real eyelid openings. The original eyeballs were
+// small and recessed behind painted pupils. Fit them to the new sockets
+// without changing the shared GLB, and let the eyelids occlude them.
+function bindOpenEyes(eyes, isSaruman, face, head, env) {
+  const mat = eyes?.material;
+  if (!mat?.map || !mat.isNodeMaterial || !eyes.geometry?.attributes.position) return null;
+  const original = eyes.geometry;
+  const geo = original.clone();
+  const p = geo.attributes.position;
+  const oldX = isSaruman ? 0.02688 : 0.026;
+  const x = isSaruman ? 0.030 : 0.0317;
+  const y = isSaruman ? 1.76126 : 1.545;
+  for (let i = 0; i < p.count; ++i) {
+    const side = Math.sign(p.getX(i));
+    p.setX(i, side * x + (p.getX(i) - side * oldX) * 1.31);
+    p.setY(i, y + (p.getY(i) - y) * 1.25);
+  }
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  eyes.geometry = geo;
+  const left = uniform(new THREE.Vector4(0, 0, 0, 0)), right = uniform(new THREE.Vector4(0, 0, 0, 0));
+  const positive = positionGeometry.x.greaterThan(0);
+  const gaze = select(positive, left, right);
+  const xy = positionGeometry.xy.sub(vec2(select(positive, x, -x), y)).mul(1000);
+  const centre = xy.sub(vec2(0, isSaruman ? 1.25 : 0.55));
+  const iris = centre.sub(gaze.xy);
+  // Let the mesh occlude the eye. The aperture below only governs contact
+  // shadow and the film, darkening under the moving lid during a blink.
+  const span = centre.x.div(isSaruman ? 13.3 : 13.8);
+  const arch = span.mul(span).oneMinus().max(0);
+  const rise = centre.y.add(span.mul(span).mul(0.65));
+  const upper = arch.mul(float(isSaruman ? 4.0 : 4.4).add(gaze.w.mul(3)).sub(gaze.z.mul(6.7))).sub(rise);
+  const lower = arch.mul(float(4.3).add(gaze.w.mul(1.5)).sub(gaze.z.mul(1.7))).add(rise);
+  const disposeOptics = applyEyeOptics(mat, {
+    face, head, env, map: mat.map, lead: isSaruman, open: true, xy: centre, iris, upper, lower, blink: gaze.z,
+  });
+  return {
+    update(w) {
+      left.value.set(5 * ((w.eyeLookOutLeft ?? 0) - (w.eyeLookInLeft ?? 0)),
+        3.5 * ((w.eyeLookUpLeft ?? 0) - (w.eyeLookDownLeft ?? 0)), w.eyeBlinkLeft ?? 0,
+        lidAdjustment(w.eyeWideLeft ?? 0, w.eyeSquintLeft ?? 0, w.eyeBlinkLeft ?? 0));
+      right.value.set(5 * ((w.eyeLookInRight ?? 0) - (w.eyeLookOutRight ?? 0)),
+        3.5 * ((w.eyeLookUpRight ?? 0) - (w.eyeLookDownRight ?? 0)), w.eyeBlinkRight ?? 0,
+        lidAdjustment(w.eyeWideRight ?? 0, w.eyeSquintRight ?? 0, w.eyeBlinkRight ?? 0));
+    },
+    dispose() {
+      disposeOptics();
+      eyes.geometry = original;
+      geo.dispose();
+    },
+  };
+}
+
+export function bindGaze(root, isSaruman, env = {}) {
   const rig = isSaruman ? LEAD : FOLLOWER;
   const face = root.getObjectByName(rig.name);
   const eyes = root.getObjectByName(isSaruman ? 'Saruman_Eyes' : 'Grima_Eyes');
+  if (face?.userData.musterLipRig) return bindOpenEyes(eyes, isSaruman, face, root.getObjectByName('Head'), env);
   const skin = face?.material, map = eyes?.material?.map, source = face?.geometry;
   const head = root.getObjectByName('Head');
   const slot = face?.skeleton?.bones.indexOf(head) ?? -1;
@@ -76,7 +138,7 @@ export function bindGaze(root, isSaruman) {
   const { positive, cy, center, width, curve, v, inside } = paintedEyeRegion(isSaruman);
   const geo = sockets(source, cy);
   if (!geo) return null;
-  const left = uniform(new THREE.Vector3()), right = uniform(new THREE.Vector3());
+  const left = uniform(new THREE.Vector4(0, 0, 0, 0)), right = uniform(new THREE.Vector4(0, 0, 0, 0));
   const gaze = select(positive, left, right);
   // The blink folds the painted surface over itself. Leave the real lid
   // contour intact and mute just the iris and its baked specular spot.
@@ -99,26 +161,16 @@ export function bindGaze(root, isSaruman) {
   const liveArc = liveU.mul(liveU);
   const liveV = liveXY.y.add(liveArc.mul(curve)).div(isSaruman ? 3.32 : 3.14);
   const aperture = float(1).sub(liveArc);
-  const upper = aperture.mul(float(1).sub(gaze.z.mul(1.7))).sub(liveV);
-  const lower = aperture.mul(float(1).sub(gaze.z.mul(0.3))).add(liveV);
+  // The lead has a heavier upper lid. Let the follower expose a little
+  // more of the lower iris when wide-eyed, keeping the same corner points.
+  const upper = aperture.mul(float(isSaruman ? 0.78 : 1).add(gaze.w).sub(gaze.z.mul(1.7))).sub(liveV);
+  const lower = aperture.mul(float(isSaruman ? 1 : 1.08).add(gaze.w.mul(0.55)).sub(gaze.z.mul(0.3))).add(liveV);
   mat.maskNode = upper.min(lower).greaterThan(0).and(gaze.z.lessThan(0.96));
-  const shade = smoothstep(0, 0.62, upper).mul(smoothstep(0, 0.32, lower));
-  const sample = texture(map, iris.mul(vec2(1 / 22, -1 / 22)).add(0.5).clamp(0.01, 0.99)).rgb;
-  const limbus = smoothstep(20, 27, r2).mul(smoothstep(30, 36, r2).oneMinus());
-  const tint = isSaruman ? vec3(0.92, 0.90, 0.86) : vec3(0.65, 0.54, 0.44);
-  const sclera = isStockMusterHead(face, isSaruman) && skin.map
-    ? (isSaruman ? 0.48 : 0.60) : (isSaruman ? 0.34 : 0.50);
-  const diffuse = sample.mul(tint).mul(mix(1, 0.54, limbus)).mul(mix(0.18, 0.78, shade))
-    .mul(mix(1, sclera, smoothstep(28, 39, r2)));
-  mat.colorNode = diffuse;
-  mat.roughness = 0.24;
-  mat.ior = 1.376;
-  mat.specularIntensity = 0.52;
-  const n = normalize(transformNormalToView(normalize(vec3(liveXY.add(iris.mul(dome).mul(0.42)), 13))));
-  mat.normalNode = n;
-  const h = normalize(positionViewDirection.add(vec3(-0.18, 0.24, 0)));
-  const glint = pow(dot(n, h).clamp(0, 1), 270).mul(shade).mul(gaze.z.oneMinus());
-  mat.emissiveNode = diffuse.mul(0.065).add(vec3(0.29, 0.32, 0.35).mul(glint));
+  const size = isSaruman ? 3.32 : 3.14;
+  const disposeOptics = applyEyeOptics(mat, {
+    face, head, env, map, lead: isSaruman, open: false, xy: liveXY, iris,
+    upper: upper.mul(size), lower: lower.mul(size), blink: gaze.z,
+  });
 
   const caps = new THREE.Mesh(geo, mat);
   caps.name = 'MusterCorneas';
@@ -134,11 +186,14 @@ export function bindGaze(root, isSaruman) {
   return {
     update(w) {
       left.value.set(6 * ((w.eyeLookOutLeft ?? 0) - (w.eyeLookInLeft ?? 0)),
-        4 * ((w.eyeLookUpLeft ?? 0) - (w.eyeLookDownLeft ?? 0)), w.eyeBlinkLeft ?? 0);
+        4 * ((w.eyeLookUpLeft ?? 0) - (w.eyeLookDownLeft ?? 0)), w.eyeBlinkLeft ?? 0,
+        lidAdjustment(w.eyeWideLeft ?? 0, w.eyeSquintLeft ?? 0, w.eyeBlinkLeft ?? 0));
       right.value.set(6 * ((w.eyeLookInRight ?? 0) - (w.eyeLookOutRight ?? 0)),
-        4 * ((w.eyeLookUpRight ?? 0) - (w.eyeLookDownRight ?? 0)), w.eyeBlinkRight ?? 0);
+        4 * ((w.eyeLookUpRight ?? 0) - (w.eyeLookDownRight ?? 0)), w.eyeBlinkRight ?? 0,
+        lidAdjustment(w.eyeWideRight ?? 0, w.eyeSquintRight ?? 0, w.eyeBlinkRight ?? 0));
     },
     dispose() {
+      disposeOptics();
       caps.removeFromParent();
       geo.dispose();
       mat.dispose();

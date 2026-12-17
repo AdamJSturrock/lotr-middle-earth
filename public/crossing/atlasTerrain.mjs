@@ -3,7 +3,7 @@
 import { relief, noise } from './atlasRelief.mjs';
 import { roadDistance } from './atlasRoads.mjs';
 import { hydro } from './atlasWaters.mjs';
-import { forestDensity } from './atlasForest.mjs';
+import { forestDensity, forestBiome, FOREST_GOLD } from './atlasWoodlands.mjs';
 
 const { abs, min, max, hypot, sin, cos } = Math;
 function smooth(a, b, t) {
@@ -67,7 +67,7 @@ export function sample(x, z, out) {
   out.y = out.isWater ? out.water : y;
   out.forest = out.isWater || (isen && x*x + z*z < .63)
     ? 0 : forestDensity(x, z, y) * (1 - clearing);
-  if (out.forest > 0) out.forest *= smooth(.012, .02, roadDistance(x,z));
+  if (out.forest > 0) out.forest *= smooth(.012, .02, roadDistance(x, z)) * (1 - smooth(.78, .99, out.wet));
   return out;
 }
 
@@ -100,7 +100,7 @@ function tint(c, i, x, z, s, slope, cover, j) {
   cover[j+3] = Math.round(granite * 255);
   const beach = (1 - smooth(.002, .017, y)) * (1 - granite);
   const woods = forest * (1 - granite * .5);
-  const olive = smooth(-354,-250,z) * smooth(10, 110, x) * smooth(217,170,x) * smooth(-187,-248,z);
+  const olive = woods > 0 && forestBiome(x, z) === FOREST_GOLD ? 1 : 0;
   const green = (.15 + .06 * meadow + wet * .03) * (1 - arid) + .16 * arid;
   const dark = (1 - .77 * ash - .55 * basin) * (.82 + .28 * ridge);
   let r = (.10 + .11 * meadow + .14 * arid) * (1 - woods) + (.022 + olive * .32) * woods;

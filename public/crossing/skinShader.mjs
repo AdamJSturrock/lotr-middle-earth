@@ -1,4 +1,4 @@
-// WebGPU TSL MetaHuman-grade Skin, Wet Eye, Physical Marschner/Chiang + Scheuermann Hair
+// WebGPU TSL skin, wet eyes, Marschner/Chiang + Scheuermann hair
 // & ARKit Blendshape Driver for Saruman & Gríma in public/crossing/muster.mjs (Three.js WebGPU / TSL).
 //
 // Hair shading integrates:
@@ -12,6 +12,7 @@
 //   - Meshy / Tripo P2 sculpted head grafts (merged head + beard + eyebrows on one albedo texture)
 //   - Separate hair card & lock meshes (Saruman_HairDrape, Saruman_FrontLocks, Grima_ForeheadWisps, Grima_HairStrands)
 //   - Unreal MetaHuman GLBs exported via smorchj/metahuman-to-glb (full 51 ARKit morph targets)
+import { sampleDermis, sweptBrows, transmittedLight } from './musterSkin.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { isStockMusterHead, paintedEyeRegion } from './musterGaze.mjs';
 
@@ -466,7 +467,7 @@ const perturbWrinkleNormalFn = Fn(([baseNView, wHeight, bumpStrength]) => {
   return normalize(baseNView.sub(slope.div(max(float(1.0), length(slope).mul(3.0)))));
 });
 
-export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU = null, skinTint = null, sssStrength, stockHead = false } = {}) {
+export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU = null, skinTint = null, sssStrength, stockHead = false, separateEyes = false } = {}) {
   const mat = new THREE.MeshPhysicalNodeMaterial();
   copyBaseMaterialProps(mat, oldMat);
   const resolvedSunDirU = sunDirU || uniform(new THREE.Vector3(-0.34, 0.16, -0.92).normalize());
@@ -507,13 +508,14 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   const faceY = positionGeometry.y.sub(eyeYRef);
   const eye = stockHead && texSample ? paintedEyeRegion(isSaruman) : null;
   // End the asymmetric sockets before the midline so the side switch is invisible.
+  const eyeX = separateEyes ? (isSaruman ? 0.030 : 0.0317) : (isSaruman ? 0.027 : 0.026);
   const eyeOffset = eye ? eye.xy.div(vec2(10, 5))
-    : vec2(axFace.sub(isSaruman ? 0.027 : 0.026).div(0.014), faceY.div(isSaruman ? 0.005 : 0.006));
+    : vec2(axFace.sub(eyeX).div(0.014), faceY.div(isSaruman ? 0.005 : 0.006));
   const eyeRadiusSq = dot(eyeOffset, eyeOffset);
   const eyeFront = smoothstep(0.045, 0.076, positionGeometry.z);
   // Fade wet highlights inside the lid replacement's opaque core. Overlapping
   // the two feathered edges would leave a bright rim on a closed eye.
-  const eyeZoneMask = eye ? smoothstep(0.72, 0.94, eye.edge).oneMinus().mul(eye.front) : texSample
+  const eyeZoneMask = eye ? smoothstep(0.72, 0.94, eye.edge).oneMinus().mul(eye.front) : texSample && !separateEyes
     ? float(1).sub(smoothstep(0.58, 1.10, eyeRadiusSq)).mul(eyeFront) : float(0);
   const notEye = float(1).sub(eyeZoneMask);
   const socket = float(1).sub(smoothstep(1.0, 7.5, eyeRadiusSq)).mul(eyeFront);
@@ -523,13 +525,26 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
     ? float(1).sub(smoothstep(0.12, 1.0, dot(cheekOffset, cheekOffset))).mul(eyeFront)
     : float(0);
 
+  // The two original head atlases contain hair, lids and lips together.
+  // Measure from the split lip seam in the undeformed GLBs. Both sides of
+  // the seam keep their own color as the jaw opens. Fade into the corners
+  // and stop below the pale moustache on the lead.
+  let lip = float(0), lowerLip = float(0);
+  if (eye || separateEyes) {
+    const lipX = positionGeometry.x.add(separateEyes ? 0 : isSaruman ? 0.00065 : 0.0018).div(isSaruman ? 0.022 : 0.025);
+    const lipY = positionGeometry.y.sub(separateEyes ? (isSaruman ? 1.6844 : 1.4837) : (isSaruman ? 1.686 : 1.484)).mul(1000);
+    const lipV = lipY.add(isSaruman ? 2.2 : 0.6).div(isSaruman ? 5.6 : 6.0);
+    lip = smoothstep(0.48, 1.23, lipX.mul(lipX).add(lipV.mul(lipV))).oneMinus().mul(eyeFront);
+    lowerLip = lip.mul(smoothstep(-4, -0.6, lipY).oneMinus());
+  }
+
   // Skin-vs-hair/beard chroma mask (in linear RGB):
   // - Untextured skin meshes (hands/neck) are 100% skin.
   // - Textured / merged Tripo/Meshy heads separate warm/pale living skin from silver-white hair/beard
   //   & dark eyebrows/hair so skin gets warm SSS + micro-oil specular while silver hair gets backlit rim glow!
   const lum = dot(rawBaseRgb, vec3(0.2126, 0.7152, 0.0722));
   let skinMask;
-  if (!texSample) {
+  if (!texSample || separateEyes) {
     skinMask = float(1.0);
   } else {
     const maxC = max(rawBaseRgb.r, max(rawBaseRgb.g, rawBaseRgb.b));
@@ -555,14 +570,17 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
     // Baked shadows can push warm lids below the atlas hair threshold.
     const recessedSkin = smoothstep(0.006, 0.048, lum).mul(smoothstep(0.06, 0.24, warmth));
     skinMask = max(skinMask, max(orbitalSkin, cheek).mul(recessedSkin));
+    // In particular the follower's upper lip is darker than the threshold
+    // for black hair. Suppress the hair lobes even on the dark lip edge.
+    if (eye) skinMask = max(skinMask, lip);
   }
 
   // Compress baked cheek contrast around each atlas's midtones. A multiplicative
   // lift keeps deep creases dark and leaves the key in control of the highlights.
   const cheekGain = clamp(float(isSaruman ? 0.29 : 0.33).sub(lum).mul(0.64), -0.065, 0.10).mul(cheek);
-  const socketGain = float(1).sub(smoothstep(0.025, 0.22, lum)).mul(orbitalSkin).mul(0.68);
+  const socketGain = float(1).sub(smoothstep(0.025, 0.22, lum)).mul(orbitalSkin).mul(separateEyes ? 0.43 : 0.68);
   const shadowGain = float(1).sub(smoothstep(0.04, 0.42, lum)).mul(0.16);
-  const complexion = mix(vec3(lum), rawBaseRgb, float(isSaruman ? 0.62 : 0.56).sub(cheek.mul(0.06)));
+  const complexion = mix(vec3(lum), rawBaseRgb, separateEyes ? 0.86 : float(isSaruman ? 0.62 : 0.56).sub(cheek.mul(0.06)));
   const calibratedSkinRgb = complexion.mul(shadowGain.add(socketGain).add(cheekGain).add(1.0));
   let liftedRgb = mix(rawBaseRgb, calibratedSkinRgb, skinMask);
 
@@ -581,9 +599,11 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   const grimaHairMask = (!isSaruman && texSample)
     ? float(1.0).sub(skinMask).mul(float(1).sub(socket)).mul(float(1.0).sub(smoothstep(0.075, 0.17, lum)))
     : float(0.0);
-  const mergedHairNoise = texSample ? buildHairStrandNoise(false) : null;
+  // Imported heads have a skin-only atlas. Dark lips and lid folds should
+  // never switch to the old merged hair lobes or wet corneal highlights.
+  const mergedHairNoise = texSample && !separateEyes ? buildHairStrandNoise(false) : null;
 
-  if (isSaruman && texSample) {
+  if (isSaruman && mergedHairNoise) {
     // Beer-Lambert optical-depth cool silver-slate calibration on Saruman's sculpted Tripo hair & beard
     const silverTarget = mix(color(0xa6aeb6), color(0xbcc2c8), mergedHairNoise.strand01);
     const coolSilver = mix(
@@ -595,7 +615,7 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
     const strandGroove = float(1.0).sub(mergedHairNoise.strand01);
     const beerHeadShadow = exp(vec3(0.36, 0.31, 0.26).mul(napeDepth.mul(0.55).add(strandGroove.mul(0.28))).negate());
     liftedRgb = mix(liftedRgb, coolSilver.mul(beerHeadShadow), sarumanHairMask);
-  } else if (!isSaruman && texSample) {
+  } else if (!isSaruman && mergedHairNoise) {
     // Deep jet-black obsidian-charcoal calibration on Gríma's sculpted Tripo hair crown
     const obsidianHead = color(0x080a0d).mul(mix(float(0.85), float(1.30), mergedHairNoise.strand01));
     liftedRgb = mix(liftedRgb, mix(liftedRgb.mul(0.55), obsidianHead, float(0.55)), grimaHairMask);
@@ -605,13 +625,42 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   }
 
   if (eye) {
-    // The darkest baked shadows fail the chroma test. Add linear albedo after
-    // classification, outside the entire feather of the painted aperture.
-    const upperSocket = smoothstep(1.16, 1.55, eye.edge).mul(eye.front)
-      .mul(smoothstep(0.5, 3, eye.xy.y)).mul(smoothstep(9, 13, eye.xy.y).oneMinus())
-      .mul(smoothstep(10, 19, abs(eye.xy.x)).oneMinus());
-    const lift = upperSocket.mul(smoothstep(0.05, 0.18, lum).oneMinus()).mul(isSaruman ? 0.040 : 0.020);
+    // The lead atlas has a second, baked cast shadow extending through the
+    // brow (+5..+16 mm). Recover its dark values without washing the lashes,
+    // iris or forehead. The follower's much lighter brow needs less lift.
+    const upperSocket = smoothstep(1.16, 1.60, eye.edge).mul(eye.front)
+      .mul(smoothstep(0.5, 4, eye.xy.y)).mul(smoothstep(isSaruman ? 13 : 8, isSaruman ? 20 : 13, eye.xy.y).oneMinus())
+      .mul(smoothstep(11, 21, abs(eye.xy.x)).oneMinus());
+    const lift = upperSocket.mul(smoothstep(0.025, 0.17, lum).oneMinus()).mul(isSaruman ? 0.14 : 0.025);
     liftedRgb = liftedRgb.add(vec3(1, 0.94, 0.85).mul(lift));
+  } else if (separateEyes) {
+    // Soften the shadow already in the projection, retaining the lashes.
+    const brow = smoothstep(0.006, 0.011, faceY).mul(smoothstep(0.013, 0.020, faceY).oneMinus())
+      .mul(smoothstep(0.012, 0.023, abs(axFace.sub(0.030))).oneMinus()).mul(eyeFront);
+    const recover = brow.mul(smoothstep(0.035, 0.26, lum).oneMinus());
+    liftedRgb = liftedRgb.add(vec3(1, 0.92, 0.86).mul(recover).mul(isSaruman ? 0.175 : 0.078));
+    // The captured atlas already contains broad side light. Recover its
+    // mid-shadow values before relighting, preserving the darkest creases.
+    const mid = smoothstep(0.002, 0.045, lum).mul(smoothstep(0.10, 0.46, lum).oneMinus());
+    const fill = mid.mul(eyeFront).mul(lip.oneMinus()).mul(orbitalSkin.mul(0.56).oneMinus());
+    liftedRgb = liftedRgb.add(vec3(1, 0.96, 0.93).mul(fill).mul(isSaruman ? 0.070 : 0.085));
+    // The projection and the lit mesh both carry the shadow under the
+    // nose. Restore reflected light around the wings, leaving the nares.
+    const alar = smoothstep(0.014, 0.025, axFace).oneMinus().mul(eyeFront)
+      .mul(smoothstep(0.004, 0.016, abs(faceY.add(isSaruman ? 0.049 : 0.037))).oneMinus())
+      .mul(smoothstep(0.002, 0.024, lum));
+    liftedRgb = liftedRgb.add(vec3(0.052, 0.043, 0.041).mul(alar));
+    // Soften the exposed eyelid strip, without tinting the eyeball.
+    const lid = smoothstep(0.3, 2.3, eyeRadiusSq).oneMinus().mul(eyeFront).mul(smoothstep(0, 0.004, faceY));
+    liftedRgb = liftedRgb.mul(lid.mul(isSaruman ? 0.26 : 0.38).oneMinus());
+  }
+
+  if (eye || separateEyes) {
+    // Preserve the creases and the darker line where the lips meet. Bring
+    // back red in the thin skin around the mouth after atlas desaturation.
+    const lipColor = liftedRgb.mul(vec3(1.13, 0.94, 0.95))
+      .add(vec3(0.023, 0.009, 0.010).mul(smoothstep(0.03, 0.19, lum).oneMinus()));
+    liftedRgb = mix(liftedRgb, lipColor, lip);
   }
 
   // Optional skin tint applied strictly to skin pixels
@@ -677,7 +726,8 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   // Dynamic TSL facial muscle wrinkles & tension response (evaluated in bind-pose space, strictly masked to skin!)
   const wrinkleData = evaluateFacialWrinklesFn(
     positionGeometry,
-    wrinkleUniforms.uBrowFurrow,
+    separateEyes ? wrinkleUniforms.uBrowFurrow.mul(isSaruman ? 0.64 : 0.82).add(isSaruman ? 0.36 : 0.18)
+      : wrinkleUniforms.uBrowFurrow,
     wrinkleUniforms.uBrowRaise.mul(isSaruman ? 0.68 : 0.88).add(isSaruman ? 0.32 : 0.12),
     wrinkleUniforms.uSnarl,
     wrinkleUniforms.uSmileSquint.mul(isSaruman ? 0.76 : 0.90).add(isSaruman ? 0.24 : 0.10),
@@ -710,26 +760,68 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   // Apply gates after differentiation so mask edges never become raised seams.
   const pixelWidth = max(length(dFdx(positionGeometry)), length(dFdy(positionGeometry)));
   const wrinkleWeight = float(1).sub(smoothstep(0.0009, 0.003, pixelWidth)).mul(wrinkleSkinGate);
-  const foldedNormal = perturbWrinkleNormalFn(baseNView, wrinkleData.x,
-    wrinkleWeight.mul(isSaruman ? 0.00086 : 0.00064));
+  const dermis = separateEyes ? sampleDermis(mat, {
+    isSaruman, faceY, eyeFront, orbitalSkin, lip, pixelWidth, wrinkleUniforms,
+  }) : null;
+  const folds = dermis ? wrinkleData.x.sub(dermis.lines.mul(0.26)) : wrinkleData.x;
+  const foldedNormal = perturbWrinkleNormalFn(baseNView, folds,
+    wrinkleWeight.mul(separateEyes ? (isSaruman ? 0.00114 : 0.00085) : (isSaruman ? 0.00086 : 0.00064)));
   const poreFrequency = 880;
-  const pore = mx_noise_float(positionGeometry.mul(poreFrequency));
-  const poreWeight = float(1).sub(smoothstep(0.18, 0.50, pixelWidth.mul(poreFrequency)))
+  const pore = dermis ? dermis.relief : mx_noise_float(positionGeometry.mul(poreFrequency));
+  const poreWeight = dermis ? dermis.pores : float(1).sub(smoothstep(0.18, 0.50, pixelWidth.mul(poreFrequency)))
     .mul(wrinkleSkinGate).mul(float(1).sub(orbitalSkin.mul(0.65)));
-  mat.normalNode = perturbWrinkleNormalFn(foldedNormal, pore, poreWeight.mul(0.000018));
+  mat.normalNode = perturbWrinkleNormalFn(foldedNormal, pore, poreWeight.mul(dermis ? 0.000075 : 0.000018));
   mat.clearcoatNormalNode = mat.normalNode;
 
-  const finalRgb = tintedRgb.mul(chiaroscuroTint).mul(wrinkleCavityTint).mul(flushTint);
+  let finalRgb = tintedRgb.mul(chiaroscuroTint).mul(wrinkleCavityTint).mul(flushTint);
+  let portraitLight = vec3(1);
+  if (separateEyes) {
+    // Restore local texture contrast from the same UVs at two mip
+    // levels. Do not put broad shadows from the portraits into relief.
+    if (texSample) {
+      const soft = texture(oldMat.map).bias(2).rgb.mul(baseFactor);
+      const detail = clamp(lum.sub(dot(soft, vec3(0.2126, 0.7152, 0.0722))), -0.055, 0.055);
+      finalRgb = finalRgb.mul(detail.mul(wrinkleWeight).mul(2.2).add(1));
+    }
+    // Retain the lead's warm complexion under the cool chamber key.
+    finalRgb = finalRgb.mul(isSaruman ? vec3(1.035, 1.01, 1.03) : vec3(0.80, 0.98, 1.09));
+    // The projected colour lacks the resting furrows between the brows.
+    finalRgb = finalRgb.mul(dermis.tint).mul(wrinkleAO.mul(-0.20).add(1));
+    if (isSaruman) finalRgb = sweptBrows(mat, finalRgb, faceY, eyeFront);
+    // Linear shadow and key gains below and above the brow, measured
+    // separately. Use the broad plane of the face as a soft flag, with
+    // the turning surface normal carrying the edge across the nose.
+    const exposure = uniform(new THREE.Vector4(1, 1, 1, 1));
+    mat.userData.portraitExposure = exposure;
+    const high = smoothstep(-0.009, 0.029, faceY);
+    const side = smoothstep(-0.035, 0.036, positionGeometry.x.add(normalView.x.mul(0.014)));
+    const shadow = mix(exposure.x, exposure.z, high);
+    const key = mix(exposure.y, exposure.w, high);
+    const cool = vec3(0.77, 1.0, 1.13);
+    const negativeFill = mix(vec3(1), cool, clamp(shadow.oneMinus().mul(1.35), 0, 1));
+    const orbitalLift = orbitalSkin.mul(0.23).mul(clamp(shadow.oneMinus(), 0, 1)).mul(side.oneMinus());
+    portraitLight = mix(negativeFill.mul(shadow), vec3(key), side).add(orbitalLift);
+    finalRgb = finalRgb.mul(portraitLight);
+  }
+  if (eye && !separateEyes) {
+    // Break up broad, smooth, low-chroma cheeks with a subtle warm/cool
+    // variation at capillary scale. The same object-space field modulates
+    // both red and blue, and disappears before it can shimmer in wide shots.
+    const mottling = mx_noise_float(positionGeometry.mul(115))
+      .mul(smoothstep(0.001, 0.004, pixelWidth).oneMinus()).mul(wrinkleSkinGate)
+      .mul(cheek.mul(0.65).add(0.35));
+    finalRgb = finalRgb.mul(vec3(1).add(vec3(0.12, -0.035, -0.055).mul(mottling)));
+  }
   mat.colorNode = (texSample && (oldMat.transparent || oldMat.alphaTest > 0))
     ? vec4(finalRgb, texSample.a)
     : finalRgb;
 
   // Keep the broad dielectric highlight tied to the packed green channel.
   // Pores break up the reflection without painting noise into the complexion.
-  const drySkin = float(0.57);
+  const drySkin = dermis ? dermis.roughness : float(0.57);
   const atlasRough = oldMat.roughnessMap ? texture(oldMat.roughnessMap).g : drySkin;
   const skinRough = clamp(mix(drySkin, atlasRough, float(0.28))
-    .add(pore.mul(poreWeight).mul(0.034)).add(wrinkleAO.mul(0.06))
+    .add(dermis ? float(0) : pore.mul(poreWeight).mul(0.034)).add(wrinkleAO.mul(0.06))
     .sub(tZoneOilMask.mul(0.036)).sub(tendonSheen.mul(0.03)), 0.45, 0.68);
   const hairRough = mergedHairNoise
     ? mix(float(isSaruman ? 0.54 : 0.37), float(isSaruman ? 0.71 : 0.55), mergedHairNoise.strand01)
@@ -743,6 +835,12 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   mat.clearcoatNode = mix(skinCoat.add(grimaHairMask.mul(0.10)), float(0.48), eyeZoneMask);
   const oilRough = mix(float(0.50), float(0.40), tZoneOilMask);
   mat.clearcoatRoughnessNode = mix(oilRough, float(0.065), eyeZoneMask);
+  if (eye || separateEyes) {
+    // The lower lip catches a smaller, wetter reflection than the cheeks.
+    mat.roughnessNode = mix(mat.roughnessNode, 0.43, lowerLip);
+    mat.clearcoatNode = mix(mat.clearcoatNode, 0.20, lowerLip);
+    mat.clearcoatRoughnessNode = mix(mat.clearcoatRoughnessNode, 0.23, lowerLip);
+  }
 
   // Pre-Integrated Subsurface Scattering (SSS) + View-Dependent Rim Translucency
   // Smooth dermal scatter band right around the terminator (use x*x, never pow(signed, 2.0) in WGSL!)
@@ -778,7 +876,13 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   const hemiSkyWrap = smoothstep(float(-0.62), float(0.78), N.y).mul(0.52)
     .add(smoothstep(float(-0.38), float(0.86), keyFacing).mul(0.48));
   const wrap = finalRgb.mul(hemiSkyWrap).mul(orbitalSkin.mul(0.035).add(0.055));
-  let totalEmissive = scatter.add(wrap).mul(wrinkleSkinGate).mul(sssCavityMask).mul(dayGain);
+  let totalEmissive = scatter.mul(portraitLight).add(wrap).mul(wrinkleSkinGate).mul(sssCavityMask).mul(dayGain);
+  if (separateEyes) {
+    const bounce = vec3(0.048, 0.078, 0.104).mul(orbitalSkin.mul(0.45).add(1));
+    const transmission = transmittedLight(dermis.thin, ndotl, viewBack)
+      .mul(sssLum).mul(strength).mul(sssCavityMask).mul(portraitLight);
+    totalEmissive = totalEmissive.add(finalRgb.mul(bounce).add(transmission).mul(dayGain));
+  }
 
   // Marschner / Chiang + Scheuermann physical hair lobes on merged Tripo P2 head hair & beard
   if (texSample && mergedHairNoise) {
@@ -805,7 +909,7 @@ export function buildSkinMaterial(oldMat, { isSaruman = false, sunDirU, nightU =
   }
 
   // Subtle crisp wet eye catchlight pinpoint on merged Tripo head eye sockets
-  if (texSample) {
+  if (texSample && !separateEyes) {
     const viewRight = normalize(vec3(V.z.negate(), float(0.0), V.x).add(vec3(0.0001, 0.0, 0.0001)));
     const catchDir = normalize(V.mul(0.72).add(vec3(0.0, 0.58, 0.0)).add(viewRight.mul(-0.32)));
     const Hc = normalize(catchDir.add(V));
@@ -1182,10 +1286,13 @@ function buildTeethMaterial(oldMat, { isSaruman = false } = {}) {
   const interToothAO = mix(float(0.62), float(1.0), smoothstep(0.0, 0.45, toothGap));
   const cavityAO = vertCavityAO.mul(cornerAO).mul(viewAO).mul(interToothAO);
 
-  // Leave a little diffuse light on the exposed central incisors.
+  // The speech controller already darkens the whole row as the jaw closes.
+  // Let the exposed incisor edges reflect more diffuse light, preserving
+  // the deep occlusion at either corner and under the lip.
+  const exposed = smoothstep(0.20, 0.65, cavityAO).mul(inMeasuredBand);
   const shadowedTeethRgb = baseRgb
     .mul(vec3(0.88, 0.80, 0.72))
-    .mul(float(0.64))
+    .mul(mix(0.64, 0.96, exposed))
     .mul(cavityAO);
   mat.colorNode = (texSample && (oldMat.transparent || oldMat.alphaTest > 0))
     ? vec4(shadowedTeethRgb, texSample.a)
@@ -1198,8 +1305,9 @@ function buildMouthCavityMaterial(oldMat) {
   const mat = new THREE.MeshPhysicalNodeMaterial();
   copyBaseMaterialProps(mat, oldMat);
 
-  // Deep dark crimson-black interior so open-mouth speech ("TO WAR!") stays dark & cinematic
-  mat.color.setHex(/tongue/i.test(oldMat.name) ? 0x481f22 : 0x140808);
+  // Preserve the tongue's warmer colour on textured and untextured meshes.
+  const tint = /tongue/i.test(oldMat.name) ? 0x54272a : 0x1a0c0e;
+  mat.color.setHex(tint);
   mat.roughness = 0.88;
   mat.metalness = 0.0;
   mat.clearcoat = 0.0;
@@ -1211,7 +1319,7 @@ function buildMouthCavityMaterial(oldMat) {
 
   if (oldMat.map) {
     const texSample = texture(oldMat.map);
-    const darkRgb = texSample.rgb.mul(color(0x140808));
+    const darkRgb = texSample.rgb.mul(color(tint));
     mat.colorNode = (oldMat.transparent || oldMat.alphaTest > 0)
       ? vec4(darkRgb, texSample.a)
       : darkRgb;
@@ -1242,7 +1350,8 @@ export function upgradeCharacterMaterials(root, opts = {}) {
       return oldMat;
     }
     const stockHead = kind === 'skin' && isStockMusterHead(mesh, isSaruman);
-    const key = `${oldMat.uuid}:${kind}:${stockHead}`;
+    const separateEyes = kind === 'skin' && !!mesh.userData.musterLipRig;
+    const key = `${oldMat.uuid}:${kind}:${stockHead}:${separateEyes}`;
     if (cache.has(key)) return cache.get(key);
 
     let upgraded;
@@ -1259,7 +1368,7 @@ export function upgradeCharacterMaterials(root, opts = {}) {
       upgraded = buildMouthCavityMaterial(oldMat);
       stats.mouth++;
     } else {
-      upgraded = buildSkinMaterial(oldMat, { isSaruman, sunDirU, nightU, skinTint, sssStrength, stockHead });
+      upgraded = buildSkinMaterial(oldMat, { isSaruman, sunDirU, nightU, skinTint, sssStrength, stockHead, separateEyes });
       stats.skin++;
     }
     cache.set(key, upgraded);

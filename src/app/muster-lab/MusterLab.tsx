@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Controls, Mount, Readout, RenderSize, Settings } from '../crossing-lab/types';
+import { readTorchParams } from '../../../public/crossing/torchDensity.mjs';
 import IsengardMinimap from './IsengardMinimap';
 import type { MinimapCameraState } from './IsengardMinimap';
 import styles from './muster.module.css';
@@ -11,6 +12,7 @@ import {
   DEFAULT_WATER, WATER_CLARITY_PCT, WATER_STYLE_OPTIONS, WATER_WIND_PCT,
   clarityPct, readWaterParams, windPct, withWater, writeWaterParams,
 } from './waterSettings';
+import type { NavigationMode } from './IsengardMinimap';
 import type { WaterSettings, WaterStyle } from './waterSettings';
 
 const ASSET_CDN_BASE = (process.env.NEXT_PUBLIC_ASSET_BASE_URL || 'https://assets.shardsofstone.com').replace(/\/+$/, '');
@@ -48,6 +50,13 @@ const BALCONY_OTS = {
   speed: 5,
   t: 33.2,
 };
+
+const CROW_FLIGHTS = [
+  { label: 'Orthanc', pos: [-43, 44, 174], look: [-38, 32, 0] },
+  { label: 'The host', pos: [0, 38, 35], look: [0, 18, 155] },
+  { label: 'South gate', pos: [0, 5, 514], look: [0, 5, 600] },
+  { label: 'The dam', pos: [490, 155, -395], look: [690, 92, -610] },
+];
 
 type ChantWavePayload = {
   waveId?: number;
@@ -128,13 +137,12 @@ const COMMAND_TABS: Array<{ id: CommandTab; label: string }> = [
   { id: 'host', label: 'Host & GPU' },
 ];
 
-const NIGHT_HOUR = 23;
 const SKY_PRESETS: Array<{ id: Exclude<SkyPreset, 'custom'>; label: string; hour?: number }> = [
   { id: 'lotr', label: 'LOTR' },
   { id: 'dawn', label: 'Dawn', hour: 6.2 },
   { id: 'noon', label: 'Noon', hour: 12.5 },
   { id: 'dusk', label: 'Dusk', hour: 18.8 },
-  { id: 'night', label: 'Night', hour: NIGHT_HOUR },
+  { id: 'night', label: 'Night', hour: 23.0 },
   { id: 'cycle', label: 'Cycle' },
 ];
 
@@ -179,20 +187,13 @@ const LOCATIONS: Array<{
   { id: 'army', label: 'Army', pos: [-12.0, 15.5, 190.0], look: [-1.5, 14.0, 45.0], speed: 35, t: 47.0 },
   { id: 'mines', label: 'Mines', pos: [265, 26, 205], look: [315, -8, 265], speed: 25, t: 47 },
   { id: 'dam', label: 'Dam', pos: [510, 148, -445], look: [690, 92, -610], speed: 45, t: 47 },
-  { id: 'fangorn', label: 'Fangorn', pos: [760, 74, 960], look: [120, 26, 180], speed: 55, t: 81.5 },
+  { id: 'fangorn', label: 'Fangorn', pos: [1110, 336, -240], look: [1400, 302, -340], speed: 55, t: 81.5 },
+  { id: 'logging', label: 'Logging', pos: [760, 74, 960], look: [120, 26, 180], speed: 55, t: 81.5 },
   { id: 'ridge', label: 'Ridge', pos: [2, 85.5, -5340], look: [0, 87.2, -5350], speed: 8, t: 66.0 },
   { id: 'aerial', label: 'Aerial', pos: [-35, 190, 910], look: [0, 50, 30], speed: 85, t: 81.5 },
 ];
 
-const TORCH_VIEWS = [
-  { id: 'balcony', label: 'Balcony', pos: BALCONY_OTS.pos, look: BALCONY_OTS.look, speed: BALCONY_OTS.speed },
-  { id: 'ranks', label: 'In the ranks', pos: [0, 3.5, 53], look: [0, 0.6, 65], speed: 5 },
-  { id: 'tower', label: 'Tower', pos: [-95, 70, 335], look: [30, 18, -35], speed: 35 },
-];
-
 type TorchMode = 'auto' | 'on' | 'off';
-const TORCH_DENSITIES = [1, 2, 4] as const;
-type TorchDensity = typeof TORCH_DENSITIES[number];
 type MarchPreset = 'valley' | 'pikes' | 'night' | null;
 type EntsPreset = 'march' | 'siege' | 'flood' | null;
 
@@ -215,8 +216,8 @@ type MusterEnvOpts = {
   cycle?: boolean;
   cycleSpeed?: number;
   torches?: TorchMode;
-  torchDensity?: TorchDensity;
-  torchPercent?: number | null;
+  torchDensity?: number;
+  torchPercent?: number;
   march?: MarchPreset;
   ents?: EntsPreset;
 };
@@ -227,18 +228,60 @@ type MusterEnvState = {
   clouds: number;
   cycle: boolean;
   torches: TorchMode;
-  torchDensity: TorchDensity;
-  torchPercent: number | null;
-  torchCount: number;
+  armyTorchCount: number;
+  armyTorchCapacity: number;
   torchesLit: boolean;
   march?: MarchPreset;
   ents?: EntsPreset;
 };
 
-type LipPoint = { name: string; x: number; y: number; visible: boolean };
-type FaceDraw = (lead: LipPoint[], follower: LipPoint[]) => void;
+type FacePoint = { name: string; x: number; y: number; visible: boolean };
+type FaceDraw = (lead: FacePoint[], follower: FacePoint[]) => void;
+type Contour = [number, number][];
+type ReferenceFace = { inner: Contour; outer: Contour; eyes: Contour[]; brows: Contour[] };
+const markerColors = { upper: '#7eeaff', lower: '#ffd171', lid: '#86ffc3', brow: '#ffa3d8', corner: '#ffffff' };
+
+function markerLayer(ink: CanvasRenderingContext2D) {
+  const layer = ink.canvas;
+  const width = layer.clientWidth, height = layer.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  if (layer.width !== Math.round(width * ratio)) layer.width = Math.round(width * ratio);
+  if (layer.height !== Math.round(height * ratio)) layer.height = Math.round(height * ratio);
+  ink.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ink.clearRect(0, 0, width, height);
+  ink.strokeStyle = '#07101e';
+  return (x: number, y: number, color: string, span: number) => {
+    const radius = Math.min(2.1, Math.max(0.7, span * width / 32));
+    ink.lineWidth = Math.min(1, radius / 2);
+    ink.fillStyle = color;
+    ink.beginPath();
+    ink.arc(x * width, y * height, radius, 0, 2 * Math.PI);
+    ink.fill();
+    ink.stroke();
+  };
+}
+
+function drawReference(ink: CanvasRenderingContext2D, faces: ReferenceFace[]) {
+  const mark = markerLayer(ink);
+  for (const { inner, outer, eyes, brows } of faces) {
+    const span = (outer[7][0] - outer[0][0]) / 1920;
+    function plot(line: Contour, color: (index: number) => string) {
+      line.forEach(([x, y], i) => mark(x / 1920, y / 800, color(i), span));
+    }
+    plot(outer, i => i === 0 || i === 7 ? markerColors.corner : i < 7 ? markerColors.upper : markerColors.lower);
+    plot(inner, i => i < 3 ? markerColors.upper : markerColors.lower);
+    for (const eye of eyes) plot(eye, () => markerColors.lid);
+    for (const brow of brows) plot(brow, () => markerColors.brow);
+  }
+}
 const FACE_ACTORS = ['saruman', 'grima'] as const;
 type FaceActor = typeof FACE_ACTORS[number];
+// Immutable CDN objects. Only the two fitted browser heads and their
+// processed controls ship. Comparison markers stay on localhost.
+const CAST_VERSIONS = {
+  saruman: { glb: '3f5328f1b9e9', json: '249ed68d1e5c' },
+  grima: { glb: 'b58eb57bbd76', json: '7c10990fe305' },
+} as const;
 const FACE_NAMES = { saruman: 'Saruman', grima: 'Gríma' };
 const disabledFaceButton: CSSProperties = { opacity: 0.5, cursor: 'default' };
 type HeadReport = { vertices: number; arkit: string[] };
@@ -268,6 +311,8 @@ const WORLD_REALM_GRID: ReadonlyArray<{
   { id: 'misty-mountains', label: 'Misty Mtns', title: 'Snow-crowned spine of Hithaeglir' },
   { id: 'erebor', label: 'Erebor', title: 'The Lonely Mountain rising above Dale & Long Lake' },
   { id: 'fangorn', label: 'Fangorn', title: 'Primeval forest on the eastern flank of the Misty Mountains' },
+  { id: 'lorien', label: 'Lothlórien', title: 'Golden woodland west of the Anduin' },
+  { id: 'mirkwood', label: 'Mirkwood', title: 'Dark forest east of the Anduin' },
   { id: 'rivendell', label: 'Rivendell', title: 'Hidden elven valley of Imladris along the Bruinen' },
   { id: 'shire', label: 'The Shire', title: 'Rolling green hills of Hobbiton in western Eriador' },
 ];
@@ -279,11 +324,14 @@ const WORLD_PLACE_LABELS: Record<string, string> = {
   osgiliath: 'Osgiliath',
   'minas-morgul': 'Minas Morgul',
   'mount-doom': 'Mount Doom',
+  beacons: 'Amon Dîn',
   'barad-dur': 'Barad-dûr',
   'helms-deep': "Helm's Deep",
   edoras: 'Edoras',
   'black-gate': 'Black Gate',
   fangorn: 'Fangorn Forest',
+  lorien: 'Lothlórien',
+  mirkwood: 'Mirkwood',
   'misty-mountains': 'Misty Mountains',
   'white-mountains': 'White Mountains',
   rivendell: 'Rivendell',
@@ -291,8 +339,13 @@ const WORLD_PLACE_LABELS: Record<string, string> = {
   erebor: 'Erebor',
 };
 
+type RoadProgress = { km: number; total: number; fraction: number };
+
 type WorldState = {
+  crow?: { speed: number; perched: boolean; aboveArmy: boolean } | null;
+  places?: ReadonlyArray<{ id: string; name: string }>;
   isInIsengardHD: boolean;
+  columnCount: number;
   mordorAsh: number;
   activePlace: string | null;
   nearestPlace: string | { id?: string; name?: string } | null;
@@ -315,12 +368,13 @@ function formatNearestPlace(nearest: WorldState['nearestPlace']): string {
 type MusterControls = Controls & {
   inspectFaces?: (hideBeard: boolean, draw: FaceDraw | null) => void;
   setPerformance?: (data: unknown) => FaceActor | undefined;
+  setVoice?: (bytes: Uint8Array, actor: FaceActor, start: number) => FaceActor;
   setFaceCsv?: (csv: string, actor: FaceActor, fps: number, start: number) => FaceActor;
   setHead?: (actor: FaceActor, file: File | null) => Promise<HeadReport | null>;
   film?: (on: boolean) => void;
   free?: (on: boolean) => void;
-  nav?: (mode: 'fly' | 'walk') => void;
-  teleport?: (pos: number[] | string, look?: number[], speed?: number, mode?: 'fly' | 'walk') => void;
+  nav?: (mode: NavigationMode) => void;
+  teleport?: (pos: number[] | string, look?: number[], speed?: number, mode?: NavigationMode) => void;
   setFov?: (fovDeg: number) => number;
   getCamera?: () => MinimapCameraState;
   env?: (opts: MusterEnvOpts) => MusterEnvState | void;
@@ -329,7 +383,7 @@ type MusterControls = Controls & {
   setFormationScatter?: (scatter: number) => number | void;
   setShadows?: (on: boolean) => void;
   setTier?: (mode: 'off' | 'meshlets' | 'clusters') => boolean;
-  goWorldPlace?: (placeId: string) => void;
+  goWorldPlace?: (placeId: string, fraction?: number) => { road?: RoadProgress } | null;
   setRenderDistance?: (km: number) => number | void;
   getWorldState?: () => WorldState | null;
   setWater?: (opts: Partial<WaterSettings>) => WaterSettings | null;
@@ -422,14 +476,14 @@ function MusterCinema() {
   const [skyHour, setSkyHour] = useState(14.0);
   const [cloudsPct, setCloudsPct] = useState(80);
   const [torchMode, setTorchMode] = useState<TorchMode>('auto');
-  const [torchDensity, setTorchDensity] = useState<TorchDensity>(1);
-  const [torchPercent, setTorchPercent] = useState<number | null>(null);
+  const [torchCapacity, setTorchCapacity] = useState(0);
   const [torchCount, setTorchCount] = useState<number | null>(null);
   const [torchesLit, setTorchesLit] = useState(false);
   const [marchPreset, setMarchPreset] = useState<MarchPreset>(null);
   const [entsPreset, setEntsPreset] = useState<EntsPreset>(null);
   const [activeLoc, setActiveLoc] = useState<string | null>(null);
   const [activeWorldPlace, setActiveWorldPlace] = useState<string | null>(null);
+  const [road, setRoad] = useState<RoadProgress | null>(null);
   const [renderDistKm, setRenderDistKm] = useState(RENDER_DIST_DEFAULT_KM);
   const [waterLook, setWaterLook] = useState<WaterSettings>(DEFAULT_WATER);
   const waterRef = useRef<WaterSettings>(DEFAULT_WATER);
@@ -437,7 +491,7 @@ function MusterCinema() {
   const worldPollTickRef = useRef(0);
   const [stats, setStats] = useState<Readout>();
   const [free, setFree] = useState(false);
-  const [navMode, setNavMode] = useState<'fly' | 'walk'>('fly');
+  const [navMode, setNavMode] = useState<NavigationMode>('fly');
   const [chantsEnabled, setChantsEnabled] = useState(true);
   const [chantWaveActive, setChantWaveActive] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -450,13 +504,15 @@ function MusterCinema() {
   const [error, setError] = useState('');
 
   const lipOverlay = useRef<HTMLCanvasElement>(null);
+  const referenceOverlay = useRef<HTMLCanvasElement>(null);
   const faceFile = useRef<HTMLInputElement>(null);
   const headFiles = useRef<Partial<Record<FaceActor, HTMLInputElement | null>>>({});
   const [heads, setHeads] = useState<Partial<Record<FaceActor, HeadStatus>>>({});
   const [showLips, setShowLips] = useState(false);
   const [hideBeard, setHideBeard] = useState(false);
   const [faceTracks, setFaceTracks] = useState<Partial<Record<FaceActor, string>>>({});
-  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [placementFile, setPlacementFile] = useState<File | null>(null);
+  const placingVoice = placementFile && /\.uhv1?$/i.test(placementFile.name);
   const [faceError, setFaceError] = useState('');
   const [readingTrack, setReadingTrack] = useState(false);
   const loadedTracks = Object.values(faceTracks);
@@ -480,36 +536,37 @@ function MusterCinema() {
   function chooseFaceTrack(file: File) {
     setFaceError('');
     if (file.size > 16 * 1024 * 1024) {
-      setFaceError('Choose a JSON or CSV file up to 16 MiB.');
-    } else if (/\.csv$/i.test(file.name) || file.type === 'text/csv') {
+      setFaceError('Choose a JSON, CSV or UHV file up to 16 MiB.');
+    } else if (/\.(csv|uhv1?)$/i.test(file.name) || file.type === 'text/csv') {
       if (!paused && !freeRef.current) togglePause();
-      setCsvFile(file);
+      setPlacementFile(file);
     } else {
       void importFaceTrack(file);
     }
   }
 
-  async function importFaceTrack(file: File, csv?: { actor: FaceActor; fps: number }) {
+  async function importFaceTrack(file: File, placement?: { actor: FaceActor; fps: number }) {
     setReadingTrack(true);
     setFaceError('');
     try {
       const start = scrubAt.current;
-      const text = await file.text();
       let actor: FaceActor | undefined;
-      if (csv) {
+      if (placement) {
         if (start === null) throw new Error('Pause where the track should start.');
-        actor = controls.current?.setFaceCsv?.(text, csv.actor, csv.fps, start);
+        actor = /\.uhv1?$/i.test(file.name)
+          ? controls.current?.setVoice?.(new Uint8Array(await file.arrayBuffer()), placement.actor, start)
+          : controls.current?.setFaceCsv?.(await file.text(), placement.actor, placement.fps, start);
       } else {
-        const data: unknown = JSON.parse(text);
+        const data: unknown = JSON.parse(await file.text());
         if (data === null) throw new Error('Choose a face track with an actor and frames.');
         actor = controls.current?.setPerformance?.(data);
       }
       if (!actor) throw new Error('Reload the lab to enable face tracks.');
-      const label = csv && start !== null ? `${FACE_NAMES[actor]} at ${start.toFixed(3)}s` : FACE_NAMES[actor];
+      const label = placement && start !== null ? `${FACE_NAMES[actor]} at ${start.toFixed(3)}s` : FACE_NAMES[actor];
       setFaceTracks(list => ({ ...list, [actor]: label }));
-      setCsvFile(null);
+      setPlacementFile(null);
     } catch (err) {
-      setFaceError(!csv && err instanceof SyntaxError ? 'Choose a valid face track JSON file.'
+      setFaceError(!placement && err instanceof SyntaxError ? 'Choose a valid face track JSON file.'
         : err instanceof Error ? err.message : 'Could not read face track.');
     } finally {
       setReadingTrack(false);
@@ -526,24 +583,18 @@ function MusterCinema() {
     let draw: FaceDraw | null = null;
     if (showLips && layer && ink) {
       draw = (lead, follower) => {
-        const width = layer.clientWidth;
-        const height = layer.clientHeight;
-        const ratio = window.devicePixelRatio || 1;
-        if (layer.width !== Math.round(width * ratio)) layer.width = Math.round(width * ratio);
-        if (layer.height !== Math.round(height * ratio)) layer.height = Math.round(height * ratio);
-        ink.setTransform(ratio, 0, 0, ratio, 0, 0);
-        ink.clearRect(0, 0, width, height);
-        ink.lineWidth = 1;
-        ink.strokeStyle = '#07101e';
-        for (const lips of [lead, follower]) {
-          for (const point of lips) {
+        const mark = markerLayer(ink);
+        for (const face of [lead, follower]) {
+          const left = face.find(p => p.name === 'cornerLeft');
+          const right = face.find(p => p.name === 'cornerRight');
+          const span = left && right ? Math.abs(right.x - left.x) : 0;
+          for (const point of face) {
             if (!point.visible) continue;
-            ink.fillStyle = point.name.startsWith('upper') ? '#7eeaff'
-              : point.name.startsWith('lower') ? '#ffd171' : '#ffffff';
-            ink.beginPath();
-            ink.arc(point.x * width, point.y * height, 2.1, 0, 2 * Math.PI);
-            ink.fill();
-            ink.stroke();
+            const color = point.name.startsWith('upper') ? markerColors.upper
+              : point.name.startsWith('lower') ? markerColors.lower
+              : point.name.startsWith('lid') ? markerColors.lid
+              : point.name.startsWith('brow') ? markerColors.brow : markerColors.corner;
+            mark(point.x, point.y, color, span);
           }
         }
       };
@@ -552,12 +603,50 @@ function MusterCinema() {
     return () => engine.inspectFaces?.(false, null);
   }, [showLips, hideBeard, phase]);
 
+  // Mark the frame the browser actually presented, including paused seeks.
+  // The overlay shares the HD video's 12:5 contain bounds in both layouts.
+  useEffect(() => {
+    const video = compareVideoRef.current;
+    const ink = referenceOverlay.current?.getContext('2d');
+    if (!video || !ink || !showLips || phase !== 'playing' || compareMode === 'off' || referenceError ||
+        process.env.NODE_ENV !== 'development' || new URLSearchParams(location.search).get('heads') === 'stock' ||
+        !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return;
+    const abort = new AbortController();
+    let callback = 0;
+    let frames: Record<number, ReferenceFace[]> = {};
+    const show = (frame: number) => drawReference(ink, frames[frame] ?? []);
+    const refresh = () => show(Math.floor(video.currentTime / FRAME));
+    const presented: VideoFrameRequestCallback = (_, metadata) => {
+      show(Math.round(metadata.mediaTime / FRAME));
+      callback = video.requestVideoFrameCallback(presented);
+    };
+    const resize = new ResizeObserver(refresh);
+    void fetch('/api/muster-preview?file=contours.json', { signal: abort.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok || response.status === 204) return;
+        frames = await response.json();
+        if (abort.signal.aborted) return;
+        resize.observe(ink.canvas);
+        video.addEventListener('seeked', refresh, { signal: abort.signal });
+        if (typeof video.requestVideoFrameCallback === 'function') callback = video.requestVideoFrameCallback(presented);
+        else video.addEventListener('timeupdate', refresh, { signal: abort.signal });
+        refresh();
+      }).catch(() => {
+        if (!abort.signal.aborted) setFaceError('Could not read the HD face markers.');
+      });
+    return () => {
+      abort.abort();
+      resize.disconnect();
+      if (callback) video.cancelVideoFrameCallback(callback);
+      drawReference(ink, []);
+    };
+  }, [showLips, phase, compareMode, referenceError]);
+
   const syncTorches = useCallback((env: MusterEnvState | null | undefined) => {
     if (!env) return;
     setTorchMode(env.torches);
-    setTorchDensity(env.torchDensity);
-    setTorchPercent(env.torchPercent ?? null);
-    setTorchCount(env.torchCount);
+    setTorchCapacity(env.armyTorchCapacity);
+    setTorchCount(env.armyTorchCount);
     setTorchesLit(env.torchesLit);
   }, []);
 
@@ -565,31 +654,50 @@ function MusterCinema() {
   const applyEnv = useCallback((opts: MusterEnvOpts) => {
     const current = controls.current?.env?.(opts) ?? controls.current?.getEnv?.();
     syncTorches(current);
-    const densityChanged = opts.torchDensity !== undefined || opts.torchPercent !== undefined;
-    const timeChanged = opts.mode !== undefined || opts.hour !== undefined || opts.cycle !== undefined;
-    if (current && (densityChanged || timeChanged)) {
+    if (opts.torchPercent !== undefined && current) {
       const url = new URL(location.href);
-      if (densityChanged) {
-        if (current.torchPercent == null) {
-          url.searchParams.delete('torchPercent');
-          url.searchParams.set('torchDensity', String(current.torchDensity));
-        } else {
-          url.searchParams.delete('torchDensity');
-          url.searchParams.set('torchPercent', String(current.torchPercent));
-        }
-      }
-      if (timeChanged) {
-        if (current.mode === 'night' && !current.cycle && !current.march) url.searchParams.set('night', '1');
-        else url.searchParams.delete('night');
-      }
-      if (url.href !== location.href) history.replaceState(history.state, '', url);
+      url.searchParams.delete('torchDensity');
+      url.searchParams.set('torchPercent', String(opts.torchPercent));
+      history.replaceState(history.state, '', url);
     }
     return current;
   }, [syncTorches]);
 
+  const readCameraLens = useCallback(() => {
+    const fov = controls.current?.getCamera?.().fov;
+    if (fov && Number.isFinite(fov)) {
+      setLensMm(Math.max(18, Math.min(135, Math.round(12 / Math.tan(fov * Math.PI / 360)))));
+    }
+  }, []);
+
+  // The nearest landmark can change while tracing the road. Keep the camera's
+  // last route sample independent of the periodic world-state readout.
+  const goWorldPlace = useCallback((id: string, fraction?: number) => {
+    setNavMode('fly');
+    const engine = controls.current;
+    const progress = fraction !== undefined && Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : undefined;
+    const pose = engine?.goWorldPlace?.(id, progress);
+    setRoad(pose?.road ?? null);
+    if (!engine?.goWorldPlace) engine?.teleport?.([-35, 260, 1080], [0, 45, 0], 120, 'fly');
+    readCameraLens();
+  }, [readCameraLens]);
+
+  const toggleCrow = useEffectEvent(() => {
+    if (freeRef.current) enterFree(navMode === 'crow' ? 'fly' : 'crow');
+  });
   const startMarch = useEffectEvent((preset: Exclude<MarchPreset, null>) => enterMarch(preset, true));
   const seekFromLab = useEffectEvent((t: number) => seekTo(t));
-  const worldPlaceFromLab = useEffectEvent((id: string) => jumpToWorldPlace(id, { openWorldTab: true, shouldBlur: false }));
+  const handleFilmSpace = useEffectEvent((e: KeyboardEvent) => {
+    if (phase !== 'playing' || freeRef.current || error || e.defaultPrevented ||
+        e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+    if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+        e.target.closest('input, select, textarea, a, button:not([data-film-play])'))) return;
+    // Swallow auto-repeat and native button activation on keyup as well.
+    e.preventDefault();
+    if (!e.repeat) togglePause();
+  });
+  const worldPlaceFromLab = useEffectEvent((id: string, fraction?: number) =>
+    jumpToWorldPlace(id, { openWorldTab: true, shouldBlur: false, fraction }));
   const renderDistFromLab = useEffectEvent((km: number) => applyRenderDistance(km, false));
   // Engine settings back to HUD state (the engine clamps; fractions stay in sync with the sliders).
   const syncWater = useCallback((applied: WaterSettings | null | undefined, fallback: WaterSettings) => {
@@ -638,7 +746,7 @@ function MusterCinema() {
     const rawMode = params.get('mode');
     const rawPlace = params.get('place')?.trim() || '';
     const startWorld = rawMode === 'world' || rawPlace.length > 0;
-    const startMode: 'fly' | 'walk' | null = rawMode === 'fly' ? 'fly' : rawMode === 'walk' ? 'walk' : null;
+    const startMode: NavigationMode | null = rawMode === 'fly' || rawMode === 'walk' || rawMode === 'crow' ? rawMode : null;
     const startT = params.has('t') ? Number(params.get('t')) : null;
     if (startT !== null && Number.isFinite(startT)) {
       scrubAt.current = Math.max(0, Math.min(FILM, startT));
@@ -1063,6 +1171,11 @@ function MusterCinema() {
     }
 
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space') return handleFilmSpace(e);
+      if (e.code === 'KeyF' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey &&
+          !(e.target instanceof HTMLElement && (e.target.closest('input, select, textarea') || e.target.isContentEditable))) {
+        toggleCrow();
+      }
       if (e.code === 'KeyH' && !e.metaKey && !e.ctrlKey && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) {
         setHudOpen((v) => !v);
       }
@@ -1095,23 +1208,49 @@ function MusterCinema() {
       else {
         const musterHandle = handle as MusterControls;
         controls.current = musterHandle;
+        // Install independently so a rejected mesh never discards a valid track.
+        if (params.get('heads') !== 'stock') {
+          const local = process.env.NODE_ENV === 'development' && params.get('heads') !== 'published'
+            && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+          const loadCast = async (actor: FaceActor, kind: 'glb' | 'json') => {
+            const file = actor + '.' + kind;
+            try {
+              const version = CAST_VERSIONS[actor][kind];
+              const url = `${ASSET_CDN_BASE}/crossing/models/muster/${actor}-${version}.${kind}`;
+              const preview = local && await fetch('/api/muster-preview?file=' + file, { signal, cache: 'no-store' });
+              const res = preview && preview.status !== 204 ? preview : await fetch(url, { signal });
+              if (signal.aborted) return;
+              if (!res.ok) throw new Error('Could not read ' + file);
+              if (kind === 'glb') {
+                const data = await res.blob();
+                if (signal.aborted) return;
+                const report = await musterHandle.setHead?.(actor, new File([data], file));
+                if (!report) throw new Error('Head import unavailable.');
+                if (!signal.aborted) setHeads(list => ({ ...list, [actor]: { report } }));
+              } else {
+                const track = await res.json();
+                if (signal.aborted) return;
+                if (track?.actor !== actor || musterHandle.setPerformance?.(track) !== actor) {
+                  throw new Error('Face track does not match ' + FACE_NAMES[actor]);
+                }
+                setFaceTracks(list => ({ ...list, [actor]: FACE_NAMES[actor] }));
+              }
+            } catch (err) {
+              if (signal.aborted) return;
+              const message = err instanceof Error ? err.message : 'Could not load ' + file;
+              if (kind === 'glb') setHeads(list => ({ ...list, [actor]: { message } }));
+              else setFaceError(message);
+            }
+          };
+          await Promise.all(FACE_ACTORS.flatMap(actor => [loadCast(actor, 'glb'), loadCast(actor, 'json')]));
+          if (signal.aborted) return;
+        }
         const restoreDensity = () => {
-          const query = new URLSearchParams(location.search);
-          const density = TORCH_DENSITIES.find((n) => String(n) === query.get('torchDensity')) ?? 1;
-          const value = query.get('torchPercent')?.trim();
-          const percent = value && Number.isFinite(Number(value))
-            ? Math.max(0, Math.min(100, Math.round(Number(value)))) : null;
-          let env = musterHandle.getEnv?.();
-          if (env && (env.torchPercent !== percent || (percent === null && env.torchDensity !== density))) {
-            const patch = percent === null ? { torchDensity: density } : { torchPercent: percent };
-            env = musterHandle.env?.(patch) ?? musterHandle.getEnv?.();
-          }
+          const env = musterHandle.env?.(readTorchParams(location.search)) ?? musterHandle.getEnv?.();
           syncTorches(env);
           return env;
         };
-        if (params.get('night') === '1') {
-          musterHandle.env?.({ mode: 'night', hour: NIGHT_HOUR, cycle: false });
-        }
+        if (params.get('sky') === 'night') musterHandle.env?.({ mode: 'night', cycle: false });
         const initialEnv = restoreDensity();
         window.addEventListener('popstate', restoreDensity, { signal });
         const restoreWater = () => {
@@ -1123,8 +1262,11 @@ function MusterCinema() {
         if (initialEnv) {
           if (typeof initialEnv.hour === 'number') setSkyHour(initialEnv.hour);
           if (typeof initialEnv.clouds === 'number') setCloudsPct(Math.round(initialEnv.clouds * 100));
-          skyPresetRef.current = initialEnv.cycle ? 'cycle' : initialEnv.mode;
-          setSkyPreset(skyPresetRef.current);
+          if (initialEnv.cycle) { skyPresetRef.current = 'cycle'; setSkyPreset('cycle'); }
+          else if (initialEnv.mode === 'lotr' || initialEnv.mode === 'night') {
+            skyPresetRef.current = initialEnv.mode;
+            setSkyPreset(initialEnv.mode);
+          }
           if (initialEnv.march !== undefined) setMarchPreset(initialEnv.march);
         }
         const win = window as unknown as Record<string, unknown>;
@@ -1154,9 +1296,9 @@ function MusterCinema() {
           controls.current?.setFormationScatter?.(clamped);
           return clamped;
         };
-        win.__musterWorldPlace = (id: string) => {
+        win.__musterWorldPlace = (id: string, fraction?: number) => {
           const targetId = typeof id === 'string' && id.trim().length > 0 ? id.trim() : 'isengard';
-          worldPlaceFromLab(targetId);
+          worldPlaceFromLab(targetId, fraction);
           return targetId;
         };
         win.__musterRenderDist = (km: number) => renderDistFromLab(Number(km));
@@ -1187,17 +1329,19 @@ function MusterCinema() {
           freeRef.current = true;
           hasManuallyFlownRef.current = true;
           setFree(true);
-          setNavMode('fly');
-          setActiveTab('world');
+          setActiveTab(targetPlace === 'deeping-road' ? 'cinema' : 'world');
           setActiveLoc(null);
           setActiveWorldPlace(targetPlace);
           setPhase('playing');
           musterHandle.film?.(false);
           musterHandle.nav?.('fly');
-          if (musterHandle.goWorldPlace) {
-            musterHandle.goWorldPlace(targetPlace);
-          } else {
-            musterHandle.teleport?.([-35, 260, 1080], [0, 45, 0], 120, 'fly');
+          const fraction = params.get('fraction')?.trim();
+          goWorldPlace(targetPlace, fraction ? Number(fraction) : undefined);
+          if (startMode === 'crow') {
+            musterHandle.nav?.('crow');
+            setNavMode('crow');
+            setDrawerOpen(false);
+            setActiveTab('cinema');
           }
           chantEngine.syncState();
         } else if (startMode) {
@@ -1210,19 +1354,19 @@ function MusterCinema() {
           setNavMode(startMode);
           setPhase('playing');
           const march = MARCH_CARDS.find(card => card.id === params.get('march'));
-          if (march && startMode === 'fly') {
+          if (startMode === 'crow') {
+            const flight = CROW_FLIGHTS[0];
+            setActiveLoc(null);
+            setDrawerOpen(false);
+            musterHandle.teleport?.(flight.pos, flight.look, 24, 'crow');
+            chantEngine.syncState();
+          } else if (march && startMode === 'fly') {
             startMarch(march.id);
           } else {
-            const view = TORCH_VIEWS.find(v => v.id === params.get('look')) ?? TORCH_VIEWS[0];
-            setActiveLoc(view.id);
-            if (initialEnv?.torchPercent != null) {
-              setActiveTab('world');
-              requestAnimationFrame(() => {
-                if (!signal.aborted) document.getElementById('torch-percent')?.scrollIntoView({ block: 'center' });
-              });
-            }
-            const look = params.get('look') === 'ese' ? [91, 52.50, 62.44] : view.look;
-            musterHandle.teleport?.(view.pos, look, view.speed, startMode);
+            setActiveLoc('balcony');
+            const look: [number, number, number] = params.get('look') === 'ese'
+              ? [91, 52.50, 62.44] : [...BALCONY_OTS.look];
+            musterHandle.teleport?.(BALCONY_OTS.pos, look, BALCONY_OTS.speed, startMode);
             chantEngine.syncState();
           }
         } else if (scrubAt.current !== null) {
@@ -1250,7 +1394,7 @@ function MusterCinema() {
       controls.current?.dispose();
       controls.current = undefined;
     };
-  }, [clock, applyEnv, syncTorches, syncWater, commitWater]);
+  }, [clock, applyEnv, goWorldPlace, syncTorches, syncWater]);
 
   // React only needs coarse HUD updates. The renderer and the HD clip read the
   // same soundtrack clock independently of that timer, including silent playback.
@@ -1272,6 +1416,7 @@ function MusterCinema() {
         const ws = controls.current?.getWorldState?.();
         if (ws) {
           setWorldState({ ...ws });
+          if (freeRef.current) syncTorches(controls.current?.getEnv?.());
           if (ws.activePlace) {
             setActiveWorldPlace(ws.activePlace);
           }
@@ -1279,7 +1424,7 @@ function MusterCinema() {
       }
     }, 60);
     return () => clearInterval(timer);
-  }, [phase, clock]);
+  }, [phase, clock, syncTorches]);
 
   useEffect(() => {
     const video = compareVideoRef.current;
@@ -1360,6 +1505,7 @@ function MusterCinema() {
   function exitFreeToFilm() {
     freeRef.current = false;
     setFree(false);
+    setRoad(null);
     setActiveLoc(null);
     setActiveWorldPlace(null);
     setMarchPreset(null);
@@ -1443,7 +1589,20 @@ function MusterCinema() {
     setPaused(true);
   }
 
-  function enterFree(mode: 'fly' | 'walk') {
+  function startCrow(flight = CROW_FLIGHTS[0]) {
+    setActiveLoc(null);
+    setActiveWorldPlace(null);
+    setCompareMode('off');
+    setDrawerOpen(false);
+    teleportTo(flight.pos, flight.look, 24, 'crow', 47);
+  }
+
+  function enterFree(mode: NavigationMode) {
+    if (mode === 'crow') {
+      if (!freeRef.current) return startCrow();
+      setCompareMode('off');
+      setDrawerOpen(false);
+    }
     chantEngineRef.current?.unlock();
     if (!freeRef.current && mode === 'fly' && !hasManuallyFlownRef.current) {
       setActiveLoc('balcony');
@@ -1463,6 +1622,7 @@ function MusterCinema() {
     }
     controls.current?.film?.(false);
     controls.current?.nav?.(mode);
+    readCameraLens();
     chantEngineRef.current?.syncState();
     blurActive();
   }
@@ -1501,12 +1661,13 @@ function MusterCinema() {
         ? 0
         : (skyHour < 5.5 || skyHour > 20.5 ? 0.9 : (skyHour < 6.8 || skyHour > 18.8 ? 0.4 : 0));
 
-  function teleportTo(pos: number[], look: number[], speed: number, mode: 'fly' | 'walk' = 'fly', atTime?: number, markManual = true) {
+  function teleportTo(pos: number[], look: number[], speed: number, mode: NavigationMode = 'fly', atTime?: number, markManual = true) {
     chantEngineRef.current?.unlock();
     if (markManual) hasManuallyFlownRef.current = true;
     freeRef.current = true;
     setFree(true);
     setNavMode(mode);
+    setRoad(null);
     setMarchPreset(null);
     setEntsPreset(null);
     applyEnv({ march: null, ents: null });
@@ -1517,6 +1678,7 @@ function MusterCinema() {
     else if (scrubAt.current === null) scrubAt.current = nowT;
     setPaused(true);
     controls.current?.teleport?.(pos, look, speed, mode);
+    readCameraLens();
     chantEngineRef.current?.syncState();
     blurActive();
   }
@@ -1529,6 +1691,7 @@ function MusterCinema() {
     setNavMode('fly');
     setActiveLoc(null);
     setActiveWorldPlace(null);
+    setRoad(null);
     setMarchPreset(preset);
     setEntsPreset(null);
     if (phase === 'ready' || phase === 'ended') setPhase('playing');
@@ -1557,6 +1720,7 @@ function MusterCinema() {
       applyEnv({ march: 'valley', mode: 'lotr', clouds: 0.78, cycle: false });
       controls.current?.teleport?.('MarchValley');
     }
+    readCameraLens();
     chantEngineRef.current?.syncState();
     if (!initial) blurActive();
   }
@@ -1569,6 +1733,7 @@ function MusterCinema() {
     setNavMode('fly');
     setActiveLoc(null);
     setActiveWorldPlace(null);
+    setRoad(null);
     setMarchPreset(null);
     setEntsPreset(preset);
     if (phase === 'ready' || phase === 'ended') setPhase('playing');
@@ -1592,20 +1757,20 @@ function MusterCinema() {
     blurActive();
   }
 
-  function jumpToWorldPlace(placeId: string, opts?: { openWorldTab?: boolean; shouldBlur?: boolean }) {
+  function jumpToWorldPlace(placeId: string, opts?: { openWorldTab?: boolean; shouldBlur?: boolean; fraction?: number }) {
     const targetId = placeId.trim() || 'isengard';
     chantEngineRef.current?.unlock();
     hasManuallyFlownRef.current = true;
     freeRef.current = true;
     setFree(true);
-    setNavMode('fly');
     setActiveLoc(null);
     setActiveWorldPlace(targetId);
     setMarchPreset(null);
     setEntsPreset(null);
     applyEnv({ march: null, ents: null });
+    if (targetId === 'deeping-road') setCompareMode('off');
     if (opts?.openWorldTab) {
-      setActiveTab('world');
+      setActiveTab(targetId === 'deeping-road' ? 'cinema' : 'world');
       setHudOpen(true);
       setDrawerOpen(true);
     }
@@ -1620,11 +1785,7 @@ function MusterCinema() {
     setPaused(true);
     controls.current?.film?.(false);
     controls.current?.nav?.('fly');
-    if (controls.current?.goWorldPlace) {
-      controls.current.goWorldPlace(targetId);
-    } else {
-      controls.current?.teleport?.([-35, 260, 1080], [0, 45, 0], 120, 'fly');
-    }
+    goWorldPlace(targetId, opts?.fraction);
     const ws = controls.current?.getWorldState?.();
     if (ws) setWorldState({ ...ws });
     chantEngineRef.current?.syncState();
@@ -1748,6 +1909,10 @@ function MusterCinema() {
   }
 
   function chooseSky(preset: Exclude<SkyPreset, 'custom'>) {
+    const url = new URL(location.href);
+    if (preset === 'night') url.searchParams.set('sky', 'night');
+    else url.searchParams.delete('sky');
+    history.replaceState(history.state, '', url);
     skyPresetRef.current = preset;
     setSkyPreset(preset);
     if (preset === 'lotr') {
@@ -1758,13 +1923,17 @@ function MusterCinema() {
       const entry = SKY_PRESETS.find((p) => p.id === preset);
       const hour = entry?.hour ?? 12.0;
       setSkyHour(hour);
-      const env = applyEnv({ mode: preset === 'night' ? 'night' : 'custom', hour, cycle: false });
-      if (env) setCloudsPct(Math.round(env.clouds * 100));
+      applyEnv({ mode: 'custom', hour, cycle: false });
     }
     blurActive();
   }
 
   function changeHour(hour: number) {
+    const url = new URL(location.href);
+    if (url.searchParams.has('sky')) {
+      url.searchParams.delete('sky');
+      history.replaceState(history.state, '', url);
+    }
     skyPresetRef.current = 'custom';
     setSkyPreset('custom');
     setSkyHour(hour);
@@ -1800,8 +1969,12 @@ function MusterCinema() {
   const nextCut = HD_CUTS.find(({ t }) =>
     t > nowT + FRAME / 2 && referenceTime(t, false, referenceDuration) !== null);
   const timelinePct = (nowT / FILM) * 100;
+  const crow = free && navMode === 'crow';
+  const columnCount = free ? worldState?.columnCount ?? 0 : 0;
+  const placed = entsPreset ? 0 : columnCount || (free && worldState?.isInIsengardHD === false ? 0 : count);
+  const roadDistance = road ? `${road.km.toFixed(1)} of ${road.total.toFixed(1)} km` : undefined;
   const hourPct = (skyHour / 24) * 100;
-  const bearerShare = torchPercent ?? ((torchCount ?? 0) / count) * 100;
+  const torchPercent = Number(((torchCount ?? 0) * 100 / count).toFixed(4));
   const isInGame = phase === 'playing' && !error;
   const showTitleOverlay = phase === 'loading' || phase === 'ready' || phase === 'ended' || Boolean(error);
   const loadingInfo = stats?.loading;
@@ -1854,6 +2027,9 @@ function MusterCinema() {
               playsInline
               preload="auto"
             />
+            {showLips && isInGame && (
+              <canvas ref={referenceOverlay} aria-hidden="true" className={`${styles.lipOverlay} ${styles.stageSide}`} />
+            )}
           </div>
           <div className={styles.compareBadgeLeft}>Three.js WebGPU · Live</div>
           <div className={styles.compareBadgeRight}>{referenceStatus ?? 'The Two Towers · HD'}</div>
@@ -1947,6 +2123,9 @@ function MusterCinema() {
                   >
                     Explore Isengard
                   </button>
+                  <button type="button" className={styles.ctaSecondary} onClick={() => startCrow()}>
+                    Fly as a Crow
+                  </button>
                   <button
                     type="button"
                     className={styles.ctaSecondary}
@@ -1987,7 +2166,7 @@ function MusterCinema() {
       {/* Unobstructed Top-Center Floating Compare Bar */}
       {isInGame && compareMode !== 'off' && (
         <div className={`${styles.compareBar} ${styles.obsidianPanel}`} role="toolbar" aria-label="Comparison controls">
-          <button type="button" className={styles.playPauseBtn} onClick={togglePause}>
+          <button type="button" className={styles.playPauseBtn} data-film-play="" aria-keyshortcuts={free ? undefined : 'Space'} onClick={togglePause}>
             <PlayGlyph paused={paused} />
             {paused ? 'Play' : 'Pause'}
           </button>
@@ -2094,7 +2273,7 @@ function MusterCinema() {
                 <span className={styles.statLbl}>FPS</span>
               </div>
               <div className={styles.statItem}>
-                <span className={styles.statVal}>{entsPreset ? '61' : marchPreset ? '8k' : fmtCount(count)}</span>
+                <span className={styles.statVal}>{entsPreset ? '61' : placed ? fmtCount(placed) : '0'}</span>
                 <span className={styles.statLbl}>{entsPreset ? 'Ents' : 'Uruk-hai'}</span>
               </div>
               <div className={styles.statItem}>
@@ -2160,7 +2339,7 @@ function MusterCinema() {
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Camera Mode</span>
-                      <span className={styles.sectionMeta}>{free ? (navMode === 'walk' ? 'Ground 1.8m' : 'Free Flight') : '85s Film'}</span>
+                      <span className={styles.sectionMeta}>{crow ? 'Crow Flight' : free ? (navMode === 'walk' ? 'Ground 1.8m' : 'Free Flight') : '85s Film'}</span>
                     </div>
                     <div className={styles.modeRow}>
                       <div className={styles.segmented}>
@@ -2168,7 +2347,7 @@ function MusterCinema() {
                           Film Script
                         </button>
                         <button type="button" className={`${styles.btn} ${free && navMode === 'fly' ? styles.btnOn : ''}`} onClick={() => enterFree('fly')}>
-                          Fly
+                          Free Fly
                         </button>
                         <button
                           type="button"
@@ -2177,6 +2356,14 @@ function MusterCinema() {
                           title="Walk at 1.8m ground eye height"
                         >
                           Walk
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.btn} ${crow ? styles.btnOn : ''}`}
+                          onClick={() => enterFree('crow')}
+                          title="Fly as a crow from here"
+                        >
+                          Crow
                         </button>
                         <button
                           type="button"
@@ -2203,7 +2390,22 @@ function MusterCinema() {
                     </div>
                   </section>
 
-                  {free && (
+                  {crow && (
+                    <section className={styles.section}>
+                      <div className={styles.sectionHead}>
+                        <span className={styles.sectionTitle}>Take flight</span>
+                      </div>
+                      <div className={styles.segmented}>
+                        {CROW_FLIGHTS.map((flight) => (
+                          <button key={flight.label} type="button" className={styles.btn} onClick={() => startCrow(flight)}>
+                            {flight.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className={styles.sectionCaption}>Hold E to land on open ground. Press Space to take off. Drag to look around and release to face forward.</p>
+                    </section>
+                  )}
+                  {free && !crow && (
                     <section className={styles.section}>
                       <div className={styles.sectionHead}>
                         <span className={styles.sectionTitle}>Cinema Lens</span>
@@ -2261,7 +2463,6 @@ function MusterCinema() {
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Facial animation</span>
-                      <span className={styles.sectionMeta}>Model view</span>
                     </div>
                     <div className={styles.grid2}>
                       <button type="button" aria-pressed={hideBeard}
@@ -2269,9 +2470,9 @@ function MusterCinema() {
                         onClick={() => setHideBeard(value => !value)}>Hide beard</button>
                       <button type="button" aria-pressed={showLips}
                         className={`${styles.btn} ${showLips ? styles.btnOn : ''}`}
-                        onClick={() => setShowLips(value => !value)}>Lip markers</button>
+                        onClick={() => setShowLips(value => !value)}>Face markers</button>
                     </div>
-                    {showLips && <p className={styles.faceNote}>Blue marks the upper lip and gold marks the lower lip. Dots show through hair.</p>}
+                    {showLips && <p className={styles.faceNote}>Blue marks the upper lip, gold the lower lip, green the eyelids and pink the brows. Model markers show through hair.</p>}
                     {FACE_ACTORS.map(actor => {
                       const name = FACE_NAMES[actor];
                       const head = heads[actor];
@@ -2305,40 +2506,44 @@ function MusterCinema() {
                         </div>
                       );
                     })}
-                    <input hidden ref={faceFile} type="file" accept=".json,application/json,.csv,text/csv"
+                    <input hidden ref={faceFile} type="file" accept=".json,application/json,.csv,text/csv,.uhv,.uhv1"
                       onChange={event => {
                         const file = event.target.files?.[0];
                         event.target.value = '';
                         if (file) chooseFaceTrack(file);
                       }} />
-                    {csvFile ? (
-                      <form className={styles.section} aria-label="Place CSV face track" onSubmit={event => {
+                    {placementFile ? (
+                      <form className={styles.section} aria-label={placingVoice ? 'Place Humanoit speech' : 'Place CSV face track'} onSubmit={event => {
                         event.preventDefault();
                         const fields = new FormData(event.currentTarget);
                         const actor = FACE_ACTORS.find(value => value === fields.get('actor'));
                         if (actor && paused && !readingTrack) {
-                          void importFaceTrack(csvFile, { actor, fps: Number(fields.get('fps')) });
+                          void importFaceTrack(placementFile, { actor, fps: Number(fields.get('fps')) });
                         }
                       }}>
                         <div className={styles.grid2}>
-                          <select className={styles.select} name="actor" aria-label="CSV actor" required
+                          <select className={styles.select} name="actor" aria-label={placingVoice ? 'Speech actor' : 'CSV actor'} required
                             defaultValue="" disabled={readingTrack}>
                             <option value="" disabled>Choose actor…</option>
                             {FACE_ACTORS.map(actor => <option key={actor} value={actor}>{FACE_NAMES[actor]}</option>)}
                           </select>
-                          <label className={styles.sectionHead}>
-                            <span className={styles.faceNote}>Capture fps</span>
-                            <input className={styles.select} type="number" name="fps" min={1} step="any"
-                              required placeholder="e.g. 60" disabled={readingTrack} style={{ width: 72 }} />
-                          </label>
+                          {placingVoice ? (
+                            <span className={styles.faceNote}>Humanoit speech · 50 fps</span>
+                          ) : (
+                            <label className={styles.sectionHead}>
+                              <span className={styles.faceNote}>Capture fps</span>
+                              <input className={styles.select} type="number" name="fps" min={1} step="any"
+                                required placeholder="e.g. 60" disabled={readingTrack} style={{ width: 72 }} />
+                            </label>
+                          )}
                         </div>
                         <div className={styles.grid2}>
                           <button type="submit" className={styles.btn} disabled={!paused || readingTrack}
                             style={!paused || readingTrack ? disabledFaceButton : undefined}>
-                            {paused ? `Place CSV at ${nowT.toFixed(3)}s` : 'Pause to place CSV'}
+                            {paused ? `Place ${placingVoice ? 'speech' : 'CSV'} at ${nowT.toFixed(3)}s` : 'Pause to place track'}
                           </button>
                           <button type="button" className={styles.btn} disabled={readingTrack}
-                            onClick={() => { setCsvFile(null); setFaceError(''); }}>Cancel</button>
+                            onClick={() => { setPlacementFile(null); setFaceError(''); }}>Cancel</button>
                         </div>
                       </form>
                     ) : (
@@ -2356,9 +2561,9 @@ function MusterCinema() {
                     )}
                     <p className={styles.faceNote} role="status" style={{ overflowWrap: 'anywhere' }}>
                       {faceError || (readingTrack ? 'Reading face track…'
-                        : csvFile ? `${csvFile.name} · Drag the timeline to set the start.`
+                        : placementFile ? `${placementFile.name} · Drag the timeline to set the start.`
                         : loadedTracks.length ? 'Loaded tracks for ' + loadedTracks.join(' and ')
-                        : 'Load a local JSON or CSV face track. Files stay on this device.')}
+                        : 'Load a JSON, CSV or Humanoit UHV track. Files stay on this device.')}
                     </p>
                   </section>
 
@@ -2395,9 +2600,17 @@ function MusterCinema() {
                       <span className={styles.sectionMeta}>Live Column</span>
                     </div>
                     <div className={styles.marchStack}>
-                      <a className={styles.marchCard} href="/muster-lab/atlas?place=deeping-road">
-                        <span className={styles.marchName}>Trace the route on the map ↗</span>
-                      </a>
+                      <button
+                        type="button"
+                        className={`${styles.marchCard} ${road ? styles.marchCardOn : ''}`}
+                        aria-pressed={road !== null}
+                        onClick={() => jumpToWorldPlace('deeping-road')}
+                      >
+                        <span className={styles.marchName}>Trace the route to Helm’s Deep</span>
+                        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                          <path d="M5 3L9.5 7L5 11" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
                       {MARCH_CARDS.map((card) => (
                         <button
                           key={card.id}
@@ -2490,20 +2703,31 @@ function MusterCinema() {
 
                     <button
                       type="button"
-                      title="Iconic Return of the King vista from Minas Tirith across Pelennor & Anduin toward Mordor"
+                      title="Look east across the Anduin from Minas Tirith"
                       className={`${styles.marchCard} ${activeWorldPlace === 'minas-tirith-mordor' ? styles.marchCardOn : ''}`}
                       style={activeWorldPlace !== 'minas-tirith-mordor' ? { borderColor: 'rgba(240, 207, 133, 0.56)' } : undefined}
                       onClick={() => jumpToWorldPlace('minas-tirith-mordor')}
                     >
                       <span style={{ display: 'flex', flexDirection: 'column', gap: '1px', minWidth: 0 }}>
                         <span className={styles.marchName}>Minas Tirith → Mordor</span>
-                        <span className={styles.marchSub}>Iconic Return of the King Vista</span>
+                        <span className={styles.marchSub}>Hold your gaze to see the Eye</span>
                       </span>
                       <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                         <path d="M5 3L9.5 7L5 11" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
                     </button>
 
+                    <select
+                      aria-label="Beacons of Gondor"
+                      className={styles.select}
+                      value={activeWorldPlace?.startsWith('beacon') ? activeWorldPlace : ''}
+                      onChange={e => jumpToWorldPlace(e.target.value)}
+                    >
+                      <option value="" disabled>Beacons of Gondor</option>
+                      {worldState?.places?.filter(site => site.id.startsWith('beacon')).map(site =>
+                        <option key={site.id} value={site.id}>{site.name}</option>
+                      )}
+                    </select>
                     <div className={styles.grid3} role="group" aria-label="Middle-earth destinations">
                       {WORLD_REALM_GRID.map((realm) => {
                         const isActive = activeWorldPlace === realm.id;
@@ -2703,15 +2927,7 @@ function MusterCinema() {
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Night Torches</span>
-                      <button
-                        type="button"
-                        id="torch-night"
-                        className={`${styles.btn} ${styles.btnCompact} ${skyPreset === 'night' ? styles.btnOn : ''}`}
-                        aria-pressed={skyPreset === 'night'}
-                        onClick={() => chooseSky('night')}
-                      >
-                        View at night
-                      </button>
+                      <span className={styles.sectionMeta}>Army lights</span>
                     </div>
                     <div className={styles.grid3} role="group" aria-label="Night Torches">
                       {(['auto', 'on', 'off'] as const).map((m) => (
@@ -2731,75 +2947,39 @@ function MusterCinema() {
 
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
-                      <span className={styles.sectionTitle} id="torch-density">Torchbearers</span>
-                      {!marchPreset && !entsPreset && (
-                        <span id="torch-count" className={styles.mono} aria-live="polite" aria-atomic="true">
-                          {torchCount == null ? '—' : number.format(torchCount)} in formation
-                        </span>
-                      )}
+                      <span className={styles.sectionTitle} id="torch-density">Torch bearers</span>
+                      <span className={styles.mono} aria-live="polite" aria-atomic="true">
+                        {torchCount == null ? '—' : `${torchPercent}% · ${number.format(torchCount)}`}
+                      </span>
                     </div>
-                    {!marchPreset && !entsPreset && (
-                      <div className={styles.sliderRow}>
-                        <input
-                          id="torch-percent"
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={torchPercent === null ? 'any' : 1}
-                          value={bearerShare}
-                          onChange={(e) => applyEnv({ torchPercent: Math.round(e.currentTarget.valueAsNumber) })}
-                          className={`${styles.slider} ${styles.torchSlider}`}
-                          style={sliderFillStyle(bearerShare)}
-                          aria-label="Torchbearers in the Isengard army"
-                          aria-valuetext={`${number.format(bearerShare)}% of the army`}
-                          aria-describedby="torch-count torch-status"
-                        />
-                        <output htmlFor="torch-percent" className={styles.mono}>{number.format(bearerShare)}%</output>
-                      </div>
-                    )}
-                    <div className={styles.grid3} role="group" aria-labelledby="torch-density" aria-describedby="torch-status">
-                      {TORCH_DENSITIES.map((density) => (
-                        <button
-                          key={density}
-                          type="button"
-                          title={`Use classic ${density}× torch density`}
-                          className={`${styles.btn} ${torchPercent === null && torchDensity === density ? styles.btnOn : ''}`}
-                          aria-pressed={torchPercent === null && torchDensity === density}
-                          onClick={() => applyEnv({ torchDensity: density })}
-                        >
-                          {density}×
-                        </button>
-                      ))}
+                    <div className={styles.sliderRow}>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={100 / count}
+                        disabled={!torchCapacity}
+                        value={torchPercent}
+                        onChange={(e) => applyEnv({ torchPercent: e.currentTarget.valueAsNumber })}
+                        className={styles.slider}
+                        style={sliderFillStyle(torchPercent)}
+                        aria-labelledby="torch-density"
+                        aria-describedby="torch-status"
+                        aria-valuetext={`${torchPercent}% of the army, ${number.format(torchCount ?? 0)} ${torchCount === 1 ? 'torch bearer' : 'torch bearers'}`}
+                      />
                     </div>
-                    {!marchPreset && !entsPreset && (
-                      <div className={styles.grid3} role="group" aria-label="Torch viewing positions">
-                        {TORCH_VIEWS.map(view => (
-                          <button type="button" key={view.id} className={styles.btn} onClick={() => {
-                            setActiveLoc(view.id);
-                            setActiveWorldPlace(null);
-                            teleportTo(view.pos, view.look, view.speed, 'fly', undefined, view.id !== 'balcony');
-                            const url = new URL(location.href);
-                            url.searchParams.set('mode', 'fly');
-                            url.searchParams.set('look', view.id);
-                            url.searchParams.delete('place');
-                            url.searchParams.delete('march');
-                            history.replaceState(history.state, '', url);
-                          }}>{view.label}</button>
-                        ))}
-                      </div>
-                    )}
                     <p id="torch-status" className={styles.sectionCaption}>
-                      {marchPreset
-                        ? 'Torch density applies to the army in Isengard.'
+                      {columnCount > 0
+                        ? 'This sets the share of torch bearers in Isengard.'
                         : entsPreset
                           ? 'Return to the army in Isengard to see torchbearers.'
-                          : torchCount === 0
-                            ? 'Raise the slider or choose a classic density to add torchbearers.'
-                            : torchMode === 'off'
-                              ? 'Torches are off. Choose On to light them.'
-                              : torchesLit
-                                ? 'Torches are lit. The count includes ranks beyond the camera.'
-                                : 'Unlit in daylight. Choose On or View at night.'}
+                        : torchCount === 0
+                          ? 'Move the slider to give soldiers torches.'
+                        : torchMode === 'off'
+                          ? 'Torches are off. Choose On to light them.'
+                          : torchesLit
+                            ? 'Torches are lit across the selected ranks.'
+                            : 'Unlit in daylight. Choose On or switch to Night.'}
                     </p>
                   </section>
                 </div>
@@ -2929,13 +3109,13 @@ function MusterCinema() {
 
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
-                      <span className={styles.sectionTitle}>Isengard army stats</span>
+                      <span className={styles.sectionTitle}>{columnCount ? 'Marching column' : 'Army stats'}</span>
                       <span className={styles.sectionMeta}>Three.js r187</span>
                     </div>
                     <div className={styles.statsGrid}>
                       <div className={styles.statsCell}>
                         <span className={styles.statsKey}>Placed</span>
-                        <span className={styles.statsVal}>{entsPreset ? 0 : number.format(marchPreset ? 8000 : count)}</span>
+                        <span className={styles.statsVal}>{number.format(placed)}</span>
                       </div>
                       <div className={styles.statsCell} title="Unique soldiers inside the camera bounds before depth occlusion. Detail levels can overlap during fades.">
                         <span className={styles.statsKey}>In frustum</span>
@@ -2990,40 +3170,82 @@ function MusterCinema() {
       {/* Floating Bottom Cinema Transport Bar (when HUD open & Compare Off) */}
       {isInGame && hudOpen && compareMode === 'off' && (
         <div className={`${styles.transportWrap} ${free ? styles.transportWithMinimap : ''}`}>
-          <div className={`${styles.transportBar} ${styles.obsidianPanel}`} role="region" aria-label="Cinema transport">
-            <button type="button" className={styles.playPauseBtn} onClick={togglePause}>
-              <PlayGlyph paused={paused} />
-              {paused ? 'Play' : 'Pause'}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={FILM}
-              step={0.001}
-              value={nowT}
-              onChange={(e) => seekTo(Number(e.target.value), false)}
-              className={styles.slider}
-              style={sliderFillStyle(timelinePct)}
-              aria-label="Timeline scrubber"
-            />
-            <span className={styles.timeReadout}>
-              <span className={styles.timeCurrent}>{nowT.toFixed(1)}s</span> / {FILM.toFixed(1)}s
-            </span>
-            <select
-              className={`${styles.select} ${styles.shotSelect}`}
-              value=""
-              onChange={(e) => { if (e.target.value !== '') seekTo(Number(e.target.value), !paused); }}
-              aria-label="Jump to shot"
-            >
-              <option value="">Jump to shot…</option>
-              {SHOT_MARKERS.map((m) => (
-                <option key={m.label} value={m.t}>{m.label} ({m.t.toFixed(2)}s)</option>
-              ))}
-            </select>
-          </div>
-          <div className={styles.hotkeyLegend}>
-            Drag: Look · WASD: {navMode === 'walk' ? 'Walk' : 'Move'} · Shift: 4× Sprint · Q/E: Altitude · M: Map · H: Toggle HUD
-          </div>
+          {road && !crow && (
+            <div className={`${styles.transportBar} ${styles.obsidianPanel}`} role="group" aria-label="Road to Helm’s Deep">
+              <button type="button" className={styles.btn} onClick={() => jumpToWorldPlace('isengard')}>
+                Isengard
+              </button>
+              <div className={styles.roadScrubber}>
+                <span className={styles.timeReadout}>{roadDistance}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.001}
+                  value={road.fraction}
+                  onChange={(e) => goWorldPlace('deeping-road', e.currentTarget.valueAsNumber)}
+                  onPointerUp={(e) => e.currentTarget.blur()}
+                  className={styles.slider}
+                  style={sliderFillStyle(road.fraction * 100)}
+                  aria-label="Distance along the road from Isengard"
+                  aria-valuetext={roadDistance}
+                />
+              </div>
+              <button type="button" className={styles.btn} onClick={() => jumpToWorldPlace('helms-deep')}>
+                Helm’s Deep
+              </button>
+            </div>
+          )}
+          {crow ? (
+            <div className={`${styles.crowBar} ${styles.obsidianPanel}`} role="region" aria-label="Crow flight">
+              <span className={styles.sectionTitle}>Crow</span>
+              <span className={styles.timeReadout}>
+                {worldState?.crow?.perched ? 'Perched · Space to take off' : `${Math.round((worldState?.crow?.speed ?? 0) * 3.6)} km/h`}
+              </span>
+              <button type="button" className={styles.btn} onClick={() => enterFree('fly')}>Free Fly · F</button>
+              <button type="button" className={styles.btn} onClick={() => { setActiveTab('cinema'); setDrawerOpen(true); blurActive(); }}>Flights</button>
+              <div className={styles.crowKeys}>
+                A/D bank · W dive · S climb · Space flap · Shift tuck · Q brake · {worldState?.crow?.aboveArmy ? 'Land beyond the ranks' : 'Hold E to land'} · R restart · Drag to look · H hide
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={`${styles.transportBar} ${styles.obsidianPanel}`} role="region" aria-label="Cinema transport">
+                <button type="button" className={styles.playPauseBtn} data-film-play="" aria-keyshortcuts={free ? undefined : 'Space'} onClick={togglePause}>
+                  <PlayGlyph paused={paused} />
+                  {paused ? 'Play' : 'Pause'}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={FILM}
+                  step={0.001}
+                  value={nowT}
+                  onChange={(e) => seekTo(Number(e.target.value), false)}
+                  className={styles.slider}
+                  style={sliderFillStyle(timelinePct)}
+                  aria-label="Timeline scrubber"
+                />
+                <span className={styles.timeReadout}>
+                  <span className={styles.timeCurrent}>{nowT.toFixed(1)}s</span> / {FILM.toFixed(1)}s
+                </span>
+                <select
+                  className={`${styles.select} ${styles.shotSelect}`}
+                  value=""
+                  onChange={(e) => { if (e.target.value !== '') seekTo(Number(e.target.value), !paused); }}
+                  aria-label="Jump to shot"
+                >
+                  <option value="">Jump to shot…</option>
+                  {SHOT_MARKERS.map((m) => (
+                    <option key={m.label} value={m.t}>{m.label} ({m.t.toFixed(2)}s)</option>
+                  ))}
+                </select>
+              </div>
+              <div className={styles.hotkeyLegend}>
+                {free ? <>F: Crow · Drag: Look · WASD: {navMode === 'walk' ? 'Walk' : 'Move'} · Shift: 4× Sprint · Q/E: Altitude · M: Map</> : 'Space to play or pause'} · H: Toggle HUD
+              </div>
+            </>
+          )}
         </div>
       )}
     </main>

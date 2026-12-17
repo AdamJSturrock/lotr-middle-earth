@@ -14,7 +14,9 @@ import { CAMERA_PRESETS, FILM, cameraAt, createMuster, cues, dress as dressMuste
 import { crossingAssetUrl, CROSSING_ASSET_HASHES } from './crossingAssets.mjs';
 import { meshletSize, skinFrame, sphereOf } from './meshlets.mjs';
 import { defaultPrebakeBase, loadPrebakedUnit, packPrebakeBundle, prebakeFingerprint } from './armyPrebake.mjs';
-import { hydrateCachedUnit, loadGlbCached, openArmyCache, serializeUnitForCache } from './armyCache.mjs';
+import {
+  hydrateCachedUnit, loadGlbCached, musterFingerprint, openArmyCache, packMusterBake, restoreMusterBake, serializeUnitForCache,
+} from './armyCache.mjs';
 import {
   armyGrid, azimuths, dissolvePx, dotPx, elevations, fallPoses, fileJitter, headingSpread, levelPx,
   modelPx, modelShadowFrame, musterBannerImpostorDistM, musterPikeImpostorDistM,
@@ -406,9 +408,10 @@ export async function mount(canvas, settings, report, signal, fail) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const owned = [];
   if (plan?.view.formationTexture) owned.push(() => plan.view.formationTexture.dispose());
-  if (plan) {
-    owned.push(() => plan.view.torchField.dispose(), () => plan.view.torchRanks.dispose());
-  }
+  if (plan) owned.push(() => {
+    plan.view.torchField.map.dispose();
+    plan.view.torchOrder.map.dispose();
+  });
   const dispose = () => {
     renderer.setAnimationLoop(null);
     for (const free of owned.splice(0)) free();
@@ -473,10 +476,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     const T = keys.length;
     const tallest = Math.max(...keys.map((key) => unitFor(key).height));
     const L = levelPx.length;
-    // A live torch cutoff can put every ID into one kind. Fixed picture ranges
-    // sized for the original mix would then overlap, and truncate its draw.
-    // The shared atlas path holds maxCount IDs regardless of their current kind.
-    const byUnit = !plan && renderer.hasFeature('indirect-first-instance');
+    const byUnit = renderer.hasFeature('indirect-first-instance');
 
     // Build scene, camera, lighting, shared uniforms and model buffers before
     // unit loading so `meetInMiddle` can compile each unit's WebGPU pipelines
@@ -547,9 +547,6 @@ export async function mount(canvas, settings, report, signal, fail) {
       // across each card instead of sampling the volume in every fragment.
       return plan ? grey.mul(billboard ? varying(plan.armyShade) : plan.armyShade) : grey;
     };
-    // Fire lights the exposed surfaces independently of the moon and cloud cover.
-    const torchReflection = (albedo, fill, glint) =>
-      albedo.add(glint).mul(fill).mul(vec3(1.0, 0.34, 0.07));
     const turnOf = (id) => {
       const angle = hash(uint(id).add(uint(6007))).mul(2 * Math.PI);
       const saturation = hash(uint(id).add(uint(6011))).mul(0.6).add(0.75).toVar();
@@ -619,24 +616,21 @@ export async function mount(canvas, settings, report, signal, fail) {
     const { horde, host, march: marching } = mixes(army);
     const sides = battle ? [mixTable(horde), mixTable(host, horde.length)] : [mixTable(marching)];
     const unitTable = uniformArray(sides.flat(), 'uint');
-    const bearer = keys.indexOf('uruk_torch'), substitute = keys.indexOf('uruk_sword');
-    // One decision feeds the model list, both impostor tiers and their shadows.
-    // Keep all non-bearer rolls stable as the cutoff moves. The road and the
-    // classic layout retain the original roll, including their own torch IDs.
-    const unitNode = (id) => {
+    const nativeUnit = (id) => {
       const rolled = hash32(uint(id).bitXor(uint(UNIT_SALT))).toVar();
       const [north, south] = sides;
-      if (plan) {
-        const classic = unitTable.element(rolled.mod(uint(north.length))).toVar();
-        const unlit = select(classic.equal(uint(bearer)), uint(substitute), classic);
-        const limit = plan.view.torchLimit;
-        const ranked = select(plan.view.torchRank(id).lessThan(uint(limit)), uint(bearer), unlit);
-        return select(limit.lessThan(0), classic, ranked);
-      }
       if (sides.length === 1) return north.length === 1 ? uint(0) : unitTable.element(rolled.mod(uint(north.length)));
       return select(uint(id).lessThan(uint(perSide)),
         unitTable.element(rolled.mod(uint(north.length))),
         unitTable.element(rolled.mod(uint(south.length)).add(uint(north.length))));
+    };
+
+    const torchType = keys.indexOf('uruk_torch');
+    const swordType = keys.indexOf('uruk_sword');
+    const unitNode = (id, native = nativeUnit(id)) => {
+      if (!plan || torchType < 0 || swordType < 0) return native;
+      const equipped = plan.view.torchOrder.equipped(id, native, uint(torchType), uint(swordType));
+      return select(plan.onRoad.greaterThan(.5), native, equipped);
     };
 
     const models = instancedArray(T * L * modelCap, 'uint');
@@ -999,6 +993,11 @@ export async function mount(canvas, settings, report, signal, fail) {
           return moved.add(vec3(sPos.x, gy, sPos.y));
         })();
         material.normalNode = transformNormalToView(normalize(bent));
+        if (plan) {
+          const fill = varying(plan.view.torchAt(s.xy, float(0)))
+            .mul(plan.view.torchOrder.dense).mul(plan.onRoad.oneMinus());
+          material.emissiveNode = vec3(.055, .017, .003).mul(fill);
+        }
         // Muster hands off whole IDs in the sort. A cutout here would
         // perforate long, thin silhouettes when the baked angle differs.
         if (!plan) {
@@ -1054,14 +1053,6 @@ export async function mount(canvas, settings, report, signal, fail) {
             const own = material.colorNode ?? materialColor;
             material.colorNode = vec4(graded(own.rgb), own.a);
           }
-        }
-        if (plan) {
-          // Nearby direct lights already supply the hot core and specular.
-          // Fade in only diffuse field light as the local pool falls away.
-          const reach = smoothstep(8, 44, cameraPosition.xz.distance(s.xy));
-          const fill = varying(plan.view.torchAt(s.xy).mul(reach));
-          const enabled = plan.view.torchLimit.greaterThanEqual(0).and(u.paint.lessThan(0.5));
-          material.emissiveNode = torchReflection(material.colorNode.rgb, select(enabled, fill, float(0)), 0);
         }
         return material;
       };
@@ -1564,17 +1555,56 @@ export async function mount(canvas, settings, report, signal, fail) {
       models.forEach((promise) => promise.catch(() => {}));
       // Workers for the model levels, and for finishing each unit's pictures.
       const cores = navigator.hardwareConcurrency ?? 4;
-      const pool = workerPool(new URL('./armyLevelsWorker.mjs', import.meta.url), Math.min(4, Math.max(1, cores - 2)));
-      const finish = workerPool(new URL('./armyBakeWorker.mjs', import.meta.url), Math.min(6, Math.max(1, cores - 2)));
-      owned.push(() => { pool.close(); finish.close(); });
-      baker = createBaker(renderer, layout, keys.length, { shadows: bakeShadows, motion: motionShare, compressed, finish, isMuster: !!plan });
+      let pool, finish;
+      const startWorkers = () => {
+        if (pool) return;
+        pool = workerPool(new URL('./armyLevelsWorker.mjs', import.meta.url), Math.min(4, Math.max(1, cores - 2)));
+        finish = workerPool(new URL('./armyBakeWorker.mjs', import.meta.url), Math.min(6, Math.max(1, cores - 2)));
+      };
+      owned.push(() => { pool?.close(); finish?.close(); });
+      baker = createBaker(renderer, layout, keys.length, {
+        shadows: bakeShadows, motion: motionShare, compressed, finish: (...args) => finish(...args), isMuster: !!plan,
+      });
       owned.push(() => baker.dispose());
+      const cacheMuster = plan && cache?.hasUnitStore && typeof CompressionStream === 'function'
+        && typeof DecompressionStream === 'function';
+      const bakeMeta = cacheMuster && {
+        ...layoutMeta, revision: THREE.REVISION, bakeScale, motionShare,
+        cellPx: layout.cell, shadowCellPx: layout.shadowCell, strikes: layout.strikes, falls: layout.falls,
+        atlasWidth: layout.width, atlasHeight: layout.height,
+        motionWidth: layout.width * motionShare, motionHeight: layout.height * motionShare,
+        shadowWidth: baker.shadowSize[0], shadowHeight: baker.shadowSize[1],
+      };
+      const fingerprints = cacheMuster ? keys.map(key => musterFingerprint(key, unitFor(key), bakeMeta)) : [];
+      const records = fingerprints.map((fp, t) => fp && cache.getUnit('muster:' + keys[t], fp));
       const extras = [];
       for (const [t, key] of keys.entries()) {
         let at = performance.now();
         const unit = unitFor(key), model = await models[t];
         at = took('waiting for files', at);
         if (signal.aborted) { dispose(); return; }
+        const fingerprint = fingerprints[t];
+        const record = fingerprint && await records[t];
+        if (fingerprint) records[t] = null;
+        if (signal.aborted) { dispose(); return; }
+        if (record) {
+          loading(`Loading Uruk-hai host · ${t + 1}/${keys.length}`, t + 2, keys.length + 2);
+          const hit = await restoreMusterBake(record, {
+            key, unit, layoutMeta: bakeMeta, modelParts: prepareModelParts(model, unit), signal, THREE,
+            upload: (name, texture) => baker.upload(name, texture, t),
+          });
+          at = took('restoring pictures', at);
+          if (signal.aborted) { dispose(); return; }
+          if (hit) {
+            const rows = hit.bones.rows;
+            const boneRows = storage(new THREE.StorageBufferAttribute(rows, 4), 'vec4', rows.length / 4).toReadOnly();
+            kinds.push({ key, unit, ...hit, boneRows });
+            cachedCount++;
+            continue;
+          }
+        }
+        if (plan) liveBakedCount++;
+        startWorkers();
         // The muster gives its soldiers a roar of their own before they are baked.
         if (plan?.prepare) plan.prepare(model, key);
         loading(
@@ -1590,18 +1620,28 @@ export async function mount(canvas, settings, report, signal, fail) {
         const levels = simplify(bones.parts, pool);
         const boneRows = storage(new THREE.StorageBufferAttribute(bones.rows, 4), 'vec4', bones.rows.length / 4).toReadOnly();
         const kind = { key, unit, bones, boneRows };
-        extras.push(levels.then((done) => Object.assign(kind, { levels: done }, hasMeshlets ? splitMeshlets(bones, done) : {})));
-        extras.push(baker.bake(kind, t).then((pictures) => Object.assign(kind, pictures)));
+        const built = levels.then((done) => Object.assign(kind, { levels: done }, hasMeshlets ? splitMeshlets(bones, done) : {}));
+        const ready = Promise.all([built, baker.bake(kind, t, undefined, !!fingerprint)]).then(([, pictures]) => {
+          const { layers, ...meta } = pictures;
+          Object.assign(kind, meta);
+          if (layers && !signal.aborted) {
+            try {
+              const rec = packMusterBake(kind, bakeMeta, fingerprint, layers);
+              if (rec) cache.putUnit('muster:' + key, rec);
+            } catch { /* A cache write must never prevent drawing the live unit. */ }
+          }
+        });
+        extras.push(ready);
         // Left behind if the load stops early; Promise.all still sees a failure.
-        extras.slice(-2).forEach((promise) => promise.catch(() => {}));
+        ready.catch(() => {});
         took('baking (submit)', at);
         kinds.push(kind);
       }
       let at = performance.now();
       await Promise.all(extras);
       at = took('baking (finish)', at);
-      pool.close();
-      finish.close();
+      pool?.close();
+      finish?.close();
       await baker.done();
       took('atlas', at);
     }
@@ -1701,6 +1741,10 @@ export async function mount(canvas, settings, report, signal, fail) {
     owned.push(() => { cells.value.dispose(); coverage.dispose(); resolve.dispose(); });
   }
   const floorMesh = ground(!!plan, shade, plan?.shade, plan?.groundMask);
+  if (plan) {
+    const fill = plan.view.torchAt(positionWorld.xz, float(0)).mul(plan.view.torchOrder.dense);
+    floorMesh.material.emissiveNode = vec3(.092, .029, .005).mul(fill);
+  }
   finalGroup.add(floorMesh);
   // The ground a soldier's shadow covers, by unit, standing and fallen, in m²
   // for a soldier of the unit's own height.
@@ -1740,7 +1784,10 @@ export async function mount(canvas, settings, report, signal, fail) {
     const id = instanceIndex;
     If(id.lessThan(u.count), () => {
       const s = soldier(id).toVar();
-      const t = unitNode(id).toVar();
+      // The indirect picture buffers were sized by the original roster.
+      // Keep those slots even when all soldiers now draw the torch atlas.
+      const originalType = nativeUnit(id).toVar();
+      const t = unitNode(id, originalType).toVar();
       const tall = heightOf(t).mul(sized(id)).toVar();
       const gy = sampleGroundY(vec2(s.x, s.y));
       const mid = vec3(s.x, gy.add(tall.mul(0.5)), s.y).toVar();
@@ -1810,8 +1857,8 @@ export async function mount(canvas, settings, report, signal, fail) {
           // noise mask punched matching holes through several ranks at once.
           const useDot = hash(id.add(uint(55))).lessThan(dotShare);
           If(modelled.not().and(useDot.not()), () => {
-            const slot = atomicAdd(counters.element(byUnit ? uint(PICTURES).add(t) : uint(PICTURES)), uint(1)).toVar();
-            pictures.element(byUnit ? pictureStarts.element(t).add(slot) : slot).assign(id.bitOr(uint(SHARE_MAX).shiftLeft(uint(ID_BITS))));
+            const slot = atomicAdd(counters.element(byUnit ? uint(PICTURES).add(originalType) : uint(PICTURES)), uint(1)).toVar();
+            pictures.element(byUnit ? pictureStarts.element(originalType).add(slot) : slot).assign(id.bitOr(uint(SHARE_MAX).shiftLeft(uint(ID_BITS))));
           });
           If(modelled.not().and(useDot), () => {
             dots.element(atomicAdd(counters.element(DOTS), uint(1)).toVar()).assign(id);
@@ -1981,6 +2028,9 @@ export async function mount(canvas, settings, report, signal, fail) {
   const ownerHsvArray = teamDye
     ? uniformArray(kinds.map((kind) => new THREE.Vector4(...ownerDyeHsv(kind.unit.colour ?? 0xa3241c), 0)))
     : null;
+  // Fire lights the exposed metal independently of the moon and cloud cover.
+  const torchReflection = (albedo, fill, glint) =>
+    albedo.add(glint).mul(fill).mul(vec3(1.0, 0.34, 0.07));
   const motionMip = Math.log2(1 / motionShare);
   {
     const atlas = baker.atlas, motion = baker.motion;
@@ -2015,7 +2065,8 @@ export async function mount(canvas, settings, report, signal, fail) {
     const picMeta = varying(vec2(kindInfo.element(t).w, cl.w), 'armyPicMeta').setInterpolation('flat', 'either');
     const motionScale = picMeta.x;
     const pikeKindV = picMeta.y;
-    const picFade = varying(vec2(plan ? plan.view.torchAt(s.xy) : s.z, shareOf(pictureEntry)), 'armyPicFade');
+    const fill = plan ? plan.view.torchAt(s.xy, u.view.mul(vec4(mid, 1)).z.negate().max(0.01).div(u.focal)) : s.z;
+    const picFade = varying(vec2(fill, shareOf(pictureEntry)), 'armyPicFade');
     // WebGPU textures start at the top row.
     // For tall pike cards, trim billboard width to 0.50x (0.78x for banner standards so waving cloth never clips).
     const local = varying(vec2(positionGeometry.x.mul(widthTrim).add(0.5), positionGeometry.y.oneMinus().sub(0.5)));
@@ -2160,7 +2211,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     let lit = graded(varying(dotCol), true).mul(u.light);
     if (plan) {
       // A dot carries the average reflection over the same soldier's silhouette.
-      lit = lit.add(varying(torchReflection(dotCol, plan.view.torchAt(s.xy), 0.016)));
+      lit = lit.add(varying(torchReflection(dotCol, plan.view.torchAt(s.xy, texel), 0.016)));
     }
     material.colorNode = vec4(lit, cover);
     addDraw(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material), DOTS, maxCount, undefined, finalGroup);
@@ -2243,11 +2294,9 @@ export async function mount(canvas, settings, report, signal, fail) {
   if (plan) {
     dressed = await dressPromise;
     if (signal.aborted) { dispose(); return; }
-    // Keep direct lights on models. Classic bearers project their own pools,
-    // while the ranked lighting field follows the translating formation.
+    // Every bearer already projects its pool and contact shadows onto
+    // this surface. Nearest-light selection should only relight the models.
     floorMesh.material.lightsNode = dressed.groundLights;
-    const groundFill = select(plan.view.torchLimit.greaterThanEqual(0), plan.view.torchAt(positionWorld.xz), float(0));
-    floorMesh.material.emissiveNode = torchReflection(floorMesh.material.colorNode, groundFill, 0);
     floorMesh.renderOrder = 1;
     script = musterShots(dressed);
     if (dressed.armyLight) u.light.value.fromArray(dressed.armyLight);
@@ -2351,7 +2400,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     // Smooth scale from intimate Isengard detail (5..360 m/s) up to soaring continental jet cruise (400..3500 m/s)
     const outsideT = Math.min(1, Math.max(0, (dist - 1800) / 4400));
     const outsideSmooth = outsideT * outsideT * (3 - 2 * outsideT);
-    const lowAtten = Math.min(1, Math.max(0.25, agl / 220));
+    const lowAtten = Math.min(1, Math.max(plan?.onRoad.value ? 0 : 0.25, agl / 220));
     const localBase = flySpeed + Math.max(0, agl - 40) * 0.85;
     const altContinental = Math.max(0, agl - 120) * 0.55 + Math.pow(Math.max(0, agl - 600), 1.08) * 0.32;
     const distCruise = outsideSmooth * lowAtten * (280 + Math.min(900, agl * 0.45));
@@ -2377,6 +2426,7 @@ export async function mount(canvas, settings, report, signal, fail) {
       flyLastX = e.clientX;
       flyLastY = e.clientY;
       const sens = 0.0044;
+      if (flyNav === 'crow') return dressed.crow.look(dx * sens, dy * sens);
       flyYaw -= dx * sens;
       flyPitch = Math.max(-Math.PI * 0.48, Math.min(Math.PI * 0.48, flyPitch - dy * sens));
       camera.quaternion.setFromEuler(new THREE.Euler(flyPitch, flyYaw, 0, 'YXZ'));
@@ -2388,6 +2438,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     canvas.addEventListener('wheel', (e) => {
       if (filming) return;
       e.preventDefault();
+      if (flyNav === 'crow') return;
       followScene = false;
       if (e.shiftKey) {
         flySpeedScale = Math.max(0.2, Math.min(5.0, flySpeedScale * Math.exp(-e.deltaY * 0.002)));
@@ -2395,11 +2446,16 @@ export async function mount(canvas, settings, report, signal, fail) {
         const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
         const step = -e.deltaY * 0.0045 * adaptiveFlySpeed();
         camera.position.addScaledVector(fwd, step);
-        camera.position.y = Math.max(armyActive ? 0.6 : -134.0, camera.position.y);
+        camera.position.y = Math.max(armyActive && !plan.onRoad.value ? 0.6 : -134.0, camera.position.y);
       }
     }, { passive: false, signal });
     window.addEventListener('keydown', (e) => {
       if (filming || e.defaultPrevented || e.metaKey || e.ctrlKey || isInput(e.target)) return;
+      if (flyNav === 'crow' && e.code === 'KeyR') {
+        e.preventDefault();
+        if (!e.repeat) dressed.crow.reset();
+        return;
+      }
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight'].includes(e.code)) {
         if (!e.code.startsWith('Shift') && !e.code.startsWith('Alt')) followScene = false;
         flyHeld.add(e.code);
@@ -2410,7 +2466,9 @@ export async function mount(canvas, settings, report, signal, fail) {
     window.addEventListener('blur', () => { flyHeld.clear(); flyDragging = false; }, { signal });
   }
   const flyStep = (dt) => {
-    if (!plan || filming || !flyHeld.size) return;
+    if (!plan || filming) return;
+    if (flyNav === 'crow') return dressed.crow.step(dt, flyHeld, flyDragging);
+    if (!flyHeld.size) return;
     const f = (flyHeld.has('KeyW') || flyHeld.has('ArrowUp') ? 1 : 0) - (flyHeld.has('KeyS') || flyHeld.has('ArrowDown') ? 1 : 0);
     const r = (flyHeld.has('KeyD') || flyHeld.has('ArrowRight') ? 1 : 0) - (flyHeld.has('KeyA') || flyHeld.has('ArrowLeft') ? 1 : 0);
     const upIn = (flyHeld.has('KeyE') || flyHeld.has('Space') ? 1 : 0) - (flyHeld.has('KeyQ') || flyHeld.has('KeyC') ? 1 : 0);
@@ -2427,7 +2485,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     if (flyNav === 'walk') {
       camera.position.y = dressed.walkHeight(camera.position.x, camera.position.y, camera.position.z);
     } else {
-      camera.position.y = Math.max(armyActive ? 0.6 : -134.0, camera.position.y + upIn * dist);
+      camera.position.y = Math.max(armyActive && !plan.onRoad.value ? 0.6 : -134.0, camera.position.y + upIn * dist);
     }
   };
 
@@ -2447,7 +2505,7 @@ export async function mount(canvas, settings, report, signal, fail) {
       tally.fill(0);
     }
     if (plan) {
-      if (floorMesh.visible !== armyActive) floorMesh.visible = armyActive;
+      floorMesh.visible = armyActive && !plan.onRoad.value;
       if (finalGroup.visible !== showArmy) {
         finalGroup.visible = showArmy;
         for (const m of regularModelMeshes) m.visible = showArmy && !meshletsActive;
@@ -2536,7 +2594,7 @@ export async function mount(canvas, settings, report, signal, fail) {
         dressed.followScene(camera);
         flySyncFromCamera();
       } else flyStep(filming ? delta : realDt);
-      dressed?.updateHorizon(realDt, !filming);
+      dressed?.updateHorizon(realDt, !filming && flyNav !== 'crow');
       const showArmy = drawFrame();
       // Sample independently of the HUD refresh. Only one read can be in flight.
       if (plan && !showArmy) {
@@ -2628,19 +2686,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     prebakedCount,
     liveBakedCount,
     totalKinds: kinds.length,
-    ...(plan && {
-      uniqueMaps: musterMaps.size,
-      // On-demand check for captures. No per-frame traversal of the formation.
-      unitKey(id) {
-        if (!Number.isInteger(id) || id < 0 || id >= u.count.value) return null;
-        const classic = sides[0][unitRoll(id, sides[0].length)];
-        const limit = plan.view.torchLimit.value;
-        if (limit < 0) return keys[classic];
-        const rank = plan.view.torchRankCPU(id);
-        if (rank >= 0 && rank < limit) return keys[bearer];
-        return keys[classic === bearer ? substitute : classic];
-      },
-    }),
+    ...(plan && { uniqueMaps: musterMaps.size }),
     loadTimes,
   };
   if (typeof window !== 'undefined') window.__crossingArmyDebug = debug;
@@ -2698,6 +2744,7 @@ export async function mount(canvas, settings, report, signal, fail) {
     setPerformance(data) { return dressed?.setPerformance(data); },
     setHead(actor, file) { return dressed?.setHead(actor, file); },
     setFaceCsv(csv, actor, fps, start) { return dressed?.setFaceCsv(csv, actor, fps, start); },
+    setVoice(bytes, actor, start) { return dressed?.setVoice(bytes, actor, start); },
     env(opts) { return dressed?.setEnv?.(opts); },
     getEnv() { return dressed?.getEnv?.() ?? null; },
     /** The muster's measured places (tower height, figure, layout, camera presets), or null. */
@@ -2710,7 +2757,10 @@ export async function mount(canvas, settings, report, signal, fail) {
       followScene = false;
       filming = !!plan && value;
       if (filming) {
+        dressed.crow?.stop();
+        flyNav = 'fly';
         dressed.resetHorizon();
+        dressed.traceRoad(false);
         flyHeld.clear();
         flyDragging = false;
         dressed.setEnv({ march: null, ents: null });
@@ -2725,10 +2775,20 @@ export async function mount(canvas, settings, report, signal, fail) {
         notifyChantWave(false);
       }
     },
-    /** Switch free-camera nav mode: 'fly' (3D free fly) or 'walk' (eye-level walk). */
+    /** Switch among free flight, walking and the crow's chase camera. */
     nav(mode) {
       followScene = false;
-      flyNav = mode === 'walk' ? 'walk' : 'fly';
+      if (flyNav === 'crow') {
+        dressed.crow.stop();
+        flySyncFromCamera();
+      }
+      flyNav = mode === 'crow' && dressed && !filming ? 'crow' : mode === 'walk' ? 'walk' : 'fly';
+      if (flyNav === 'crow') {
+        flyHeld.clear();
+        flyDragging = false;
+        flySyncFromCamera();
+        dressed.launchCrow(-flyYaw);
+      }
       if (dressed && flyNav === 'walk') {
         camera.position.y = dressed.walkHeight(camera.position.x, camera.position.y, camera.position.z);
       }
@@ -2757,21 +2817,24 @@ export async function mount(canvas, settings, report, signal, fail) {
       const wasFilming = filming;
       filming = false;
       orbit.enabled = false;
+      dressed.crow?.stop();
       flyNav = targetMode;
       dressed.resetHorizon();
+      dressed.traceRoad(false);
       camera.position.fromArray(targetPos);
       camera.fov = targetFov;
       camera.updateProjectionMatrix();
       camera.lookAt(targetLook[0], targetLook[1], targetLook[2]);
       flySyncFromCamera();
       flySpeed = targetSpeed;
+      if (flyNav === 'crow') dressed.launchCrow(-flyYaw);
       if (wasFilming && !chantActive) chantNextStart = liveTime + 1.4;
     },
     cameraTo(preset) { this.teleport(preset); },
     /** Teleport Free-Fly camera directly to any Unified Middle-earth landmark or region. */
-    goWorldPlace(placeId) {
+    goWorldPlace(placeId, fraction) {
       if (!plan || !dressed?.getWorldPlacePose) return null;
-      const pose = dressed.getWorldPlacePose(placeId);
+      const pose = dressed.getWorldPlacePose(placeId, fraction);
       if (!pose) return null;
       const current = dressed.getEnv?.();
       if (current && (current.march !== null || current.ents !== null)) {
@@ -2783,8 +2846,10 @@ export async function mount(canvas, settings, report, signal, fail) {
       const wasFilming = filming;
       filming = false;
       orbit.enabled = false;
+      dressed.crow?.stop();
       flyNav = 'fly';
-      dressed.resetHorizon?.();
+      dressed.resetHorizon();
+      dressed.traceRoad(!!pose.road);
       if (Array.isArray(pose.pos)) {
         camera.position.fromArray(pose.pos);
       } else if (pose.pos && typeof pose.pos.x === 'number') {
@@ -3547,7 +3612,7 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
   const scene = new THREE.Scene();
   let bakePmrem = null;
   let bakeEnvRt = null;
-  if (isMuster) {
+  function initMusterLighting() {
     // Bake the neutral exterior rig used by the live crowd. A second
     // blue key and blue rim tinted the middle distance twice after grading.
     const key = new THREE.DirectionalLight(0xe8e6dc, 2.65 * 1.02 / bakeScale);
@@ -3573,7 +3638,8 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
     bakeEnvRt = bakePmrem.fromScene(envScene, 0.04);
     scene.environment = bakeEnvRt.texture;
     scene.environmentIntensity = 0.74 / bakeScale;
-  } else {
+  }
+  if (!isMuster) {
     const light = new THREE.DirectionalLight(sunColour, sunPower / bakeScale);
     light.position.copy(sun);
     scene.add(light, new THREE.HemisphereLight(sky, earth, skyPower / bakeScale));
@@ -3668,7 +3734,8 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
   /** Bakes `kind` into layer `t`: resolves to what its pictures need beside
    *  the atlases (how far its motion is scaled, where its body lies in each
    *  fall pose, its tones for the dots, and its shadows' area and box). */
-  async function bake(kind, t, onReadback) {
+  async function bake(kind, t, onReadback, cacheMuster = false) {
+    if (isMuster && !bakeEnvRt) initMusterLighting();
     const { bones, unit } = kind;
     const { cardScale, midY } = impostorCardLayout(unit, isMuster);
     const tall = unit.height, size = tall * cardScale;
@@ -3825,12 +3892,12 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
     renderer.setClearColor(new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace), 0.5);
     shoot(shots.motion, motionShare, looks);
     let motionBytes = null;
-    if (compressAll) {
+    if (compressAll || cacheMuster) {
       motionBytes = renderer.readRenderTargetPixelsAsync(shots.motion, 0, 0, motionSize[0], motionSize[1]);
-      motionBytes.catch(() => {});
-    } else {
-      keep(shots.motion, motion, t);
+      if (cacheMuster) motionBytes = motionBytes.catch(() => null);
+      else motionBytes.catch(() => {});
     }
+    if (!compressAll) keep(shots.motion, motion, t);
     renderer.autoClear = before.autoClear;
     renderer.setRenderTarget(before.target);
     renderer.setClearColor(clear, clearAlpha);
@@ -3847,14 +3914,14 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
     const shadowMeta = shadowRead ? shadowsOf(shadowRead, layout, shadowSize[0], size, standing, fallen) : null;
     from = performance.now();
     const payload = {
-      rgba: read, layout: layout.options, standing, fallen, encode: compressed || compressAll,
-      ...(compressAll && motionRead ? { motionRgba: motionRead, motionSize } : {}),
-      ...(compressAll && shadowRead ? { shadowRgba: shadowRead, shadowSize } : {}),
+      rgba: read, layout: layout.options, standing, fallen, encode: compressed || compressAll, cacheMuster,
+      ...((compressAll || cacheMuster) && motionRead ? { motionRgba: motionRead, motionSize } : {}),
+      ...((compressAll || cacheMuster) && shadowRead ? { shadowRgba: shadowRead, shadowSize } : {}),
     };
     const transfer = [
       read.buffer,
-      ...(compressAll && motionRead ? [motionRead.buffer] : []),
-      ...(compressAll && shadowRead ? [shadowRead.buffer] : []),
+      ...((compressAll || cacheMuster) && motionRead ? [motionRead.buffer] : []),
+      ...((compressAll || cacheMuster) && shadowRead ? [shadowRead.buffer] : []),
     ];
     const finished = await finish(payload, transfer);
     took('finishing (spread)', from);
@@ -3870,6 +3937,7 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
     }
     if (compressed) layers[t] = finished.mipmaps;
     return {
+      ...(cacheMuster && finished.layers ? { layers: finished.layers } : {}),
       motionScale: scaleOfMotion, falls, tones,
       ...(shadowMeta ?? {}),
     };
@@ -3880,6 +3948,10 @@ function createBaker(renderer, layout, T, { shadows: withShadows, motion: motion
   };
   return {
     atlas, motion, shadow, shadowSize, bake,
+    upload(name, texture, t) {
+      const target = name === 'colour' ? atlas : name === 'motion' ? motion : shadow;
+      keep({ texture, width: target.width, height: target.height }, target, t);
+    },
     /** The scratch targets go once every unit is baked; compressed, the
      *  atlas is made of every unit's layer. */
     async done() {

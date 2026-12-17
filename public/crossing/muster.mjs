@@ -3,34 +3,42 @@
 // The film and the free camera share the 50k–1M WebGPU army.
 import { THREE, clone } from '../vendor/crossing-cf7c979f.mjs';
 import { crossingAssetUrl } from './crossingAssets.mjs';
-import { createTorchRanks } from './torchRanks.mjs';
+import { createMusterCrow, crowContacts } from './musterCrow.mjs';
 import { createMusterTorchField } from './musterTorchField.mjs';
 import { upgradeCharacterMaterials, createArkitDriver, ARKIT_52_SHAPES } from './skinShader.mjs';
-import { normalizeArkitKey, LEAD, FOLLOWER } from './musterLipRig.mjs';
-import { calibrateHead } from './musterFaceCalibration.mjs';
+import { createLipSolver, normalizeArkitKey, LEAD, FOLLOWER } from './musterLipRig.mjs';
+import { calibrateHead, fitCastProfile } from './musterFaceCalibration.mjs';
 import { refineHeadGeometry } from './musterHeadGeometry.mjs';
-import { bindGaze } from './musterGaze.mjs';
+import { bindRobe } from './musterDrape.mjs';
+import { bindCandleGrip, bindCostumeHands } from './musterHands.mjs';
+import { bakeTrain, TRAIN_COLS, TRAIN_ROWS, TRAIN_TOP, TRAIN_BOTTOM } from './musterTrain.mjs';
+import { bindGaze, isStockMusterHead, paintedEyeRegion } from './musterGaze.mjs';
+import { fitTearPath, tearTravel } from './musterTear.mjs';
 import { bindOralRig } from './musterOralRig.mjs';
 import { importMusterHead } from './musterHeadImport.mjs';
-import { parseFaceCaptureCsv } from './musterFaceCapture.mjs';
+import { parseFaceCaptureCsv, parseHumanoitVoice } from './musterFaceCapture.mjs';
 import { createHorizonFocus, horizonDirection } from './musterHorizonFocus.mjs';
 import { createHorizon } from './musterHorizon.mjs';
 import { createFaceLandmarks } from './musterFaceLandmarks.mjs';
-import { parsePerformance } from './musterPerformance.mjs';
+import { parsePerformance, layerSpeechTrack } from './musterPerformance.mjs';
+import { createBodyTracking, parseBodyTrack, smoothBodyCapture } from './musterBodyTracking.mjs';
+import { createHeadTracking } from './musterHeadTracking.mjs';
 import { buildHeroStrandHair } from './strandHair.mjs';
 import { upgradeOrthancLookDev, upgradeStaffAndCandle, applyTwoTowersFilmGrade } from './cinemaLookDev.mjs';
-import { buildOrthancChamber1to1 } from './orthancChamber.mjs';
+import { buildOrthancChamber1to1, legacyFrontRailPart } from './orthancChamber.mjs';
 import { dressTowerExterior } from './musterTower.mjs';
 import { createDualEnvironmentRig } from './dualLightingIBL.mjs';
 import { buildCinemaRingWall, buildCinemaHeroUrukRidge } from './isengardArchitecture.mjs';
-import { createIsengardNightTorches } from './nightTorches.mjs';
-import { createHelmsDeepMarch, MARCH_COUNT, MARCH_PRESETS, roadSoldier, roadHeading, roadGround } from './helmsDeepMarch.mjs';
+import { createIsengardNightTorches, createMusterTorchOrder } from './nightTorches.mjs';
+import { createHelmsDeepMarch, MARCH_ANCHOR, MARCH_COUNT, MARCH_PRESETS, roadSoldier, roadHeading, roadGround } from './helmsDeepMarch.mjs';
 import { buildIsengardDamAndWater, buildFangornForestAndStumps } from './isengardLandscape.mjs';
 import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
+import { fordHeight, southPassHeight, southRoadX, worldRoadPose } from './musterRoad.mjs';
+import { loadForestSheets } from './forestImpostors.mjs';
 import { createUnifiedMiddleEarth } from './middleEarthWorld.mjs';
 import { createSierraWater } from './sierraWater.mjs';
-import { WORLD_PLACES, sampleMiddleEarth } from './middleEarthTerrain.mjs';
+import { WORLD_PLACES, sampleMiddleEarth, shadeVertex } from './middleEarthTerrain.mjs';
 import * as isengardCaverns from './isengardCaverns.mjs';
 import {
   FORMATION_CAPACITY, FORMATION_WIDTH, MARCH_SPEED, TICKS_PER_METRE, craneX, formationAnchor, packFormation,
@@ -374,7 +382,8 @@ export const CAMERA_PRESETS = {
   Army:    { pos: [-12.0, 5.6, 150.0], look: [-2.0, 18.0, 9.5], fov: 36, speed: 35, mode: 'fly', t: 47.0 },
   Mines:   { pos: [298, 30, 178], look: [386, -12, 262], fov: 40, speed: 25, mode: 'fly', t: 47.0 },
   Dam:     { pos: [510, 148, -445], look: [690, 92, -610], fov: 40, speed: 45, mode: 'fly', t: 47.0 },
-  Fangorn: { pos: [760, 74, 960], look: [120, 26, 180], fov: 38, speed: 55, mode: 'fly', t: 81.5 },
+  Fangorn: { pos: [1110, 336, -240], look: [1400, 302, -340], fov: 48, speed: 55, mode: 'fly', t: 81.5 },
+  Logging: { pos: [760, 74, 960], look: [120, 26, 180], fov: 38, speed: 55, mode: 'fly', t: 81.5 },
   Ridge:   { pos: [2, 85.5, -5340], look: [0, 87.2, -5350], fov: 31, speed: 8, mode: 'fly', t: 66.0 },
   Aerial:  { pos: [-35, 190, 910], look: [0, 50, 30], fov: 40, speed: 85, mode: 'fly', t: 81.5 },
   MarchValley: { ...MARCH_PRESETS.valley, t: 47.0 },
@@ -452,6 +461,18 @@ const clamp01 = (t) => Math.min(1, Math.max(0, t));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ramp = (t, a, b) => smooth(clamp01((t - a) / (b - a)));
 
+// Keep the staff beside the face until the last part of the close-up.
+const raiseStaff = t => ramp(t, 53.25, 54.08);
+
+// One continuous gesture across both cameras. The free arm leads the
+// lift, then the staff comes down first during the reaction shot.
+export function balconyLift(t, staffSide) {
+  const up = staffSide ? raiseStaff(t) : ramp(t, 53.15, 54.04);
+  const settle = staffSide ? 0.975 + 0.025 * ramp(t, 54.08, 54.78) : 0.96 + 0.04 * ramp(t, 54.10, 54.80);
+  const down = staffSide ? ramp(t, 55.71, 56.82) : ramp(t, 55.76, 56.94);
+  return up * settle * (1 - down);
+}
+
 // Monotone Cubic Hermite (Fritsch-Carlson) interpolation: C1-smooth and mathematically
 // guaranteed NEVER to overshoot/ring between unevenly spaced camera keyframes!
 function hermiteMonotone(keys, e) {
@@ -505,23 +526,24 @@ const chamberTrack = [
   [0,    [0.21, 1.69, -7.08, 15.2, 246,  9,  0]],
   [1.2,  [0.56, 1.72, -6.52, 15.6, 227,  8,  0]],
   [2,    [0.86, 1.69, -5.87, 16.4, 227,  5, -0.4]],
-  [3,    [1.54, 1.80, -6.22, 17.0, 211, 12, -1.0]],
-  // Stay tight on the profile before rounding the table. The near
-  // edge and the orb enter from the bottom left as the lens widens.
-  [3.78, [1.68, 1.87, -6.78, 17.7, 188, 17, -2.0]],
-  [4.2,  [1.58, 1.80, -6.83, 19.3, 179, 22, -2.7]],
-  [5,    [1.20, 1.54, -6.64, 23.8, 154, 29, -4.3]],
-  [5.74, [1.09, 1.31, -6.43, 27.0, 148, 33, -5.4]],
-  [6.22, [1.44, 1.27, -6.18, 29.1, 165, 35, -5.4]],
+  [3,    [1.51, 1.89, -6.18, 16.8, 213, 12, -1.0]],
+  // Rise over the near shoulder to lift the listener in the background,
+  // then descend to the orb. The gate marks follow the walk path, so the
+  // animated heads retain their movement relative to these points.
+  [3.78, [1.61, 2.03, -6.67, 17.2, 193, 18, -2.4]],
+  [4.2,  [1.54, 1.94, -6.74, 18.8, 183, 22, -3.2]],
+  [5,    [1.24, 1.55, -6.59, 23.1, 157, 29, -5.0]],
+  [5.74, [1.14, 1.28, -6.40, 26.2, 151, 33, -6.4]],
+  [6.22, [1.46, 1.26, -6.18, 28.8, 166, 35, -6.0]],
   [7,    [2.58, 1.27, -5.51, 31.5, 222, 35, -5.2]],
   [8,    [2.12, 1.25, -5.33, 31.5, 207, 36, -5.1]],
   [9,    [1.58, 1.26, -4.93, 31.6, 193, 38, -4.8]],
   [10,   [1.05, 1.38, -4.16, 32.7, 193, 41, -4.6]],
   [11,   [0.35, 1.48, -3.68, 31.2, 202, 44, -4.1]],
-  [12,   [0.21, 1.51, -3.28, 23.0, 189, 41, -3.1]],
-  [13,   [0.08, 1.47, -2.74, 15.8, 154, 34, -2.1]],
-  [13.8, [0.02, 1.66, -0.57, 17.7, 139, 25, -1.4]],
-  [14.5, [0.13, 1.84,  1.32, 18.4, 140, 11, -2.9]],
+  [12,   [0.21, 1.51, -3.08, 23.0, 189, 41, -3.1]],
+  [13,   [0.08, 1.47, -2.00, 15.8, 154, 34, -2.1]],
+  [13.8, [0.02, 1.66, -0.24, 17.7, 139, 25, -1.4]],
+  [14.5, [0.13, 1.84,  1.20, 18.4, 140, 11, -2.9]],
   [15,   [0.27, 1.91,  1.87, 20.7, 151,  5, -4.9]],
   [16,   [0.43, 1.925, 2.23, 25.5, 204,  1, -2.0]],
   [17.5, [0.50, 1.94,  2.42, 29.0, 335, -3,  0]],
@@ -560,10 +582,12 @@ export function shots({ layout } = {}) {
 
   // The balcony key comes across the faces from screen right. Keep it
   // below the brows' shadow line, especially in the low-angle two-shot.
-  const chamberLight = { key: [0.58, 0.52, 0.62], keyColour: 0xe8e4dc, keyPower: 0.28, fill: 0.24, fillColour: 0x4c6876, sky: 1.12, envMul: 0.44, indoor: 1.0, balcFacade: 0.0 };
+  const chamberLight = { key: [0.58, 0.36, 0.72], keyColour: 0xcfd9f1, keyPower: 0.28, fill: 0.24, fillColour: 0x59677e, sky: 1.12, envMul: 0.44, indoor: 1.0, balcFacade: 0.0 };
+  // One continuous pool of soft light through the cut into the walk.
+  const chamberExposure = [0.78, 0.96, 0.86, 1.06];
   const balcFront = { key: [0.71, 0.24, 0.66], keyColour: 0xdadfe2, keyPower: 0.64, fill: 0.81, fillColour: 0x92aab9, sky: 1.08, balcFill: 0.94, envMul: 0.48, balcFacade: 1.0 };
-  const balcClose = { key: [0.67, 0.24, 0.70], keyColour: 0xdadfe2, keyPower: 0.52, fill: 0.72, fillColour: 0x92aab9, sky: 1.02, balcFill: 0.78, envMul: 0.49, balcFacade: 1.0 };
-  const grimaClose = { key: [0.68, 0.24, 0.69], keyColour: 0xd3dce1, keyPower: 0.54, fill: 0.73, fillColour: 0x92aab9, sky: 0.98, balcFill: 0.73, envMul: 0.40, balcFacade: 1.0 };
+  const balcClose = { key: [0.83, 0.16, 0.54], keyColour: 0xe8ebee, keyPower: 0.93, fill: 0.43, fillColour: 0x93abbc, sky: 1.02, balcFill: 0.17, envMul: 0.29, balcFacade: 1.0 };
+  const grimaClose = { key: [0.87, 0.18, 0.46], keyColour: 0xe2e4e2, keyPower: 0.86, fill: 0.49, fillColour: 0x92aab9, sky: 0.98, balcFill: 0.15, envMul: 0.29, balcFacade: 1.0 };
   const exterior = { key: [-0.42, 0.68, 0.60], keyColour: 0xe8e6dc, keyPower: 1.02, fill: 0.78, sky: 1.30, envMul: 0.76, balcFacade: 0.0 };
   const ridgeLight = { key: [0.35, 0.72, 0.60], keyColour: 0xe8e6dc, keyPower: 0.98, fill: 0.72, sky: 2.15, envMul: 0.58, balcFacade: 0.0 };
 
@@ -574,6 +598,7 @@ export function shots({ layout } = {}) {
         ...chamberDolly(4.2 * p),
         blur: lerp(0.004, 0.002, smooth(p)),
         ...chamberLight,
+        leadExposure: chamberExposure,
       }),
     },
     {
@@ -585,15 +610,17 @@ export function shots({ layout } = {}) {
           ...chamberDolly(t),
           blur: lerp(0.002, 0.0005, ramp(t, 8.6, 10.2)),
           ...chamberLight,
+          leadExposure: chamberExposure.map(gain => lerp(gain, 1, ramp(t, 4.2, 6.2))),
           key: [
-            lerp(-0.42, 0.58, indoor),
-            lerp(0.68, 0.52, indoor),
-            lerp(0.60, 0.62, indoor),
+            lerp(-0.42, chamberLight.key[0], indoor),
+            lerp(0.68, chamberLight.key[1], indoor),
+            lerp(0.60, chamberLight.key[2], indoor),
           ],
-          keyColour: indoor > 0.5 ? 0xe8e4dc : 0xe8e6dc,
+          keyColour: exterior.keyColour,
           keyPower: lerp(1.02, 0.28, indoor),
           fill: lerp(0.78, 0.24, indoor),
-          fillColour: indoor > 0.45 ? 0x4c6876 : undefined,
+          // Blend exterior light into the chamber continuously in linear RGB.
+          fillColour: undefined,
           envMul: lerp(0.76, 0.44, indoor),
           sky: lerp(1.30, 1.12, indoor),
           indoor,
@@ -601,13 +628,17 @@ export function shots({ layout } = {}) {
       },
     },
 
+    // Frame the close-ups from the planted marks. The lens and aim
+    // carry the shot offsets so the actors stay on the balcony floor.
     // Meet the listener's gaze while the candle drops below the frame.
     {
       name: 'grima_shock', from: 18.60, to: 22.14,
       pose: (p) => ({
-        pos: glide([gx + 0.20, gHead[1] - 0.03, gz + 1.42], [gx + 0.16, gHead[1] - 0.025, gz + 1.36], p, false),
-        look: [gx + 0.029, gHead[1] - 0.043, gz],
-        fov: 12.7, focus: 1.40, blur: 0.0055, still: true, ...grimaClose,
+        pos: glide([gx + 0.225, gHead[1] - 0.014, gz + 1.54], [gx + 0.185, gHead[1] - 0.009, gz + 1.48], p, false),
+        look: [gx + 0.054, gHead[1] - 0.027, gz + 0.12],
+        fov: 12.7, focus: 1.52, blur: 0.0055, still: true, ...grimaClose,
+        followerExposure: [0.70, 1.27, 0.70, 0.81],
+        followerYaw: 0.181, followerPitch: -0.058,
       }),
     },
 
@@ -616,8 +647,10 @@ export function shots({ layout } = {}) {
       name: 'balcony_twoshot', from: 22.14, to: 30.75,
       pose: (p) => ({
         pos: glide([-0.18, LEDGE_Y + 0.41, FACE_Z + 7.04], [0.02, LEDGE_Y + 0.51, FACE_Z + 6.48], p, false),
-        look: glide([0.378, LEDGE_Y + 1.535, FACE_Z + 3.55], [0.487, LEDGE_Y + 1.622, FACE_Z + 3.55], p, false),
+        look: glide([0.378, LEDGE_Y + 1.565, FACE_Z + 3.55], [0.487, LEDGE_Y + 1.666, FACE_Z + 3.55], p, false),
         fov: lerp(20.2, 19.0, p), focus: lerp(3.62, 3.12, p), blur: 0.0028, still: true, ...balcFront,
+        leadExposure: [0.43, 1.30, 0.64, 1.04],
+        followerExposure: [0.71, 1.26, 0.78, 1.02],
       }),
     },
 
@@ -637,6 +670,8 @@ export function shots({ layout } = {}) {
         pos: glide([sHead[0] - 0.06, LEDGE_Y + 1.24, sHead[2] + 2.42], [sHead[0] - 0.05, LEDGE_Y + 1.26, sHead[2] + 2.34], p, false),
         look: [sHead[0], LEDGE_Y + 1.79, sHead[2]],
         fov: 11.9, focus: 2.43, blur: 0.0044, still: true, ...balcClose,
+        leadPitch: 0.112,
+        leadExposure: [0.49, 1.36, 0.86, 1.10],
       }),
     },
 
@@ -672,21 +707,25 @@ export function shots({ layout } = {}) {
     {
       name: 'to_war_cu', from: 52.34, to: 53.84,
       pose: (p) => ({
-        pos: glide([sx - 0.32, sy + 1.62, sz + 1.14], [sx - 0.28, sy + 1.62, sz + 1.10], p, false),
-        look: [sx + 0.012, sy + 1.806, sz],
-        fov: 13.7, focus: 1.16, blur: 0.006, still: true, ...balcClose,
+        pos: glide([sx - 0.34, sy + 1.60, sz + 1.18], [sx - 0.30, sy + 1.60, sz + 1.14], p, false),
+        look: [sx - 0.008, sy + 1.786, sz + 0.04],
+        fov: 13.7, focus: 1.20, blur: 0.006, still: true, ...balcClose,
+        leadExposure: [0.73, 1.50, 0.98, 1.08],
+        leadYaw: -0.193, leadPitch: 0.105,
       }),
     },
 
     // SHOT 8 (1:12.84 – 1:14.71 | 53.84s – 55.71s)
-    // Exact 1:1 p3_04.jpg Tight Rear Medium Shot behind Saruman's narrow regal V-triumph raised arms — fov 35°:
-    // Saruman centered slightly left (x=20..65%), both raised hands cropping cleanly off top edge, Gríma dark lower-right (y=42..100%)!
+    // A raking key across the left sleeve. Keep the sky return low so
+    // folds on the back and the weight of the right bell stay visible.
     {
       name: 'arms_wide_rear', from: 53.84, to: 55.71,
       pose: (p) => ({
         pos: glide([0.26, LEDGE_Y + 2.26, FACE_Z + 1.80], [0.26, LEDGE_Y + 2.26, FACE_Z + 1.86], p, false),
-        look: [0.18, LEDGE_Y + 0.23, FACE_Z + 6.50],
+        look: [0.18, LEDGE_Y + 0.32, FACE_Z + 6.50],
         fov: 32.0, focus: 1.65, blur: 0.0008, ...exterior,
+        key: [0.76, 0.18, 0.63], keyPower: 0.68, fill: 0.62,
+        fillColour: 0xb6ccce, envMul: 0.50, balcFill: 0.29,
       }),
     },
 
@@ -694,9 +733,11 @@ export function shots({ layout } = {}) {
     {
       name: 'grima_tear', from: 55.71, to: 58.84,
       pose: (p) => ({
-        pos: glide([gx - 0.13, gHead[1] - 0.09, gz + 1.40], [gx - 0.10, gHead[1] - 0.08, gz + 1.34], p, false),
-        look: [gx + 0.097, gHead[1] - 0.035, gz],
-        fov: 12.8, focus: 1.36, blur: 0.0072, still: true, ...grimaClose,
+        pos: glide([gx - 0.146, gHead[1] - 0.09, gz + 1.51], [gx - 0.116, gHead[1] - 0.08, gz + 1.45], p, false),
+        look: [gx + 0.081, gHead[1] - 0.035, gz + 0.11],
+        fov: 12.8, focus: 1.47, blur: 0.0072, still: true, ...grimaClose,
+        followerExposure: [0.78, 1.30, 0.70, 0.79],
+        followerYaw: -0.08, followerPitch: -0.024,
       }),
     },
 
@@ -704,9 +745,11 @@ export function shots({ layout } = {}) {
     {
       name: 'no_dawn_cu', from: 58.84, to: 63.82,
       pose: (p) => ({
-        pos: glide([sx - 0.23, sHead[1] - 0.14, sz + 1.44], [sx - 0.22, sHead[1] - 0.12, sz + 1.32], p, false),
-        look: glide([sx + 0.031, sHead[1] - 0.020, sz], [sx + 0.025, sHead[1] - 0.022, sz], p, false),
+        pos: glide([sx - 0.235, sHead[1] - 0.15, sz + 1.44], [sx - 0.214, sHead[1] - 0.124, sz + 1.34], p, false),
+        look: glide([sx + 0.026, sHead[1] - 0.030, sz], [sx + 0.031, sHead[1] - 0.026, sz + 0.02], p, false),
         fov: 10.8, focus: 1.40, blur: 0.008, still: true, ...balcClose,
+        leadPitch: 0.055,
+        leadExposure: [0.56, 1.35, 1.00, 1.0],
       }),
     },
 
@@ -932,7 +975,6 @@ export function createMuster(count) {
     if (nextCount === layout.count) return layout;
     const nextLayout = musterLayout(nextCount);
     Object.assign(layout, nextLayout);
-    torchRanks.setCount(nextCount);
     data.set(nextLayout.positions);
     formationTexture.needsUpdate = true;
     jitterU.value = nextLayout.jitter;
@@ -951,13 +993,10 @@ export function createMuster(count) {
   // The GPU sort, skinned meshes, impostors, shadows and torch attachments
   // all resolve the same ID. The packed map has no rejected or duplicate IDs.
   const travel = select(freeMode.greaterThan(0.5), float(0), time.sub(cues.march).max(0).mul(MARCH_SPEED));
-  const anchorOf = Fn(([id]) => {
+  const place = Fn(([id]) => {
     const coord = THREE.TSL.ivec2(id.mod(uint(FORMATION_WIDTH)), id.div(uint(FORMATION_WIDTH)));
     const bytes = THREE.TSL.textureLoad(formationTexture, coord).mul(255).round().toVar();
-    return bytes.xz.mul(256).add(bytes.yw).sub(32768).div(TICKS_PER_METRE);
-  });
-  const place = Fn(([id]) => {
-    const anchor = anchorOf(id);
+    const anchor = bytes.xz.mul(256).add(bytes.yw).sub(32768).div(TICKS_PER_METRE);
     const jitter = vec2(hash(id.add(uint(17))), hash(id.add(uint(29)))).mul(2).sub(1);
     return anchor.add(jitter.mul(jitterU).mul(formationScatterU)).add(vec2(0, travel));
   });
@@ -971,16 +1010,13 @@ export function createMuster(count) {
     return at;
   };
 
-  const torchRanks = createTorchRanks(count);
-  const torchLimit = uniform(-1, 'int');
   const torchField = createMusterTorchField();
-  torchField.setup({ idNode: torchRanks.idNode, place, travel, clock: envTime, limit: torchLimit });
   const view = {
-    formationTexture, anchorOf, place, travel,
-    torchRanks, torchLimit, torchRank: torchRanks.rank, torchRankCPU: torchRanks.rankCPU,
+    formationTexture,
+    torchOrder: createMusterTorchOrder(),
+    basinPlace: place, travel,
     torchField,
-    // Remove only the common march displacement, retaining each soldier's jitter.
-    torchAt: (xz) => torchField.at(xz.sub(vec2(0, travel))),
+    torchAt: torchField.at,
     soldier: Fn(([id]) => {
       const result = vec4(0).toVar();
       If(rolling, () => { result.assign(roadSoldier(id, liveClock)); })
@@ -1148,6 +1184,24 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       return fetchGlb(localUrl);
     }
   };
+  // Local artist previews use the same development-only route as head
+  // overrides. Only data crosses this boundary. Each consumer validates
+  // its own dimensions and keeps the authored motion when a fit is absent.
+  const preview = typeof location !== 'undefined'
+    && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+    && new URLSearchParams(location.search).get('fittings') === 'local';
+  async function readFit(file) {
+    if (!preview) return null;
+    try {
+      const res = await fetch('/api/muster-preview?file=' + file, { cache: 'no-store' });
+      if (res.status === 204) return null;
+      if (!res.ok) throw Error(String(res.status));
+      return await res.json();
+    } catch (err) {
+      console.warn('[muster] Could not load ' + file, err);
+      return null;
+    }
+  }
   // Kick off all 4 hero GLBs immediately in parallel through the shared IDB/OPFS cache
   // while textures & PMREM storm IBL initialize concurrently!
   const heroGlbsPromise = Promise.all([
@@ -1240,9 +1294,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   scene.add(rim, rim.target);
 
   // 1. Await our parallel-cached 1:1 Weta Bigature Orthanc + Heroes GLBs alongside Dual-IBL!
-  const [[orthancFile, sarumanFile, grimaFile, urukHeroFile]] = await Promise.all([
+  const [[orthancFile, sarumanFile, grimaFile, urukHeroFile], , guidePaths, offlineTrain] = await Promise.all([
     heroGlbsPromise,
     dualEnvPromise,
+    readFit('guides.json'),
+    readFit('train.json'),
   ]);
 
   const orthanc = orthancFile.scene;
@@ -1255,18 +1311,14 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   dressTowerExterior(orthanc, stoneAlb, stoneNrm, ENV_U);
   scene.add(orthanc);
 
-  // The model combines the old pedestal and an opaque backing box with the
-  // balcony. Keep the balusters and the coping that surround that box.
+  // Replace only the old pedestal and the front rail, keeping both
+  // side returns and the balcony slab in the original model.
   orthanc.updateMatrixWorld(true);
   const balconyPoint = new THREE.Vector3();
   const legacyBalconyPart = (posAttr, idx, matWorld) => {
     const { x, y, z } = balconyPoint.fromBufferAttribute(posAttr, idx).applyMatrix4(matWorld);
     if (x > .10 && x < 2.80 && y > 32.95 && y < 34.55 && z > 15.80 && z < 18.55) return 'pedestal';
-    // Match only the eight box corners, allowing 1 mm for mesh quantization.
-    if (Math.abs(Math.abs(x) - 2.296) < .001 &&
-        Math.abs(Math.abs(y - 33.54) - .30) < .001 &&
-        Math.abs(Math.abs(z - 27.13) - .08) < .001) return 'backing';
-    return null;
+    return legacyFrontRailPart(x, y, z);
   };
   orthanc.traverse((o) => {
     if (!o.isMesh) return;
@@ -1313,6 +1365,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     scene.add(cl);
     chamberLights.push(cl);
   }
+  const hairKey = uniform(new THREE.Vector4());
   const chamberMoonKey = new THREE.SpotLight(0xa8d4ec, 26, 18, 0.85, 0.88, 1.4);
   chamberMoonKey.position.set(0.8, LEDGE_Y + 2.65, FACE_Z - 4.80);
   chamberMoonKey.target.position.set(-0.35, LEDGE_Y + 1.72, FACE_Z - 7.40);
@@ -1357,6 +1410,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   const grimaCandleLight = new THREE.PointLight(0xffaa55, 1.8, 2.2, 2.0);
   grimaCandleLight.position.set(GRIMA_BALC[0] - 0.17, LEDGE_Y + 1.62, GRIMA_BALC[2] + 0.28);
   scene.add(grimaCandleLight);
+  const eyeLighting = { ...ENV_U, eyeKey: light, eyeBounce: balcKey, eyeRoom: chamberMoonKey };
 
   // Fiery smelter pit glow on left industrial flank of Isengard yard (matches balcony still!)
   const forgeLight = new THREE.PointLight(0xff6218, 850, 115, 1.5);
@@ -1383,6 +1437,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     });
     const opts = { isSaruman: lead, sunDirU: ENV_U.sunDirU, nightU: ENV_U.nightU, clock };
     const corrected = !imported && calibrateHead(root, lead) ? head.geometry : null;
+    if (imported) fitCastProfile(head, lead);
     const landmarks = createFaceLandmarks(root, lead);
     const release = !imported && refineHeadGeometry(root, lead);
     upgradeCharacterMaterials(root, { ...opts, sssStrength: 0.30 });
@@ -1396,15 +1451,23 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     });
     let hair = null;
     try {
-      hair = buildHeroStrandHair(root, opts);
+      // The groom uses film time during playback and live time in free view.
+      hair = buildHeroStrandHair(root, { ...opts, guidePaths, clock: null, hairKey, writeHairTransmittance: true });
     } catch (err) {
       console.warn('[muster] Strand fallback', err);
     }
-    const controller = createCharacterController(root, file.animations, lead);
+    const controller = createCharacterController(root, file.animations, lead, costume, eyeLighting, offlineTrain);
     const beard = hair?.group.getObjectByName('Saruman_StrandBeard');
     if (beard) beard.visible = !hiddenBeard;
     return {
-      root, hair, controller, landmarks, beard,
+      root, hair, controller, landmarks, beard, headTracking: createHeadTracking(root, lead),
+      bodyTracking: createBodyTracking(root, lead),
+      expose(gains) {
+        const exposure = head?.material?.userData.portraitExposure;
+        if (!exposure) return;
+        if (gains) exposure.value.fromArray(gains);
+        else exposure.value.setScalar(1);
+      },
       dispose() {
         root.removeFromParent();
         controller.dispose();
@@ -1431,12 +1494,21 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   function setFaceCsv(csv, actor, fps, start) {
     return setPerformance(parseFaceCaptureCsv(csv, { actor, fps, start, allowedMorphNames: GLB_ARKIT_MORPH_NAMES }));
   }
+  function setVoice(bytes, actor, start) {
+    return setPerformance(parseHumanoitVoice(bytes, { actor, start, allowedMorphNames: GLB_ARKIT_MORPH_NAMES }));
+  }
   function setPerformance(data) {
     if (data === null) {
       performances.saruman = performances.grima = null;
       return;
     }
     const track = parsePerformance(data, GLB_ARKIT_MORPH_NAMES);
+    if (data.source === 'humanoit-speech-v1') {
+      performances[track.actor] = layerSpeechTrack(performances[track.actor], track);
+      return track.actor;
+    }
+    const body = parseBodyTrack(data.body);
+    track.body = data.source === 'vision-landmarks' ? smoothBodyCapture(body) : body;
     performances[track.actor] = track;
     return track.actor;
   }
@@ -1475,6 +1547,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   //    Outer -20m 3D Excavated Mine Shafts/Cranes/Winch Wheels/Kilns, AAA Curved Cyclopean Great Dam of the River Isen
   //    + Animated Fresnel/Beer-Lambert Alpine Reservoir & River Isen, Ancient Multi-Branched Fangorn Forest + Devastated Stumps,
   //    and Glenorchy Southern Alps!
+  const mountainsGroup = isengardMountains(earthAlb, alpineAlb, clock, alpineNrm);
+  const valleySurface = valleySampler(mountainsGroup.geometry);
+  const filmMountainMaterial = mountainsGroup.material;
   // One water state for Isengard and the continent (Original by default, Sierra on request).
   const water = createSierraWater({ clock });
   const damAndWaterGroup = buildIsengardDamAndWater({
@@ -1486,12 +1561,15 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     sunDirU: ENV_U.sunDirU,
     nightU: ENV_U.nightU,
     cloudShadowNode: cloudShadowAt,
-    getTerrainHeight: groundYAt,
+    getTerrainHeight: (x, z) => damFrame(x, z).along < -100 ? valleySurface(x, z) : groundYAt(x, z),
     riverCurve: RIVER_ISEN_CURVE,
     water,
     env: ENV_U,
   });
+  const sheets = loadForestSheets();
+  const forestSurface = {};
   const forestGroup = buildFangornForestAndStumps({
+    sheets,
     barkAlb: timberAlb,
     timberAlb,
     smokeTex,
@@ -1499,10 +1577,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     sunDirU: ENV_U.sunDirU,
     nightU: ENV_U.nightU,
     cloudShadowNode: cloudShadowAt,
-    getTerrainHeight: groundYAt,
+    getTerrainHeight: (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 2450 ? valleySurface(x, z)
+      : Math.max(valleySurface(x, z), sampleMiddleEarth(x, z, forestSurface).y),
+    roadX: southRoadX,
     riverIsenDist,
   });
-  const mountainsGroup = isengardMountains(earthAlb, alpineAlb, clock, alpineNrm);
   const caverns = buildIsengardCaverns({
     cooling: plan?.cooling,
     clock,
@@ -1515,15 +1594,24 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     smokeTex,
   });
   const valley = new THREE.Group();
-  scene.add(valley);
-  valley.add(
-    buildCinemaRingWall(575, wallSlateAlb, wallSlateNrm, clock, cloudShadowAt, ENV_U),
-    caverns.group,
-    isengardRearCourtyardProps(clock, timberAlb, timberNrm, earthAlb),
-    damAndWaterGroup,
-    forestGroup,
-    mountainsGroup,
+  // Keep geographic features independent of the much shorter crowd draw distance.
+  const landscape = new THREE.Group();
+  const distantFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(576, 588, 42, 96),
+    new THREE.MeshStandardNodeMaterial({ color: 0x46443a, roughness: .95 }),
   );
+  distantFloor.position.y = -21;
+  if (plan) {
+    // Retain the roads, scorched rims and excavations without any crowd passes.
+    distantFloor.material.colorNode = color(0x514f43).mul(plan.shade);
+    distantFloor.material.maskNode = plan.groundMask;
+  }
+  scene.add(valley, landscape);
+  landscape.add(
+    buildCinemaRingWall(575, wallSlateAlb, wallSlateNrm, clock, cloudShadowAt, ENV_U),
+    damAndWaterGroup, forestGroup, mountainsGroup, distantFloor, caverns.group,
+  );
+  valley.add(isengardRearCourtyardProps(clock, timberAlb, timberNrm, earthAlb));
 
   // 5. Real halberds/pikes are baked natively on ALL 100k–1M Uruk-hai in army.mjs.
   // Pit and stack smoke is drawn together inside the cavern group.
@@ -1593,7 +1681,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     forges,
     layout,
     soldierTorchPosNodeFn,
-    armyView: plan?.view,
+    torchOrder: plan?.view.torchOrder,
+    basinPlace: plan?.view.basinPlace,
+    travel: plan?.view.travel,
     soldierGroundYNodeFn: plan?.view?.groundY ?? null,
     soldierNodeFn: plan?.view?.soldier ?? null,
     shadowsEnabled: plan?.shadowsEnabled ?? null,
@@ -1602,15 +1692,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   if (plan?.attachBanners) plan.attachBanners(nightTorches);
   else if (layout) _musterBannerBinders.get(layout)?.(nightTorches);
 
-  // Build the optional scenes on first entry. Keep light counts stable by
-  // copying the corridor's nearest lights into the basin's four slots.
-  let helmsDeepMarch = null, entsMarch = null;
+  // Keep the scene light count stable by sharing the four torch slots.
+  let helmsDeepMarch = null, entsMarch = null, columnMode = null;
   function ensureMarch() {
     if (helmsDeepMarch) return;
-    helmsDeepMarch = createHelmsDeepMarch({
-      clock, alpineAlb, alpineNrm, earthAlb, cloudShadowAt, ENV_U,
-      soldierTorchPosNodeFn,
-    });
+    helmsDeepMarch = createHelmsDeepMarch({ clock, soldierTorchPosNodeFn, torchField: plan?.view.torchField });
     for (const source of helmsDeepMarch.torchSystem.lights) source.layers.set(31);
     scene.add(helmsDeepMarch.group);
   }
@@ -1627,6 +1713,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // 9. Unified HD Middle-earth World (seamless continental terrain, landmarks, ocean & Mordor volcano
   //    mounted directly in the single HD WebGPU scene — completely hidden during Film Script mode!)
   const middleEarth = createUnifiedMiddleEarth({
+    sheets, valleySurface, riverIsenDist,
     scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
   });
   let latestWorldInfo = null;
@@ -1830,8 +1917,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       torches: envState.torches,
       torchesLit: !envState.ents && (envState.march ? corridorIntensity() : torchIntensity()) > 0.005,
       torchDensity: nightTorches.torchDensity,
-      torchPercent: nightTorches.torchPercent,
-      torchCount: envState.march ? helmsDeepMarch.torchSystem.count : envState.ents ? 0 : nightTorches.torchCount,
+      armyTorchCount: nightTorches.torchCount,
+      armyTorchCapacity: nightTorches.torchCapacity,
+      torchCount: columnMode ? helmsDeepMarch.torchSystem.count : envState.ents ? 0 : nightTorches.torchCount,
       march: envState.march,
       ents: envState.ents,
     };
@@ -1871,19 +1959,14 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     if (opts.torches === 'auto' || opts.torches === 'on' || opts.torches === 'off') {
       envState.torches = opts.torches;
     }
-    if ('torchDensity' in opts) nightTorches.setTorchDensity(opts.torchDensity);
     if ('torchPercent' in opts) nightTorches.setTorchPercent(opts.torchPercent);
+    else if ('torchDensity' in opts) nightTorches.setTorchDensity(opts.torchDensity);
 
     if ('march' in opts) {
       const nextMarch = opts.march === 'valley' || opts.march === 'pikes' || opts.march === 'night' ? opts.march : null;
       envState.march = nextMarch;
       if (nextMarch) ensureMarch();
-      helmsDeepMarch?.setMode(nextMarch);
-      const inMarch = nextMarch !== null;
-      forestGroup.visible = !inMarch;
-      mountainsGroup.visible = !inMarch;
-      damAndWaterGroup.visible = !inMarch;
-      if (inMarch && envState.ents !== null) {
+      if (nextMarch && envState.ents !== null) {
         envState.ents = null;
         entsMarch.setActive(false);
       }
@@ -1895,10 +1978,6 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       if (nextEnts !== null) {
         if (envState.march !== null) {
           envState.march = null;
-          helmsDeepMarch.setMode(null);
-          forestGroup.visible = true;
-          mountainsGroup.visible = true;
-          damAndWaterGroup.visible = true;
         }
         ensureEnts();
         entsMarch.setActive(true);
@@ -1915,7 +1994,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // Initialize shared environment uniforms cleanly to default LOTR state on dress()
   applyEnvUniforms();
 
-  const _chamberHemiSky = new THREE.Color(0x4c6876);
+  const _chamberHemiSky = new THREE.Color(0x59677e);
+  const _chamberKey = new THREE.Color(0xcfd9f1);
   const _chamberHemiGnd = new THREE.Color(0x162229);
   const _doorwaySkyCol = new THREE.Color(0xcce2ec);
   const _rearRimCol = new THREE.Color(0xeeeae0);
@@ -1928,6 +2008,29 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   const _mordorKey = new THREE.Color(0xd8683a);
   const _mordorHemi = new THREE.Color(0x6e3828);
   const _walkSample = {};
+  let crow = null;
+  const crowSurface = {};
+  function flightSurface(x, z) {
+    if (columnMode) return helmsDeepMarch.groundHeight(x, z);
+    const valleyY = valleySurface(x, z);
+    if (Number.isFinite(valleyY)) {
+      const { along, across } = damFrame(x, z);
+      if (Math.abs(along) < 18 && Math.abs(across) < 165) return Math.max(valleyY, 112);
+      if (along < 0 && along > -HEADWATER_M) {
+        const stream = upstreamProfile(-along);
+        if (Math.abs(across - stream.center) < stream.halfWidth) return Math.max(valleyY, stream.waterY);
+      }
+      return Math.max(0, valleyY);
+    }
+    const sample = sampleMiddleEarth(x, z, crowSurface);
+    return Math.max(sample.y, sample.isWater ? sample.waterY : -Infinity, fordHeight(x, z));
+  }
+  function launchCrow(yaw) {
+    focus.reset();
+    crow ??= createMusterCrow(scene, camera, crowContacts(flightSurface, TOWER_H, () => layout),
+      root => bindLights(root, daylight));
+    crow.start(yaw);
+  }
   let lastHairTime = null;
 
   function update(t, pose, animT) {
@@ -1951,18 +2054,25 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
 
     const isExactLotr = applyEnvUniforms();
 
-    // Unified HD Middle-earth World streaming & automatic Isengard HD distance culling:
-    // Film Script mode (!isFreeMode) hides all distant continental meshes so the 12 1:1 shots
-    // remain pixel-identical; Free-Fly mode streams all of Middle-earth and pauses Isengard HD
-    // geometry + GPU army compute outside 6.2 km for locked 60 FPS everywhere!
+    // Scripted cuts hide continental overlays. Flight selects the visible
+    // roster separately from the continuous terrain and landmarks.
     const isFreeMode = (plan?.freeMode?.value ?? 0) > 0.5;
     const isFilmMode = !isFreeMode;
-    const inMarch = envState.march !== null;
+    // Select the roster spatially. A camera following the road and a
+    // manual flight through the same pass see the very same march.
+    const inMarch = !isFilmMode && !envState.ents &&
+      Math.hypot(camera.position.x - MARCH_ANCHOR.x, camera.position.z - MARCH_ANCHOR.z) < 4000;
+    const mode = inMarch ? envState.march ?? 'valley' : null;
+    if (columnMode !== mode) {
+      if (mode) ensureMarch();
+      helmsDeepMarch?.setMode(mode);
+      columnMode = mode;
+    }
     if (plan) plan.onRoad.value = inMarch ? 1 : 0;
     const sideScene = inMarch || !!envState.ents;
-    const worldInfo = middleEarth.update(camera, sceneDt, isFilmMode || inMarch);
+    const worldInfo = middleEarth.update(camera, sceneDt, isFilmMode, renderer.domElement.height);
     latestWorldInfo = worldInfo;
-    const inIsengard = !inMarch && (isFilmMode || (worldInfo?.isInIsengardHD ?? (Math.hypot(camera.position.x, camera.position.z) < 6200)));
+    const inIsengard = isFilmMode || (worldInfo?.isInIsengardHD ?? (camera.position.length() < 6200));
     inIsengardHD = inIsengard;
     (setArmyActive ?? plan?.setArmyActive)?.(inIsengard || inMarch);
 
@@ -1981,7 +2091,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         ? groundYAt(camera.position.x, camera.position.z)
         : (Number.isFinite(worldInfo?.altitudeM) ? camera.position.y - worldInfo.altitudeM : 0);
       const targetFar = Math.max(12000, renderDistM * 2.4);
-      const targetNear = Math.max(0.15, Math.min(18.0, Math.max(0, camera.position.y - localGroundY) * 0.0022));
+      const targetNear = crow?.active ? 0.12 : Math.max(0.15, Math.min(18.0, Math.max(0, camera.position.y - localGroundY) * 0.0022));
       if (
         Math.abs(targetFar - camera.far) > camera.far * 0.05 ||
         Math.abs(targetNear - camera.near) > camera.near * 0.05
@@ -1990,12 +2100,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         camera.far = targetFar;
         camera.updateProjectionMatrix();
       }
-      worldFogScaleU.value = inIsengard ? 1.0 : Math.min(1.0, 5200 / Math.max(5200, renderDistM));
+      // Dissipate the local inversion as the camera leaves the valley.
+      worldFogScaleU.value = lerp(1, Math.min(.05, 2600 / renderDistM), ramp(camera.position.length(), 850, 5200));
     }
 
     // Smooth Mordor fiery-ash atmosphere blend near Osgiliath / Minas Morgul / Mount Doom / Barad-dûr
     // (strictly Free-Fly outside Isengard; Isengard LOTR steel-slate stays 100% untouched!)
-    const mordorAsh = (isFreeMode && !inMarch) ? clamp01(worldInfo?.mordorAsh ?? 0) : 0;
+    const mordorAsh = isFreeMode ? clamp01(worldInfo?.mordorAsh ?? 0) : 0;
     if (mordorAsh > 0.01) {
       ENV_U.horizonU.value.lerp(_mordorHorizon, mordorAsh);
       ENV_U.zenithU.value.lerp(_mordorZenith, mordorAsh);
@@ -2013,16 +2124,38 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     const ridge = film && t >= 63.82 && t < 72.5;
     const portraits = film && pose.balcFacade === 1;
     valley.visible = inIsengard && (!film || (!ridge && !portraits && t >= 4.2));
+    const farBasin = !envState.ents && !film && !inIsengard && camera.position.length() < 45000;
+    landscape.visible = valley.visible || farBasin;
+    // Both sides of the seam use the exact same textures, normals and airlight.
+    // Preserve authored cinematic lighting.
+    if (landscape.visible && !envState.ents && !film) {
+      if (!mountainsGroup.geometry.hasAttribute('aBiome')) prepareValleyBiomes(mountainsGroup.geometry);
+      mountainsGroup.material = middleEarth.terrainMesh.material;
+    } else {
+      mountainsGroup.material = filmMountainMaterial;
+    }
+    distantFloor.visible = farBasin;
     chamber1to1.group.visible = inIsengard && !sideScene;
     forestGroup.userData.setCinema?.(film);
-    orthanc.visible = inIsengard && !ridge;
+    orthanc.visible = (inIsengard || farBasin) && !ridge;
     // Isolated faces are shot on long lenses. The other actor and their
     // non-frustum-culled groom are completely outside the camera gate.
     const castVisible = inIsengard && !sideScene && (!film || t < 63.82);
     saruman.visible = castVisible && !(film && ((t >= 18.60 && t < 22.14) || (t >= 55.71 && t < 58.84)));
     grima.visible = castVisible && !(film && ((t >= 52.34 && t < 53.84) || (t >= 58.84 && t < 63.82)));
-    const sarumanState = saruman.visible && leadActor.controller.update(t, envT, performances.saruman);
+    leadActor.bodyTracking.reset();
+    otherActor.bodyTracking.reset();
+    leadActor.headTracking.reset();
+    otherActor.headTracking.reset();
+    const sarumanState = saruman.visible && leadActor.controller.update(t, envT, performances.saruman, film ? t : envT);
     const grimaState = grima.visible && otherActor.controller.update(t, envT, performances.grima);
+    if (film) {
+      if (saruman.visible) leadActor.headTracking.apply(performances.saruman, t, camera, 0, pose.leadYaw, pose.leadPitch);
+      if (grima.visible) otherActor.headTracking.apply(performances.grima, t, camera, grimaState.followYaw, pose.followerYaw, pose.followerPitch);
+      if (saruman.visible) leadActor.bodyTracking.apply(performances.saruman, t, camera);
+      if (grima.visible) otherActor.bodyTracking.apply(performances.grima, t, camera);
+    }
+    if (saruman.visible) leadActor.controller.finishPose(t);
 
     // Let gusts build and subside over the cut instead of snapping the
     // free lengths to a different position on the first frame of a shot.
@@ -2034,20 +2167,23 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       ramp(t, 39.42, 40.10) * (1 - ramp(t, 52.00, 52.68)),
       surge,
     );
-    const windGust = 0.08 * Math.sin(envT * 1.15) + 0.05 * Math.sin(envT * 2.65 + 0.7);
-    const sarumanWind = outside * (0.36 + 0.32 * exposed + 0.28 * surge + windGust);
+    const groomTime = film ? t : envT;
+    const windGust = 0.08 * Math.sin(groomTime * 1.15) + 0.05 * Math.sin(groomTime * 2.65 + 0.7);
+    const crosswind = ramp(t, 18.2, 19.3) * (1 - ramp(t, 39.4, 40.1))
+      + ramp(t, 55.6, 56.5) * (1 - ramp(t, 63.4, 64.1));
+    const sarumanWind = outside * (0.36 + 0.32 * exposed + 0.28 * surge + 0.20 * crosswind + windGust);
     const grimaWind = outside * (0.23 + 0.26 * exposed + 0.17 * surge + windGust * 0.80);
     if (saruman.visible && leadActor.hair && typeof leadActor.hair.update === 'function') {
-      leadActor.hair.update(hairDt, envT, sarumanWind, sarumanState?.jawOpen ?? 0, camera);
+      leadActor.hair.update(hairDt, groomTime, sarumanWind, sarumanState?.jawOpen ?? 0, camera);
     }
     if (grima.visible && otherActor.hair && typeof otherActor.hair.update === 'function') {
-      otherActor.hair.update(hairDt, envT, grimaWind, grimaState?.jawOpen ?? 0, camera);
+      otherActor.hair.update(hairDt, groomTime, grimaWind, grimaState?.jawOpen ?? 0, camera);
     }
 
     ridgeCtrl.update(sideScene || !inIsengard ? 0 : t);
     if (ridgeCtrl.group) ridgeCtrl.group.visible = inIsengard && ridgeCtrl.group.visible;
     if (envState.ents) entsMarch.update(sceneDt);
-    if (valley.visible) {
+    if (landscape.visible) {
       if (envState.ents === 'flood') caverns.setFlood(entsMarch.floodProgress, entsMarch.floodLevel);
       else caverns.setFlood(0, 0);
       caverns.update(envT);
@@ -2070,10 +2206,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     // raised palm and folds under the sleeves. Restore the high spot on cuts
     // and seeks, including a switch to a free camera or time-of-day lighting.
     const skyBounce = portraits && isExactLotr;
+    leadActor.expose(film && isExactLotr && pose.leadExposure);
+    otherActor.expose(film && isExactLotr && pose.followerExposure);
     balcKey.position.copy(skyBounce ? skyBouncePosition : highKeyPosition);
     ENV_U.eyeCatchlightU.value = skyBounce ? 0.13 : 0.30;
     if (isExactLotr) {
       light.color.setHex(pose.keyColour ?? 0xe8e6dc);
+      if (ind) light.color.lerp(_chamberKey, ind);
       if (pose.key) sun.set(...pose.key).normalize();
       else sun.set(-0.42, 0.68, 0.60).normalize();
       light.position.copy(sun).multiplyScalar(600).add(light.target.position);
@@ -2090,13 +2229,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         hemisphere.color.lerp(_chamberHemiSky, ind);
         hemisphere.groundColor.lerp(_chamberHemiGnd, ind);
       }
-      hemisphere.intensity = (pose.fillColour ? 0.90 : 1.12) * (pose.fill ?? 0.78);
+      hemisphere.intensity = (pose.fillColour ? 0.90 : lerp(1.12, 0.90, ind)) * (pose.fill ?? 0.78);
 
       rim.color.setHex(skyBounce ? 0xc1d3df : 0xe8e4dc);
       rim.position.set(180, 280, -450);
-      rim.intensity = (skyBounce ? 0.86 : 1.35) * (1 - ind * 0.88);
+      rim.intensity = (skyBounce ? 0.73 : 1.35) * (1 - ind * 0.88);
       balcKey.color.setHex(skyBounce ? 0xbcd2e2 : 0xe8e4dc);
-      balcKey.intensity = (skyBounce ? 5.8 : 3.5) * (pose.balcFill ?? 0.88) * (1 - ind * 0.88);
+      balcKey.intensity = (skyBounce ? 6.5 : 3.5) * (pose.balcFill ?? 0.88) * (1 - ind * 0.88);
       targetEnvIntensity = (pose.envMul ?? 0.76) * armyCloudMul;
 
       // Luminous stormy warm-olive overcast daylight for the 50k–1M Uruk-hai army (0.72 -> ~0.90 warm-olive)!
@@ -2152,7 +2291,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     // A camera exposing for the unlit hall sees a bright exterior until it
     // passes through the arch. Depth keeps both actors and the rail in front.
     const threshold = film ? ramp(t, 5.2, 6.8) * (1 - ramp(t, 10.0, 13.55)) : 0;
-    grade.expose(threshold * (1 - ENV_U.nightU.value), film ? inChamber : 0, turn);
+    grade.expose(threshold * (1 - ENV_U.nightU.value), film ? inChamber : 0, turn, t);
     const shot1CandMul = lerp(0.38, 0.24, turn);
     for (const cl of chamberLights) cl.intensity = (2.0 * shot1CandMul * inChamber) * candleFlick;
     // Shot 1a (t < 4.2s): dim Gríma cleanly to 0.25x key so he reads as a dark hooded silhouette in background right!
@@ -2164,27 +2303,35 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
 
     // The room key follows the turn. A fixed target behind the table
     // left the walking figures outside its cone on the way to the door.
-    const crossing = ramp(t, 4.0, 6.1) * (1 - ramp(t, 10.2, 12.6));
-    chamberMoonKey.color.setHex(0xb9d6de).lerp(_chamberHemiSky, turn * 0.34);
-    chamberMoonKey.angle = lerp(0.44, 0.85, turn);
+    const crossing = ramp(t, 4.0, 6.1) * (1 - ramp(t, 12.2, 14.4));
+    // Keep the diffuse return on the back of the robe until daylight has
+    // taken over. Otherwise only the orange candle reaches it in the arch.
+    const follow = ramp(t, 4.0, 6.1);
+    chamberMoonKey.color.setHex(0xc4cfee).lerp(_chamberHemiSky, turn * 0.18)
+      .lerp(_doorwaySkyCol, crossing * 0.76);
+    chamberMoonKey.angle = lerp(0.52, 0.96, turn);
     chamberMoonKey.distance = lerp(4.6, 18, turn);
     chamberMoonKey.position.set(
-      lerp(saruman.position.x + 1.65, 0.85, turn), LEDGE_Y + lerp(2.68, 2.85, turn),
-      lerp(saruman.position.z + 1.65, lerp(FACE_Z - 2.60, saruman.position.z - 1.8, crossing), turn),
+      lerp(saruman.position.x + 1.65, 0.85, turn), LEDGE_Y + lerp(2.40, 2.85, turn),
+      lerp(saruman.position.z + 1.65, lerp(FACE_Z - 2.60, saruman.position.z - 1.8, follow), turn),
     );
     chamberMoonKey.target.position.set(
       lerp(saruman.position.x, (saruman.position.x + grima.position.x) * 0.5, turn), LEDGE_Y + lerp(1.72, 1.52, turn),
-      lerp(saruman.position.z, lerp(FACE_Z - 3.60, saruman.position.z, crossing), turn),
+      lerp(saruman.position.z, lerp(FACE_Z - 3.60, saruman.position.z, follow), turn),
     );
-    chamberMoonKey.intensity = lerp(6.8, 12.4, turn) * (1 + 0.55 * crossing) * inChamber;
+    // The arch lights the edges. Keep the return from the dark chamber
+    // low so the deep folds don't fill with frontal light at the threshold.
+    chamberMoonKey.intensity = lerp(7.5, 14.8, turn) * (1 - 0.64 * crossing) * inChamber;
     chamberMoonKey.target.updateMatrixWorld();
+    const moon = chamberMoonKey.position;
+    hairKey.value.set(moon.x, moon.y, moon.z, film ? inChamber : 0);
 
     // Strong luminous warm-silver rear-left rim light (+X, +Y, +Z behind Saruman's left shoulder)
     // in rear balcony Shots 1c (12.2..18.6s), 4 (30.75..35.99s), and 8 (53.84..55.71s) so Saruman's
     // silver hair & ivory cloak edge glow brightly against the dark valley army (f_19, f_28, p3_04)!
     const rearRim1c = ramp(t, 13.2, 14.25) * (1.0 - ramp(t, 18.4, 18.6));
     const rearRim4  = ramp(t, 30.7, 31.0) * (1.0 - ramp(t, 35.8, 36.0));
-    const rearRim8  = 0.48 * ramp(t, 53.8, 54.0) * (1.0 - ramp(t, 55.6, 55.8));
+    const rearRim8  = t >= 53.84 && t < 55.71 ? 0.61 : 0;
     const rearRimW  = Math.max(rearRim1c, rearRim4, rearRim8) * (1.0 - ENV_U.nightU.value * 0.65);
     if (rearRimW > 0.005) {
       rim.color.lerp(_rearRimCol, rearRimW);
@@ -2223,18 +2370,18 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     const gcx = -0.15 * Math.cos(gyaw) + 0.28 * Math.sin(gyaw);
     const gcz = 0.15 * Math.sin(gyaw) + 0.28 * Math.cos(gyaw);
     grimaCandleLight.position.set(grima.position.x + gcx, grima.position.y + 1.50, grima.position.z + gcz);
-    grimaCandleLight.intensity = (0.22 + 0.25 * crossing) * inChamber * (0.94 + 0.06 * Math.sin(envT * 13.7));
+    grimaCandleLight.intensity = (0.22 + 0.25 * crossing * (1 - ramp(t, 8.8, 10.2))) * inChamber
+      * (0.94 + 0.06 * Math.sin(envT * 13.7));
     // Boost burning smelter pit light dramatically at dusk & night (zero out outside Isengard without toggling visibility)!
     const nightForgeBoost = 1.0 + ENV_U.nightU.value * 1.55;
     const forgeFlick = 0.88 + 0.12 * Math.sin(envT * 9.585);
     forgeLight.intensity = inIsengard ? 820 * nightForgeBoost * forgeFlick : 0;
 
     // Nighttime /fire-lab torches + Helm's Deep March corridor (smooth day/night activation, 0ms toggle!)
-    forestGroup.visible = !inMarch;
-    mountainsGroup.visible = !inMarch;
+    forestGroup.visible = !farBasin || camera.position.length() < 18000;
     const isengardTorchInt = torchIntensity();
     const armyMarchDist = (plan?.freeMode?.value > 0.5) ? 0.0 : Math.max(0, t - cues.march) * MARCH_SPEED;
-    const lmCount = nightTorches.landmarkCount ?? 18;
+    const lmCount = nightTorches.landmarkCount;
     const baseTorches = nightTorches.baseTorches;
     const evalTorchPos = baseTorches
       ? (i, outX, outY, outZ) => {
@@ -2245,11 +2392,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         }
       : null;
     // Keep nightTorches lights permanently visible = true with intensity = 0 outside Isengard so WebGPU LightsNode NEVER recompiles!
-    if (plan) plan.view.torchLimit.value = sideScene || nightTorches.torchPercent === null ? -1 : nightTorches.torchCount;
-    nightTorches.update((sideScene || !inIsengard) ? 0 : isengardTorchInt, camera, envT, !sideScene && inIsengard, evalTorchPos, armyMarchDist);
-    nightTorches.computeFlames(renderer, camera, armyMarchDist);
-    plan?.view.torchField.update(nightTorches.torchBearers, nightTorches.intensityU.value);
-    if (!sideScene && inIsengard && nightTorches.intensityU.value > 0.005) plan?.view.torchField.compute(renderer);
+    nightTorches.update((sideScene || !inIsengard) ? 0 : isengardTorchInt, camera, envT, !sideScene && inIsengard, evalTorchPos);
+    if (!inMarch) nightTorches.computeFlames(renderer, camera, armyMarchDist);
+    if (!inMarch) plan?.view.torchField.update(nightTorches.torchBearers, nightTorches.intensityU.value, armyMarchDist, undefined, nightTorches.denseSources);
 
     if (inMarch) {
       helmsDeepMarch.update(envT, camera, corridorIntensity(), envState.march === 'night' ? 1 : 0);
@@ -2267,13 +2412,17 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
 
   let pose = null, customPose = false;
   const render = () => {
-    if (valley.visible && forestGroup.visible) {
+    // Reuse the same camera and grading pass. Skip everything behind the
+    // pupil only after the vision has expanded across the whole viewport.
+    if (focus.immersed) return horizon.drawImmersed(grade.renderFast);
+    if (landscape.visible && forestGroup.visible) {
       // The forest is a backdrop behind the moving roster on the approach.
       forestGroup.userData.updateLod(camera, renderer.domElement.height * (envState.ents === 'march' ? 0.5 : 1));
     }
     const filmed = pose && plan?.freeMode.value !== 1;
     if (filmed) {
-      grade.lens(pose.focus ?? Math.hypot(...pose.pos.map((v, i) => v - pose.look[i])), pose.blur ?? 0);
+      grade.lens(pose.focus ?? Math.hypot(...pose.pos.map((v, i) => v - pose.look[i])),
+        pose.blur ?? 0, pose.indoor ?? pose.balcFacade ?? 0);
       grade.render();
     } else {
       // Free Camera: ultra-lean 1-sample zero-depth cinema grade (gives the exact Two Towers HDR teal mood at ~55 FPS!)
@@ -2298,10 +2447,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   return {
     H, balcony: SARUMAN_BALC, figure: [SARUMAN_BALC[0], SARUMAN_BALC[1] + 1.84, SARUMAN_BALC[2]],
     grey: 0.25, sun,
-    get showArmy() { return ((inIsengardHD && valley.visible) || !!envState.march) && !envState.ents; },
+    get showArmy() { return !focus.immersed && ((inIsengardHD && valley.visible) || !!columnMode) && !envState.ents; },
     get inIsengardHD() { return inIsengardHD; },
     middleEarth,
-    getWorldPlacePose(placeId) { return middleEarth.getPlacePose(placeId); },
+    getWorldPlacePose(placeId, fraction = MARCH_ANCHOR.fraction) {
+      return placeId === 'deeping-road' ? worldRoadPose(fraction, valleySurface) : middleEarth.getPlacePose(placeId);
+    },
+    traceRoad(active) { middleEarth.traceRoad(active); },
     setRenderDistance(meters) { return middleEarth.setRenderDistance(meters); },
     /** Water look for Isengard and the continent: { style: 'original' | 'sierra', clarity, wind }. */
     setWater(opts) { return water.set(opts); },
@@ -2318,35 +2470,42 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
           streaming: false,
           renderDistM: 60000,
         }),
+        crow: crow?.status,
+        columnCount: columnMode ? MARCH_COUNT : 0,
         places: typeof middleEarth.getPlaces === 'function' ? middleEarth.getPlaces() : WORLD_PLACES,
       };
     },
     followScene(camera) {
       if (envState.ents) entsMarch.frameCamera(camera);
     },
+    launchCrow,
+    get crow() { return crow; },
     walkHeight(x, y, z) {
-      if (envState.march) return helmsDeepMarch.groundHeight(x, z) + 1.85;
+      if (columnMode) return helmsDeepMarch.groundHeight(x, z) + 1.85;
       if (inIsengardHD) {
         if (y > LEDGE_Y - 5 && Math.abs(x) < 8 && z >= 5 && z < FACE_Z + 5) return LEDGE_Y + 1.85;
-        return groundYAt(x, z) + 1.85;
+        return Math.max(0, valleySurface(x, z), sampleMiddleEarth(x, z, _walkSample).y) + 1.85;
       }
       const sampled = sampleMiddleEarth(x, z, _walkSample);
-      if (Number.isFinite(sampled?.y)) return sampled.y + 1.85;
+      if (Number.isFinite(sampled?.y)) return Math.max(sampled.y, fordHeight(x, z)) + 1.85;
       if (Number.isFinite(latestWorldInfo?.altitudeM)) return (camera.position.y - latestWorldInfo.altitudeM) + 1.85;
       return groundYAt(x, z) + 1.85;
     },
     dispose() {
       if (!middleEarthDisposed) {
         middleEarthDisposed = true;
+        mountainsGroup.material = filmMountainMaterial;
         middleEarth.dispose();
+        sheets.dispose();
       }
+      crow?.dispose();
       water.dispose();
       focus.reset();
       horizon.dispose();
       grade.dispose();
       entsMarch?.dispose();
       helmsDeepMarch?.dispose();
-      nightTorches.disposeDetails();
+      nightTorches.dispose();
       castDisposed = true;
       leadActor.dispose();
       otherActor.dispose();
@@ -2360,10 +2519,10 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       pose = exterior ? cameraAt(script, lightingTime) : given ?? cameraAt(script, t);
       return update(lightingTime, pose, animT ?? t);
     },
-    updateHorizon(dt, free) { focus.step(dt, free && inIsengardHD && !envState.ents && !envState.march); },
+    updateHorizon(dt, free) { focus.step(dt, free && !envState.ents, middleEarth.eyeTarget, middleEarth.visibleTowerEye); },
     resetHorizon: focus.reset,
     setEnv, getEnv,
-    layout, armyLight, groundLights, render, inspectFaces, setPerformance, setHead, setFaceCsv,
+    layout, armyLight, groundLights, render, inspectFaces, setPerformance, setHead, setFaceCsv, setVoice,
   };
 }
 
@@ -2459,7 +2618,7 @@ const GRIMA_VISEMES = [
   [4.54, 4.60, 'TH', 0.85], [4.60, 4.76, 'AA', 1.00], [4.76, 4.86, 'SZ', 0.88],
   [5.16, 5.28, 'OO', 0.82],
   [5.56, 5.68, 'SZ', 0.86], [5.68, 5.98, 'AW', 0.95], [5.98, 6.08, 'MBP', 0.92],
-  [6.32, 6.40, 'TH', 0.78], [6.40, 6.56, 'EE', 0.88],
+  [6.32, 6.40, 'TH', 0.78], [6.40, 6.55, 'EE', 0.88], [6.55, 6.63, 'MBP', 0.72],
   // "But my lord, there is no such force!" (8.76..11.18s)
   [8.76, 8.82, 'MBP', 0.95], [8.82, 8.96, 'AA', 0.95],
   [9.04, 9.10, 'MBP', 0.92], [9.10, 9.26, 'AA', 0.96],
@@ -2524,7 +2683,6 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
   let mouthStretch = 0, mouthDimple = 0, mouthSmile = 0, mouthFrown = 0;
   let mouthUpperUp = 0, mouthLowerDown = 0, mouthShrugLower = 0;
   let jawForward = 0, tongueOut = 0, cheekPuff = 0;
-  let speaking = 0;
   let seal = 0;
 
   // Co-articulated smooth bell weighting across active & adjacent syllable windows
@@ -2535,7 +2693,11 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     const dur = Math.max(0.03, b - a);
     const inW = smooth(clamp01((safeT - (a - blendPad)) / (blendPad + Math.min(0.04, dur * 0.45))));
     const outW = 1.0 - smooth(clamp01((safeT - (b - Math.min(0.04, dur * 0.45))) / (blendPad + Math.min(0.04, dur * 0.45))));
-    const w = inW * outW * amp;
+    // The longer vowels carry the consonant that follows. Ease the jaw
+    // back during the sustain instead of holding a single pose for 0.5 s.
+    const release = key === 'ROAR' ? 0
+      : 0.20 * ramp(dur, 0.18, 0.36) * ramp(safeT, a + dur * 0.32, b);
+    const w = inW * outW * amp * (1 - release);
     if (w <= 1e-4) continue;
     // A bilabial needs a short hold. Neighbouring vowel envelopes otherwise
     // leave the lips open even at the centre of a 60 ms consonant.
@@ -2564,8 +2726,10 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     tongueOut += pose.tongueOut * w;
     cheekPuff += pose.cheekPuff * w;
     wSum += w;
-    if (w > speaking) speaking = w;
   }
+  // Carry brow and cheek tension across a phoneme change. Taking the
+  // stronger pose alone made the face relax halfway through each blend.
+  const speaking = clamp01(wSum);
   if (wSum > 1.0) {
     const inv = 1.0 / wSum;
     jawOpen *= inv; mouthOpen *= inv; mouthClose *= inv; mouthPress *= inv;
@@ -2618,7 +2782,12 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     gazeY = clampNum(gazeY - lookArmy * 0.18 - shoutW * 0.20 - solemnW * 0.08, -0.45, 0.35);
   } else {
     // Ease into the new fixation before the head starts to turn.
-    const glanceSaruman = ramp(safeT, 23.2, 23.8) * (1 - ramp(safeT, 25.4, 26.2))
+    // The eyes find the speaker before the two chamber head turns, then
+    // ease back towards centre as the head reaches the same sightline.
+    const chamberGlance = ramp(safeT, 6.61, 6.73) * (1 - ramp(safeT, 6.85, 7.50))
+      + ramp(safeT, 13.97, 14.10) * (1 - ramp(safeT, 14.22, 14.94));
+    const glanceSaruman = chamberGlance
+      + ramp(safeT, 23.2, 23.8) * (1 - ramp(safeT, 25.4, 26.2))
       + ramp(safeT, 28.0, 28.6) * (1 - ramp(safeT, 29.8, 30.5));
     const dreadDown = (balcWatchW + shockW * 0.5) * (1 - tearDreadW * 0.65);
     gazeX = clampNum(
@@ -2626,7 +2795,7 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
       -0.55,
       0.55,
     );
-    gazeY = clampNum(gazeY - dreadDown * 0.18 + tearDreadW * 0.06, -0.45, 0.35);
+    gazeY = clampNum(gazeY + chamberGlance * 0.16 - dreadDown * 0.18 + tearDreadW * 0.06, -0.45, 0.35);
   }
 
   gazeX = clampNum(gazeX - focusShift * (isSaruman ? 0.28 : 0.36), -0.60, 0.60);
@@ -2670,7 +2839,7 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     // Avoid stacking the jaw, mouth-open and funnel deltas at full strength.
     const rounding = Math.max(mouthPucker, mouthFunnel);
     const jaw = clamp01(baseJaw * (1 - 0.38 * rounding - 0.19 * solemnW)
-      + shoutW * (0.035 + 0.14 * stress));
+      + shoutW * (0.035 + 0.34 * stress));
     const browDown = clamp01((0.05 + speaking * 0.12 + preShoutW * 0.14 + solemnW * 0.12) * (1.0 - shoutW));
     const browInner = clamp01(speaking * 0.12 * (1.0 - shoutW) + preShoutW * 0.22 + shoutW * 0.72 + solemnW * 0.18);
     const browOuter = clamp01(speaking * 0.08 * (1.0 - shoutW) + preShoutW * 0.16 + shoutW * 0.62 + solemnW * 0.10);
@@ -2691,7 +2860,8 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     w.mouthRollUpper = clamp01(lerp(mouthRollUpper, 0.28, shoutW));
     w.mouthRollLower = clamp01(lerp(mouthRollLower, 0.20, shoutW));
     w.mouthShrugUpper = clamp01(preShoutW * 0.06 * (1.0 - shoutW));
-    w.mouthShrugLower = clamp01((mouthShrugLower + solemnW * 0.10) * (1.0 - shoutW));
+    // At rest the lip edges coincide. A sustained lower shrug crosses them.
+    w.mouthShrugLower = clamp01((mouthShrugLower + solemnW * 0.25 * jawOpen) * (1.0 - shoutW));
     w.mouthFunnel = clamp01(mouthFunnel * 0.60 + 0.10 * preShoutW);
     w.mouthPucker = clamp01(mouthPucker * (0.75 - 0.25 * stress) + 0.14 * preShoutW);
     w.mouthStretchLeft = clamp01(mouthStretch * (1.0 - shoutW) * asymL);
@@ -2740,22 +2910,27 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
     // Keep a slight air gap at rest, narrowing as the chin settles.
     const targetShockJaw = lerp(0.11, 0.079, tearDreadW) - 0.015 * settle;
     const shockJaw = shockW * targetShockJaw + balcWatchW * 0.040 + lipTremor * 0.012;
-    const jaw = clamp01(Math.max(jawOpen, shockJaw + breathJaw));
+    // At the centre of this seam the jaw contributes 29.6 mm, mouthOpen
+    // adds 7.3 mm and funnel another 9.1 mm. Budget those contributions
+    // together so a conversational vowel cannot open wider than a shout.
+    const rounding = Math.max(mouthPucker, mouthFunnel);
+    const speechJaw = jawOpen / (1 + 1.10 * jawOpen) * (1 - 0.38 * rounding);
+    const jaw = clamp01(Math.max(speechJaw, shockJaw + breathJaw));
     const browInner = clamp01(0.24 + speaking * 0.24 + balcWatchW * 0.28 + shockW * 0.50 + tearDreadW * 0.22);
     const frown = clamp01(0.14 + mouthFrown * 0.55 + balcWatchW * 0.14 + shockW * 0.18 + tearDreadW * 0.12);
     const eyeWide = clamp01(shockW * 0.52 + balcWatchW * 0.08 + tearDreadW * 0.08 - settle * 0.11);
 
     w.jawOpen = jaw;
     w.jawForward = clamp01(jawForward);
-    w.mouthOpen = clamp01(Math.max(mouthOpen, jaw * 0.72));
+    w.mouthOpen = clamp01(Math.max((0.38 * mouthOpen + 0.28 * jaw) * (1 - 0.45 * rounding), jaw * 0.72));
     w.mouthClose = clamp01(mouthClose);
     w.mouthPressLeft = clamp01(mouthPress * asymL);
     w.mouthPressRight = clamp01(mouthPress * asymR);
     w.mouthRollUpper = clamp01(mouthRollUpper + shockW * 0.06);
     w.mouthRollLower = clamp01(mouthRollLower + tearDreadW * 0.06);
     w.mouthShrugLower = clamp01(mouthShrugLower + tearDreadW * (0.10 + lipTremor * 0.10));
-    w.mouthFunnel = clamp01(Math.max(mouthFunnel, shockW * 0.06));
-    w.mouthPucker = clamp01(mouthPucker);
+    w.mouthFunnel = clamp01(Math.max(mouthFunnel * 0.60, shockW * 0.06));
+    w.mouthPucker = clamp01(mouthPucker * 0.75);
     w.mouthStretchLeft = clamp01(lerp(mouthStretch, 0.02, shockW) * asymL);
     w.mouthStretchRight = clamp01(lerp(mouthStretch, 0.02, shockW) * asymR);
     w.mouthDimpleLeft = clamp01(mouthDimple * (1.0 - shockW * 0.85) * asymL);
@@ -2836,34 +3011,58 @@ export function evalDialogueVisemes(t, isSaruman, animT) {
   };
 }
 
-/** Build a distance table once per path. Key times and the camera share film seconds. */
-function buildWalkArcTable(keys) {
+// The path bends around the table independently of the actor's pace.
+// Only framing marks constrain the distance clock. Timing every bend
+// separately used to brake and accelerate both actors on the same turn.
+function buildWalkArcTable(keys, marks) {
   const tStart = keys[0][0];
   const tEnd = keys.at(-1)[0];
   const samples = Math.round((tEnd - tStart) * 60);
   const dt = (tEnd - tStart) / samples;
-  const xs = new Float32Array(samples + 1);
-  const zs = new Float32Array(samples + 1);
-  const dists = new Float32Array(samples + 1);
+  const arc = [];
+  const xs = new Float64Array(samples + 1);
+  const zs = new Float64Array(samples + 1);
+  const dists = new Float64Array(samples + 1);
   const speeds = new Float32Array(samples + 1);
   const headings = new Float32Array(samples + 1);
 
   for (let i = 0; i <= samples; i++) {
-    // Hermite already smooths each segment. Global easing moves the marks.
     const pos = hermiteMonotone(keys, tStart + i * dt);
-    xs[i] = pos[0];
-    zs[i] = pos[2];
-    if (i > 0) {
-      const dx = xs[i] - xs[i - 1];
-      const dz = zs[i] - zs[i - 1];
-      const seg = Math.hypot(dx, dz);
-      dists[i] = dists[i - 1] + seg;
-      speeds[i] = seg / Math.max(1e-5, dt);
-      headings[i] = seg > 1e-4 ? Math.atan2(dx, dz) : headings[i - 1];
-    }
+    const last = arc[i - 1];
+    const dist = last ? last.dist + Math.hypot(pos[0] - last.x, pos[2] - last.z) : 0;
+    arc.push({ x: pos[0], z: pos[2], dist });
+  }
+  // The actor's position, stride, foot contacts and cloth share one
+  // distance clock. Brake only during the final step at the rail.
+  const arrival = keys.at(-2)[0];
+  const brake = 0.72;
+  const clock = [tStart, ...marks].map(t => {
+    const f = (t - tStart) / dt;
+    const i = Math.min(samples - 1, Math.floor(f));
+    return [t, [lerp(arc[i].dist, arc[i + 1].dist, f - i)]];
+  });
+  clock.push([arrival - brake / 2, [arc.at(-1).dist]]);
+  let j = 0;
+  for (let i = 0; i <= samples; i++) {
+    const t = Math.min(arrival, tStart + i * dt);
+    const slowing = Math.max(0, t - (arrival - brake));
+    const [dist] = hermiteMonotone(clock, t - slowing * slowing / (2 * brake));
+    while (j < samples - 1 && arc[j + 1].dist < dist) j++;
+    const a = arc[j], b = arc[j + 1];
+    const u = clamp01((dist - a.dist) / Math.max(1e-9, b.dist - a.dist));
+    xs[i] = lerp(a.x, b.x, u);
+    zs[i] = lerp(a.z, b.z, u);
+    dists[i] = dist;
+    if (i > 0) speeds[i] = (dist - dists[i - 1]) / dt;
+  }
+  // Face along a short section of the path to round the tightest
+  // turns. Use symmetric samples so a seek and playback agree.
+  const reach = Math.round(0.26 / dt);
+  for (let i = 0; i <= samples; i++) {
+    const a = Math.max(0, i - reach), b = Math.min(samples, i + reach);
+    headings[i] = dists[b] - dists[a] > 1e-6 ? Math.atan2(xs[b] - xs[a], zs[b] - zs[a]) : headings[i - 1];
   }
   speeds[0] = speeds[1];
-  headings[0] = headings[1];
 
   return {
     tStart,
@@ -2885,8 +3084,7 @@ function buildWalkArcTable(keys) {
   };
 }
 
-// Both walkers pass on the far (−X) side of the table. The follower
-// waits at its edge until the lead has turned toward the doorway.
+// Both walkers pass on the far (−X) side of the table in a single take.
 const leadWalk = buildWalkArcTable([
   [0, [-0.36, LEDGE_Y, FACE_Z - 8.70]],
   [1, [-0.25, LEDGE_Y, FACE_Z - 8.24]],
@@ -2898,29 +3096,32 @@ const leadWalk = buildWalkArcTable([
   [7, [-0.09, LEDGE_Y, FACE_Z - 2.92]],
   [9, [-0.06, LEDGE_Y, FACE_Z - 1.41]],
   [10.5, [0.04, LEDGE_Y, FACE_Z - 0.06]],
-  [11, [0.055, LEDGE_Y, FACE_Z + 0.30]],
-  [12, [0.15, LEDGE_Y, FACE_Z + 0.95]],
-  [13, [0.27, LEDGE_Y, FACE_Z + 1.50]],
+  // Carry the doorway pace onto the balcony, then ease out on the last
+  // step. Saving two metres for the final step made the gait accelerate.
+  [11, [0.075, LEDGE_Y, FACE_Z + 0.40]],
+  [12, [0.19, LEDGE_Y, FACE_Z + 1.34]],
+  [13, [0.33, LEDGE_Y, FACE_Z + 2.30]],
+  [14, [0.46, LEDGE_Y, FACE_Z + 3.21]],
   [14.70, SARUMAN_BALC],
   [15, SARUMAN_BALC],
-]);
+], [3.78, 5.74, 10.5]);
 const followerWalk = buildWalkArcTable([
   [0, [-0.35, LEDGE_Y, FACE_Z - 11.75]],
   [2, [-1.29, LEDGE_Y, FACE_Z - 9.72]],
   [3.78, [-1.84, LEDGE_Y, FACE_Z - 7.15]],
   [5.74, [-2.17, LEDGE_Y, FACE_Z - 5.33]],
-  [6.32, [-1.72, LEDGE_Y, FACE_Z - 4.66]],
-  [6.48, [-1.72, LEDGE_Y, FACE_Z - 4.66]],
+  [6.4, [-1.72, LEDGE_Y, FACE_Z - 4.66]],
   [7.20, [-1.17, LEDGE_Y, FACE_Z - 3.81]],
   [9, [-0.92, LEDGE_Y, FACE_Z - 2.44]],
-  [10.5, [-0.46, LEDGE_Y, FACE_Z - 1.19]],
-  [11, [-0.34, LEDGE_Y, FACE_Z - 0.75]],
-  [12, [-0.055, LEDGE_Y, FACE_Z - 0.06]],
-  [12.65, [-0.085, LEDGE_Y, FACE_Z + 0.53]],
-  [13.15, [-0.30, LEDGE_Y, FACE_Z + 0.95]],
+  [10.5, [-0.50, LEDGE_Y, FACE_Z - 1.20]],
+  [11, [-0.36, LEDGE_Y, FACE_Z - 0.69]],
+  [11.65, [-0.24, LEDGE_Y, FACE_Z - 0.01]],
+  [12.65, [-0.24, LEDGE_Y, FACE_Z + 1.22]],
+  [13.40, [-0.28, LEDGE_Y, FACE_Z + 2.22]],
+  [14.25, [-0.31, LEDGE_Y, FACE_Z + 3.20]],
   [14.95, GRIMA_BALC],
   [15.20, GRIMA_BALC],
-]);
+], [3.78, 5.74, 10.5]);
 export function sampleHeroWalk(t, isSaruman) {
   return (isSaruman ? leadWalk : followerWalk).sample(t);
 }
@@ -2929,24 +3130,29 @@ export function sampleHeroWalk(t, isSaruman) {
 // CHARACTER ACTING CONTROLLERS (STRIDE-LOCKED WALK, 52-ARKIT FACS +
 // LIVE WRINKLE UNIFORMS, PALM-DOWN ORATOR POSE, "TO WAR!" ARMS, TEAR)
 // =====================================================================
-// The visible irises on these two GLBs are in the head albedo, in front
-// of the small separate corneas. Keep their painted highlights and remove
-// the extra wet reflections that otherwise track every crease in the lids.
+// Shared by the offline garment bake and the live root pose.
+export function trainYaw(t, w) {
+  // Turn out of the opening three-quarter view, hold a profile past
+  // the table, then follow the curve all the way to the rail.
+  const profile = lerp(-0.14, 0.36, ramp(t, 1.9, 3.8));
+  const heading = clampNum(w.heading, -0.36, 0.36);
+  return lerp(lerp(profile, heading, ramp(t, 4.95, 6.5)), 0.03, ramp(t, 13.5, 14.7));
+}
+
+// Keep the fallback catchlight inside the same aperture that bindGaze
+// replaces. Otherwise a second glint can survive on the skin during a blink.
 function bindPaintedEyes(root, isSaruman) {
   const face = root.getObjectByName(isSaruman ? 'Tripo_Saruman_Head' : 'Tripo_Grima_Head');
   const mat = face?.material;
-  if (!mat?.isNodeMaterial || !mat.map || !mat.userData.wrinkleUniforms) return null;
+  if (!isStockMusterHead(face, isSaruman) || !mat?.isNodeMaterial || !mat.map || !mat.userData.wrinkleUniforms) return null;
 
   const lids = uniform(new THREE.Vector2(1, 1));
-  const bind = THREE.TSL.positionGeometry;
-  const eyeX = abs(bind.x).sub(isSaruman ? 0.027 : 0.026);
-  const eyeY = bind.y.sub(isSaruman ? 1.7613 : 1.545);
-  const offset = vec2(eyeX.div(0.014), eyeY.div(0.006));
-  const socket = float(1).sub(smoothstep(1.1, 3.1, dot(offset, offset)))
-    .mul(smoothstep(0.070, 0.087, bind.z));
-  const open = select(bind.x.greaterThan(0), lids.x, lids.y);
-  const iris = vec2(eyeX.sub(0.003).div(0.006), eyeY.sub(isSaruman ? 0.004 : 0).div(0.005));
-  const irisMask = float(1).sub(smoothstep(0.60, 1.35, dot(iris, iris))).mul(socket);
+  const { xy, positive, front, inside } = paintedEyeRegion(isSaruman);
+  const offset = xy.div(vec2(14, 6));
+  const socket = smoothstep(1.1, 3.1, dot(offset, offset)).oneMinus().mul(front);
+  const open = select(positive, lids.x, lids.y);
+  const iris = xy.div(vec2(6, 5));
+  const irisMask = smoothstep(0.60, 1.35, dot(iris, iris)).oneMinus().mul(inside);
   const albedo = mat.colorNode.rgb;
   const catchlight = smoothstep(0.18, 0.54, dot(albedo, vec3(0.21, 0.72, 0.07)));
   mat.roughnessNode = max(mat.roughnessNode, mix(0.39, 0.53, socket));
@@ -2957,10 +3163,24 @@ function bindPaintedEyes(root, isSaruman) {
   return lids.value;
 }
 
-function createCharacterController(root, animations, isSaruman) {
+// Both costume exports start the walk with a bind sample, followed by
+// 33 distinct steps of the loop. The last sample precedes step one.
+// Close the seam on a private clip so the cached GLB stays untouched.
+export function closeWalkCycle(source) {
+  if (!source) return source;
+  const clip = source.clone();
+  for (const track of clip.tracks) {
+    if (track.times.length !== 34 || track.times[0] !== 0) continue;
+    const size = track.getValueSize();
+    track.values.copyWithin(0, track.values.length - size);
+  }
+  return clip;
+}
+
+function createCharacterController(root, animations, isSaruman, fabric, eyeLighting = ENV_U, offlineTrain = null) {
   const mixer = new THREE.AnimationMixer(root);
   const idleClip = THREE.AnimationClip.findByName(animations, 'idle');
-  const walkClip = THREE.AnimationClip.findByName(animations, 'walk');
+  const walkClip = closeWalkCycle(THREE.AnimationClip.findByName(animations, 'walk'));
   const idleAct = idleClip ? mixer.clipAction(idleClip) : null;
   const walkAct = walkClip ? mixer.clipAction(walkClip) : null;
 
@@ -2968,7 +3188,7 @@ function createCharacterController(root, animations, isSaruman) {
   const head = bone('Head');
   const jaw = bone('Jaw');
   const lidOpening = bindPaintedEyes(root, isSaruman);
-  const gaze = bindGaze(root, isSaruman);
+  const gaze = bindGaze(root, isSaruman, eyeLighting);
   // The recessed incisors have no cast shadow from the lips. Open up
   // the cavity light with the jaw and the upper lip on speech sounds.
   const teeth = bone(isSaruman ? 'Saruman_MouthInterior_2' : 'Grima_MouthInterior_2')?.material;
@@ -2979,52 +3199,116 @@ function createCharacterController(root, animations, isSaruman) {
     teeth.clearcoat = 0.008;
   }
   const mouth = bindOralRig(root, isSaruman);
+  const lipSolver = createLipSolver(root, isSaruman);
   // The hands and robe share one skinned mesh. Use bind coordinates to
   // leave the hands and collar fixed as the fabric moves with the stride.
   const costume = bone(isSaruman ? 'Saruman_Costume_Mesh' : 'Grima_Costume_Mesh');
   const drape = uniform(new THREE.Vector4()); // sway, depth, clock, movement
+  const shoulderPull = uniform(new THREE.Vector2());
+  const trainPoints = isSaruman ? Array.from({ length: TRAIN_COLS * TRAIN_ROWS }, () => new THREE.Vector3()) : null;
+  let robe;
   if (costume?.material?.isNodeMaterial && !costume.material.positionNode) {
     const bind = THREE.TSL.positionGeometry;
     const cloth = float(1).sub(smoothstep(0.02, 0.085, bind.z));
     const drop = float(1).sub(smoothstep(0.45, isSaruman ? 1.52 : 1.35, bind.y));
     const shoulder = float(1).sub(smoothstep(isSaruman ? 1.44 : 1.27, isSaruman ? 1.62 : 1.48, bind.y));
     const free = cloth.mul(drop.mul(0.78).add(shoulder.mul(0.22)));
-    // A wave reaches the hem after the upper back. Vary the response
-    // across the pleats, with the loose cloth lifting as it billows out.
     const pulse = sin(drape.z.mul(2.1).add(bind.y.mul(4.7)).add(bind.x.mul(6.8)));
     const pleats = sin(bind.x.mul(24).add(bind.y.mul(2.6)).add(pulse.mul(0.63)));
     const billow = free.mul(drape.w).mul(pulse.mul(0.69).add(pleats.mul(0.31)));
-    let dx, dz;
+    let dx, dz, dy = billow.mul(billow).mul(0.009);
     if (isSaruman) {
-      // Both hanging side panels are skinned to the shins in the source
-      // costume. Draw them in along the waist-to-hem line. Leave the boots,
-      // forward sleeves and the hands on their original skinning.
+      robe = bindRobe(costume, fabric);
+      costume.material.side = THREE.DoubleSide;
+      // Blend the skirt back towards its hanging shape on all three axes.
+      // Keep the leading shin free to push through the front folds.
       const side = abs(bind.x);
-      const lower = float(1).sub(smoothstep(0.68, 0.99, bind.y));
       const hem = float(1).sub(smoothstep(0.05, 1.03, bind.y));
-      const panel = smoothstep(0.15, 0.24, side);
-      const back = smoothstep(0.072, 0.145, bind.z.negate());
-      const train = max(panel.mul(float(1).sub(smoothstep(0.08, 0.22, bind.z))), back).mul(lower);
-      const width = hem.mul(0.12).add(0.19);
-      const inset = max(side.sub(width), 0).mul(train).mul(0.89);
+      const lower = float(1).sub(smoothstep(0.50, 0.99, bind.y));
+      const back = float(1).sub(smoothstep(-0.115, 0.046, bind.z));
+      const panel = smoothstep(0.12, 0.25, side).mul(float(1).sub(smoothstep(0.05, 0.21, bind.z)));
+      const train = max(panel, back).mul(lower);
+      const inset = max(side.sub(hem.mul(0.12).add(0.19)), 0).mul(train).mul(0.80);
       const direction = select(bind.x.lessThan(0), float(-1), float(1));
-      // Keep most of the trailing edge on a single plane as each leg
-      // steps forward. Preserve vertical motion from the planted feet.
-      const lag = bind.z.sub(positionLocal.z).mul(0.77);
-      const trail = hem.mul(0.093).add(0.010).mul(back.mul(0.52).add(0.48));
-      const bow = sin(bind.y.mul(5.1).add(bind.x.mul(10)).sub(drape.z.mul(1.3)));
-      dx = direction.mul(inset).negate().add(bow.mul(free).mul(drape.w).mul(0.020))
-        .add(bind.x.sub(positionLocal.x).mul(train).mul(0.77));
-      dz = lag.sub(trail).mul(train).sub(inset.mul(0.26));
+      // Bind each back vertex to four points of a coarse shoulder-to-hem
+      // simulation. Using the original local coordinates keeps both sides
+      // of every texture seam on the same patch when a leg bends.
+      const table = uniformArray(trainPoints);
+      const drop = clamp(float(TRAIN_TOP).sub(bind.y).div(TRAIN_TOP - TRAIN_BOTTOM), 0, 1);
+      const across = bind.x.div(drop.mul(drop).mul(0.13).add(0.18));
+      const row = drop.mul(TRAIN_ROWS - 1);
+      const col = clamp(across.mul(0.5).add(0.5), 0, 1).mul(TRAIN_COLS - 1);
+      const r = min(floor(row), float(TRAIN_ROWS - 2));
+      const c = min(floor(col), float(TRAIN_COLS - 2));
+      const i = r.mul(TRAIN_COLS).add(c);
+      const strip = (base) => mix(table.element(uint(base)), table.element(uint(base.add(1))), col.sub(c));
+      const wave = mix(strip(i), strip(i.add(TRAIN_COLS)), row.sub(r));
+      // Keep the original broad train at rest. The walk now drives its
+      // movement through the cloth instead of swinging both legs' pleats
+      // through the same sine curve. Keep cuffs clear of the moving panel.
+      const outer = float(1).sub(smoothstep(1.0, 1.32, abs(across)));
+      const weight = max(train, back.mul(outer));
+      const lag = bind.sub(positionLocal).mul(train);
+      dx = lag.x.mul(0.89).sub(direction.mul(inset)).add(wave.x.mul(weight));
+      dy = dy.add(lag.y.mul(0.91)).add(wave.y.mul(weight));
+      dz = lag.z.mul(0.94).sub(hem.mul(0.068).add(0.018).mul(train))
+        .sub(inset.mul(0.20)).add(wave.z.mul(weight));
+
+      // Shape broad folds around the moving calf. As the lower edge is
+      // swept back, the fold opens towards that foot and gathers above it.
+      // Carry the same profile's slope into shading, leaving the scan's
+      // small wrinkles and weave visible through it.
+      const apron = smoothstep(0.045, 0.126, bind.z.negate()).mul(outer)
+        .mul(smoothstep(0.05, 0.27, bind.y)).mul(smoothstep(1.24, 1.50, bind.y).oneMinus());
+      // Lifting the sleeve takes up slack diagonally from the ribs to
+      // the corresponding shoulder. Keep the neck and centre seam fixed.
+      const pull = select(bind.x.greaterThan(0), shoulderPull.x, shoulderPull.y);
+      const gathered = pull.mul(smoothstep(0.02, 0.14, side)).mul(smoothstep(0.067, 0.13, bind.z.negate()))
+        .mul(smoothstep(0.74, 1.20, bind.y)).mul(smoothstep(1.31, 1.44, bind.y).oneMinus())
+        .mul(smoothstep(0.14, 0.20, side).oneMinus());
+      const bias = bind.y.mul(38).add(side.mul(28)).add(sin(bind.y.mul(12)).mul(1.3));
+      dy = dy.add(gathered.mul(0.032));
+      dz = dz.add(gathered.mul(sin(bias).mul(0.011).sub(0.016)));
+      const tension = wave.z.mul(13).add(wave.x.mul(22));
+      const freq = float(52).sub(drop.mul(17));
+      const fold = bind.x.mul(freq).add(tension).add(sin(drop.mul(8).add(tension)).mul(0.63));
+      const tuck = fold.mul(1.62).add(hem.mul(5)).sub(tension);
+      const relief = sin(fold).mul(0.015).add(sin(tuck).mul(0.005));
+      dz = dz.add(relief.mul(apron));
+      const slope = cos(fold).mul(0.015).add(cos(tuck).mul(0.0081)).mul(freq);
+      const crease = cos(bias).mul(gathered);
+      const shaped = varying(vec3(slope.add(bind.x.mul(2.5)).add(crease.mul(direction).mul(0.48)),
+        slope.mul(-0.10).add(crease.mul(0.65)), max(apron, gathered)));
+      const folds = THREE.TSL.transformNormalToView(vec3(shaped.xy, -1));
+      const mat = costume.material;
+      mat.normalNode = THREE.TSL.normalize(mix(mat.normalNode, folds, shaped.z.mul(0.80)));
+      // The scan joins the left cuff to the skirt in a crumpled strip.
+      // Round the skirt underneath the moving cuff, blending out before
+      // either the embroidered front or the trailing back panel.
+      const hip = smoothstep(0.12, 0.21, bind.x).mul(smoothstep(0.12, 0.30, bind.y))
+        .mul(smoothstep(0.71, 0.91, bind.y).oneMinus())
+        .mul(smoothstep(0.10, 0.20, abs(bind.z)).oneMinus());
+      const radius = hem.mul(0.071).add(0.19).sub(bind.z.mul(bind.z).mul(1.3));
+      const flute = bind.z.mul(47).sub(bind.y.mul(4.8)).add(tension);
+      const skirt = radius.add(sin(flute).mul(0.011)).add(wave.x);
+      dx = mix(dx, skirt.sub(positionLocal.x), hip.mul(0.90));
+      const round = varying(vec2(bind.z.mul(2.6).sub(cos(flute).mul(0.52)), hip));
+      const sideNormal = THREE.TSL.transformNormalToView(vec3(1, 0.06, round.x));
+      mat.normalNode = THREE.TSL.normalize(mix(mat.normalNode, sideNormal, round.y.mul(0.90)));
+      if (mat.colorNode) mat.colorNode = mix(mat.colorNode, vec3(0.42, 0.41, 0.39),
+        max(shaped.z.mul(0.48), round.y.mul(0.83)));
     } else {
       dx = bind.x.mul(shoulder.mul(0.23).add(drop.mul(0.12))).mul(cloth);
       dz = float(0);
     }
-    costume.material.positionNode = positionLocal.add(vec3(
+    const motion = vec3(
       dx.add(drape.x.mul(free)).add(billow.mul(0.011)),
-      billow.mul(billow).mul(0.009),
+      dy,
       dz.add(drape.y.mul(free)).sub(billow.mul(isSaruman ? 0.021 : 0.014)),
-    ));
+    );
+    costume.material.positionNode = positionLocal.add(robe
+      ? motion.mul(robe.offset.w).add(robe.offset.xyz)
+      : motion);
   }
   const lShoulder = bone('LeftShoulder'), rShoulder = bone('RightShoulder');
   const lArm = bone('LeftArm'), lFore = bone('LeftForeArm'), lHand = bone('LeftHand');
@@ -3054,7 +3338,7 @@ function createCharacterController(root, animations, isSaruman) {
     tearMesh.material = new THREE.MeshPhysicalMaterial({
       color: 0x92a0aa,
       emissive: 0xb6c8cf,
-      emissiveIntensity: 0.035,
+      emissiveIntensity: 0.115,
       roughness: 0.085,
       metalness: 0.0,
       ior: 1.333,
@@ -3063,23 +3347,15 @@ function createCharacterController(root, animations, isSaruman) {
       clearcoatRoughness: 0.07,
       envMapIntensity: 1.45,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.56,
       depthWrite: false,
     });
-    // Head-local surface samples from the lower lid, across the hollow
-    // under the eye and down to the fuller part of the cheek.
-    tearPath = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.027, 0.039, 0.1086),
-      new THREE.Vector3(-0.027, 0.034, 0.1076),
-      new THREE.Vector3(-0.027, 0.028, 0.1070),
-      new THREE.Vector3(-0.027, 0.024, 0.1081),
-      new THREE.Vector3(-0.027, 0.018, 0.1099),
-    ]);
-    const trailGeo = new THREE.TubeGeometry(tearPath, trailSegments, 0.00036, trailSides, false);
+    tearPath = fitTearPath(bone(FOLLOWER.name), head);
+    const trailGeo = new THREE.TubeGeometry(tearPath, trailSegments, 0.00054, trailSides, false);
     const trailMat = new THREE.MeshPhysicalMaterial({
       color: 0xdcebf6,
       emissive: 0xc2ddf0,
-      emissiveIntensity: 0.06,
+      emissiveIntensity: 0.085,
       roughness: 0.04,
       metalness: 0.0,
       ior: 1.333,
@@ -3088,7 +3364,7 @@ function createCharacterController(root, animations, isSaruman) {
       clearcoatRoughness: 0.06,
       envMapIntensity: 1.4,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.36,
       depthWrite: false,
     });
     tearTrailMesh = new THREE.Mesh(trailGeo, trailMat);
@@ -3103,13 +3379,9 @@ function createCharacterController(root, animations, isSaruman) {
   const morphBindings = [];
   const wrinkleTargets = [];
   const seenWrinkle = new Set();
-  const staffMeshes = [];
 
   root.traverse((obj) => {
     if (!obj.isMesh) return;
-    if (isSaruman && /^(Object_4|Object_10|Object_14)$|staff|orb|prong/i.test(obj.name || '')) {
-      staffMeshes.push(obj);
-    }
     // Collect reactive TSL wrinkleUniforms attached by skinShader.mjs
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (let m = 0; m < mats.length; m++) {
@@ -3134,21 +3406,16 @@ function createCharacterController(root, animations, isSaruman) {
     if (slots.length > 0) morphBindings.push({ influences: obj.morphTargetInfluences, slots });
   });
 
-  // End on a planted foot. The follower's seventh step cycle also
-  // lands on the pause beside the table.
+  // End on a planted foot, with continuous phase up to the rail.
   const walk = isSaruman ? leadWalk : followerWalk;
   const cycles = isSaruman ? 10 : 15;
   const firstPlant = 1 / 33;
   const strideLen = walk.sample(walk.tEnd).dist / (cycles + firstPlant);
+  const sampleTrain = robe ? bakeTrain(walk, strideLen, offlineTrain) : null;
+  robe?.bakeSleeves(walk, strideLen, balconyLift);
 
   function walkYaw(t, w) {
-    if (isSaruman) {
-      // Turn out of the opening three-quarter view, hold a profile past
-      // the table, then follow the curve all the way to the rail.
-      const profile = lerp(-0.14, 0.36, ramp(t, 1.9, 3.8));
-      const heading = clampNum(w.heading, -0.36, 0.36);
-      return lerp(lerp(profile, heading, ramp(t, 4.95, 6.5)), 0.03, ramp(t, 13.5, 14.7));
-    }
+    if (isSaruman) return trainYaw(t, w);
     const profileHold = ramp(t, 2.50, 3.90) * (1.0 - ramp(t, 4.3, 8.1));
     const baseYaw = lerp(lerp(-0.10, -0.05, ramp(t, 7.0, 13.8)), 0.92, profileHold);
     const moveBlend = smooth(clamp01((w.speed - 0.15) / 0.55))
@@ -3174,9 +3441,13 @@ function createCharacterController(root, animations, isSaruman) {
     return { x: mark.x + offset * Math.cos(yaw), z: mark.z - offset * Math.sin(yaw), yaw };
   }
   const stanceFeet = [];
+  const thighPose = new THREE.Quaternion();
+  const kneePose = new THREE.Quaternion();
   const hips = bone('Hips');
   const hipRestY = hips?.position.y;
-  const railStep = 0.21;
+  // Land at z = 26.88, within bent-elbow reach of the coping. The old
+  // shorter step relied on the face tracker to pull him the rest of the way.
+  const railStep = 0.34;
   const down = new THREE.Vector3(0, -1, 0);
   const hipPoint = new THREE.Vector3();
   const targetLeg = new THREE.Vector3();
@@ -3204,6 +3475,9 @@ function createCharacterController(root, animations, isSaruman) {
   // are functions of travel, independent of the previous pose or frame rate.
   function holdStance(distance, weight, approach) {
     if (!hips || !stanceFeet.length) return;
+    // Fade the IK result as well as the targets. Even at zero pin weight
+    // the solver would otherwise replace the idle knee and ankle pose.
+    const solve = ramp(Math.max(weight, approach), 0, 0.48);
     let lowerBy = 0;
     for (const { thigh, foot, phase, anchors, upper, lower, goal, rotation, sole } of stanceFeet) {
       thigh.getWorldPosition(hipPoint);
@@ -3220,18 +3494,19 @@ function createCharacterController(root, animations, isSaruman) {
         const cycle = distance / strideLen - phase;
         const k = Math.round(cycle);
         const swing = ramp(Math.abs(cycle - k), 0.19, 0.44);
+        const pin = (1 - swing) * weight;
         const anchor = anchors[Math.max(0, k)];
         const next = anchors[k + (cycle >= k ? 1 : -1)];
         // Follow the clip into and out of idle. During the stride the
         // swinging foot follows the curve between its two contact marks.
-        goal.x = lerp(anchor.x, goal.x, swing);
-        goal.z = lerp(anchor.z, goal.z, swing);
+        goal.x = lerp(goal.x, anchor.x, pin);
+        goal.z = lerp(goal.z, anchor.z, pin);
         if (next && k >= 0) {
           const travel = ramp(Math.abs(cycle - k), 0.19, 0.81);
           goal.x = lerp(goal.x, lerp(anchor.x, next.x, travel), weight);
           goal.z = lerp(goal.z, lerp(anchor.z, next.z, travel), weight);
         }
-        rotation.slerp(qTmp.setFromAxisAngle(Y_AXIS, anchor.yaw).multiply(sole), 1 - swing);
+        rotation.slerp(qTmp.setFromAxisAngle(Y_AXIS, anchor.yaw).multiply(sole), pin);
         lift = 0.055 * swing * weight;
       }
       const reach = upper + lower;
@@ -3241,27 +3516,27 @@ function createCharacterController(root, animations, isSaruman) {
     }
     // Lower the pelvis just enough for the supporting leg to reach the
     // floor. Bend both knees in the rig's sagittal plane, preserving lengths.
-    hips.position.y -= lowerBy / root.scale.x;
+    hips.position.y -= lowerBy * solve / root.scale.x;
     hips.getWorldQuaternion(parentInv).invert();
     for (const { thigh, knee, foot, upper, lower, goal, rotation, rest } of stanceFeet) {
       thigh.getWorldPosition(hipPoint);
       targetLeg.subVectors(goal, hipPoint).applyQuaternion(parentInv);
       const bend = Math.acos(clampNum((targetLeg.lengthSq() - upper * upper - lower * lower) / (2 * upper * lower), -1, 1));
       const tilt = Math.atan2(lower * Math.sin(bend), upper + lower * Math.cos(bend));
-      thigh.quaternion.setFromUnitVectors(down, targetLeg.normalize()).multiply(rest);
-      thigh.rotateX(-tilt);
-      knee.quaternion.setFromAxisAngle(X_AXIS, bend);
+      thighPose.setFromUnitVectors(down, targetLeg.normalize()).multiply(rest);
+      thighPose.multiply(qTmp.setFromAxisAngle(X_AXIS, -tilt));
+      thigh.quaternion.slerp(thighPose, solve);
+      knee.quaternion.slerp(kneePose.setFromAxisAngle(X_AXIS, bend), solve);
       knee.getWorldQuaternion(qTmp).invert();
-      foot.quaternion.multiplyQuaternions(qTmp, rotation);
+      foot.quaternion.slerp(qTmp.multiply(rotation), solve);
     }
   }
 
   const groomTravel = new THREE.Vector3();
   root.userData.groomTravel = groomTravel;
 
-  // Exact FK-verified local delta quaternions for Saruman Shot 8 (`p3_04.jpg`):
-  // Narrow regal V-triumph (~148° upward straight past his ears, hands cropping cleanly off top edge of frame —
-  // NOT splayed sideways at 115°!) with ~34° clavicle lift on LeftShoulder/RightShoulder (zero torn sleeves!)
+  // Base rotations for the reverse angle. Preserve twist when fitting the
+  // elbow bend below so the fabric still wraps around the forearms.
   const SHOT8_Q_LSH   = new THREE.Quaternion( 0.290309,  0.021095, -0.027513, 0.956305);
   const SHOT8_Q_RSH   = new THREE.Quaternion( 0.290309, -0.021095,  0.027513, 0.956305);
   const SHOT8_Q_LARM  = new THREE.Quaternion(-0.042469,  0.000000, -0.792342, 0.608597);
@@ -3271,27 +3546,34 @@ function createCharacterController(root, animations, isSaruman) {
   const SHOT8_Q_LHAND = new THREE.Quaternion( 0.033566,  0.000000, -0.205008, 0.978185);
   const SHOT8_Q_RHAND = new THREE.Quaternion( 0.209372,  0.000000, -0.069184, 0.975385);
 
-  // Lowest two fingertip pads on the supplied mesh in LeftHand bind space.
-  const fingertips = [new THREE.Vector3(0.02065, 0.21481, 0.01996), new THREE.Vector3(-0.00055, 0.23216, 0.01895)];
-  const finger = new THREE.Vector3();
-  const elbow = new THREE.Vector3();
-  const elbowAxis = new THREE.Vector3();
-  const elbowRotation = new THREE.Quaternion();
-  // Local joint deltas measured on the costume. Keep the elbow outside
-  // the torso as the open hand travels down to the coping.
-  const offerPose = [
-    new THREE.Quaternion(-0.153486, -0.062976, -0.109437, 0.980051),
-    new THREE.Quaternion(-0.085353, -0.047863,  0.220757, 0.970407),
-    new THREE.Quaternion(-0.287612, -0.075373,  0.165076, 0.940398),
-  ];
-  const restPose = [
-    new THREE.Quaternion(-0.205276, -0.025189, -0.060769, 0.976491),
-    new THREE.Quaternion( 0.254310, -0.013796, -0.161081, 0.953514),
-    new THREE.Quaternion( 0.030658, -0.047119, -0.119716, 0.991215),
-  ];
-  const gestureBones = [lArm, lFore, lHand];
+  const hands = robe && bindCostumeHands(costume);
+  const releaseCandleGrip = isSaruman ? null : bindCandleGrip(costume);
   const neutralPose = new THREE.Quaternion();
   const gripRotation = new THREE.Quaternion();
+  // In the supplied model the hand pivot sits near the fingers. Rotate
+  // around the visible sleeve seam so the wrist stays inside the cuff.
+  const seam = new THREE.Vector3(0.007, 0.033, -0.109);
+  // Axis from the foot to the pearl in the supplied RightHand's local frame.
+  // All three pieces (fingers, shaft, pearl) follow that same joint.
+  const staffUp = new THREE.Vector3(-0.166, 0.930, -0.328).normalize();
+  const staffFoot = new THREE.Vector3(0.27438, -1.26710, 0.43011);
+  const foot = new THREE.Vector3(), lever = new THREE.Vector3();
+  const gripAxis = new THREE.Vector3(), handAxis = new THREE.Vector3();
+  const pivot = new THREE.Vector3(), handRest = rHand?.position.clone();
+  const alignHand = new THREE.Quaternion();
+  function aimSegment(joint, end, x, y, z, weight) {
+    if (!joint?.parent || end?.parent !== joint) return;
+    // Both directions in the parent's frame. Rotating about the shortest
+    // arc preserves the segment length and the animated twist of the wrist.
+    joint.parent.getWorldQuaternion(parentInv).invert();
+    root.getWorldQuaternion(gripRotation);
+    handAxis.set(x, y, z).normalize().applyQuaternion(gripRotation).applyQuaternion(parentInv);
+    gripAxis.copy(end.position).normalize().applyQuaternion(joint.quaternion);
+    alignHand.setFromUnitVectors(gripAxis, handAxis);
+    joint.quaternion.premultiply(qTmp.identity().slerp(alignHand, weight));
+  }
+  const leftRest = lHand?.position.clone();
+  let repositioned = false;
 
   // Exact FK-verified Shot 2 (`20.0s`, f_22.jpg) Gríma right-arm drop: lowers candle cleanly BELOW Shot 2 frame (y > 105%)!
   const SHOT2_Q_RARM  = new THREE.Quaternion(-0.001552,  0.000000, -0.009064, 0.999958);
@@ -3309,7 +3591,40 @@ function createCharacterController(root, animations, isSaruman) {
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
   const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
+  let armsW = 0, rightW = 0;
   return {
+    // Solve contact after the body and arm tracks have set the final
+    // elbow height, then fit cloth to the corrected wrists.
+    finishPose(t) {
+      // Tracking can bring the ferrule a few cm below the floor. Lift the
+      // whole arm around the shoulder and preserve the hand's world rotation,
+      // so neither the staff nor the wrist slides through the closed fist.
+      if (rArm?.parent && rFore && rHand && hands) {
+        rHand.updateWorldMatrix(true, false);
+        foot.copy(staffFoot).applyMatrix4(rHand.matrixWorld);
+        // Ease onto the floor over the last 14 mm of clearance. Both
+        // value and slope meet the free and planted cases at the endpoints.
+        const depth = LEDGE_Y + 0.001 - foot.y;
+        const raise = Math.abs(depth) < 0.014 ? (depth + 0.014) ** 2 / 0.056 : depth;
+        if (raise > 0) {
+          rHand.getWorldQuaternion(gripRotation);
+          rArm.getWorldPosition(pivot);
+          lever.setFromMatrixPosition(rHand.matrixWorld).sub(pivot);
+          const reach = Math.hypot(lever.x, lever.z);
+          const turn = Math.min(0.24, raise / Math.max(0.05, reach));
+          rArm.parent.getWorldQuaternion(parentInv).invert();
+          handAxis.crossVectors(lever, Y_AXIS).normalize().applyQuaternion(parentInv);
+          rArm.quaternion.premultiply(alignHand.setFromAxisAngle(handAxis, turn));
+          rFore.getWorldQuaternion(parentInv).invert();
+          rHand.quaternion.multiplyQuaternions(parentInv, gripRotation);
+        }
+      }
+      releaseCandleGrip?.pose?.(t);
+      hands?.placeHand?.(t, LEDGE_Y, 27.24);
+      const walkDrape = 1 - ramp(t, 14.25, 15.0);
+      shoulderPull.value.set(armsW, rightW);
+      robe?.update(root, armsW, rightW, walkDrape, t - 53.84, trainPoints);
+    },
     dispose() {
       mixer.stopAllAction();
       mixer.uncacheRoot(root);
@@ -3319,15 +3634,19 @@ function createCharacterController(root, animations, isSaruman) {
         tearTrailMesh.material.dispose();
         tearMesh.material.dispose();
       }
+      releaseCandleGrip?.();
+      hands?.dispose();
+      robe?.dispose();
       gaze?.dispose();
       mouth?.dispose();
     },
-    update(t, animT, performanceTrack) {
+    update(t, animT, performanceTrack, clothTime = animT ?? t) {
       const liveT = animT ?? t;
       // Both paths taper to zero speed at their own balcony marks.
       let walkW = 0;
       let distTraveled = 0;
       let torsoTurn = 0;
+      let followYaw = 0;
       let grimaHeadRightTurn = 0;
       let grimaShot2W = 0;
       let grimaShot9W = 0;
@@ -3336,7 +3655,7 @@ function createCharacterController(root, animations, isSaruman) {
           const w = sampleHeroWalk(t, isSaruman);
           root.position.set(w.x, LEDGE_Y, w.z);
           root.rotation.y = walkYaw(t, w);
-          walkW = smooth(clamp01((w.speed - 0.06) / 0.45));
+          walkW = 1 - ramp(t, 14.32, 14.70);
           distTraveled = w.dist;
         } else {
           root.position.set(...SARUMAN_BALC);
@@ -3345,18 +3664,19 @@ function createCharacterController(root, animations, isSaruman) {
         }
       } else {
         // The listener turns at the waist and then lifts his gaze.
-        grimaShot2W = ramp(t, 18.55, 18.85) * (1.0 - ramp(t, 21.95, 22.25));
+        grimaShot2W = ramp(t, 18.55, 18.85) * (1.0 - ramp(t, 21.84, 22.14));
         grimaShot9W = ramp(t, 55.55, 55.90) * (1.0 - ramp(t, 58.65, 59.05));
         const cuRightTurn = Math.max(grimaShot2W, grimaShot9W);
         // Eyes lead the head as the listener turns towards the speaker.
         const follow = ramp(t, 28.35, 29.12) * (1 - ramp(t, 30.30, 30.85));
+        followYaw = follow * (0.60 + 0.14);
         grimaHeadRightTurn = grimaShot2W * 0.18 + grimaShot9W * 0.20 + follow * 0.60;
 
         if (t < followerWalk.tEnd) {
           const w = sampleHeroWalk(t, isSaruman);
           root.position.set(w.x, LEDGE_Y, w.z);
           root.rotation.y = walkYaw(t, w);
-          walkW = smooth(clamp01((w.speed - 0.08) / 0.44));
+          walkW = 1 - ramp(t, 14.52, 14.95);
           distTraveled = w.dist;
         } else {
           root.position.set(...GRIMA_BALC);
@@ -3378,6 +3698,11 @@ function createCharacterController(root, animations, isSaruman) {
         groomTravel.set(0, 0, 0);
       }
 
+      if (repositioned) {
+        rHand.position.copy(handRest);
+        repositioned = false;
+      }
+      if (hands && lHand) lHand.position.copy(leftRest);
       // Sample both clips before applying the stance correction.
       mixer.stopAllAction();
       if (idleAct && idleClip) {
@@ -3396,21 +3721,22 @@ function createCharacterController(root, animations, isSaruman) {
       mixer.update(0);
       // Turn from the waist once both feet have settled at the rail.
       if (spine && torsoTurn) spine.quaternion.premultiply(qTmp.setFromAxisAngle(Y_AXIS, torsoTurn));
-      const approach = isSaruman ? ramp(t, 21.94, 22.76) * (1 - ramp(t, 30.30, 30.75)) : 0;
+      const approach = isSaruman ? ramp(t, 21.48, 22.14) * (1 - ramp(t, 30.75, 31.45)) : 0;
       root.position.z += railStep * approach;
       if (hips) hips.position.y = hipRestY;
-      if ((walkAct && t < walk.tEnd) || approach > 0) holdStance(distTraveled, walkW, approach);
+      if ((walkAct && walkW > 0) || approach > 0) holdStance(distTraveled, walkW, approach);
 
       // The replacement groom is attached to Head. The old HairBack
       // track only drove hidden cards. Delay the cloth behind the shoulders.
       const stride = distTraveled * (2 * Math.PI / strideLen);
       const sway = Math.sin(stride) * walkW;
       const breeze = ramp(t, 11.8, 13.8);
+      sampleTrain?.(t, trainPoints);
       drape.value.set(
-        0.038 * Math.sin(stride - 1.15) * walkW - breeze * (0.024 + 0.015 * Math.sin(liveT * 2.1)),
-        -0.033 * walkW - breeze * (0.021 + 0.010 * Math.sin(liveT * 3.1 + 0.5)),
-        liveT + (isSaruman ? 0 : 0.43),
-        Math.min(1, walkW * 0.86 + breeze * (0.71 + 0.24 * Math.sin(liveT * 1.15))),
+        (robe ? 0.009 : 0.038) * Math.sin(stride - 1.15) * walkW - breeze * (0.024 + 0.015 * Math.sin(clothTime * 2.1)),
+        (robe ? -0.009 : -0.033) * walkW - breeze * (0.021 + 0.010 * Math.sin(clothTime * 3.1 + 0.5)),
+        clothTime + (isSaruman ? 0 : 0.43),
+        Math.min(1, walkW * 0.86 + breeze * (0.71 + 0.24 * Math.sin(clothTime * 1.15))),
       );
       if (spine01 && walkW > 0) {
         spine01.rotateY(0.045 * sway);
@@ -3427,7 +3753,7 @@ function createCharacterController(root, animations, isSaruman) {
 
       // 3. Exact Audio-Locked 52-ARKit FACS Lip-Sync + Living Micro-Expressions + Skeletal Articulation!
       const vis = evalDialogueVisemes(t, isSaruman, liveT);
-      performanceTrack?.apply(t, vis);
+      performanceTrack?.apply(t, vis, lipSolver);
       if (spine01 && vis.breathRise > 0.0005) {
         // Subtle living breathing chest rise (deepening on pre-shout inhale!)
         spine01.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, -vis.breathRise));
@@ -3436,19 +3762,18 @@ function createCharacterController(root, animations, isSaruman) {
         jaw.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, vis.jawAngle));
       }
       if (head) {
-        if (Math.abs(vis.headNod) > 0.001) {
-          head.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, vis.headNod));
-        }
-        // In Gríma Shots 2 & 9, apply the dedicated +0.26 rad right head turn (total +0.42 rad with root!)
-        // and prevent eye-saccade head tracking from cancelling it!
-        if (!isSaruman && grimaHeadRightTurn > 0.001) {
-          head.quaternion.multiply(qTmp.setFromAxisAngle(Y_AXIS, grimaHeadRightTurn + vis.headTurn));
-        } else {
-          head.quaternion.multiply(qTmp.setFromAxisAngle(Y_AXIS, vis.gazeX * 0.09 + vis.headTurn));
-        }
+        // Tracked pitch is relative to the shot median. The balcony
+        // camera is below the rail and both actors look down at the ranks.
+        const twoShot = ramp(t, 21.91, 22.14) * (1 - ramp(t, 30.75, 31.16));
+        head.rotateX(twoShot * (isSaruman ? 0.21 : 0.145));
+        head.rotateX(vis.headNod);
+        // Fade out the gaze contribution as the listener turns. Cutting
+        // it on the first frame of the turn produced a visible yaw snap.
+        const gazeTurn = vis.gazeX * 0.09 * (1 - ramp(grimaHeadRightTurn, 0, 0.08));
+        head.rotateY(grimaHeadRightTurn + vis.headTurn + gazeTurn);
       }
       // Drive optional eyeball bones cleanly if present on upgraded GLBs
-      if (leftEyeBone && rightEyeBone) {
+      if (!gaze && leftEyeBone && rightEyeBone) {
         const eyeYaw = vis.gazeX * 0.22;
         const eyePitch = -vis.gazeY * 0.16;
         leftEyeBone.quaternion.multiply(qTmp.setFromAxisAngle(Y_AXIS, eyeYaw));
@@ -3479,10 +3804,10 @@ function createCharacterController(root, animations, isSaruman) {
         // The staff is skinned to the palm. Counter-rotate the wrist so
         // the shaft stays steady as the elbow lifts on the spoken accents.
         if (rArm && rFore && rHand) {
-          const carry = 1 - ramp(t, 53.76, 54.04);
+          const carry = 1 - raiseStaff(t);
           const lift = (0.5 - 0.5 * Math.cos(stride)) * walkW;
           const accent = 1.20 * ramp(t, 1.18, 1.92) * (1 - ramp(t, 2.25, 3.28))
-            + 0.63 * ramp(t, 52.14, 52.85) * (1 - ramp(t, 53.55, 54.04))
+            + 0.63 * ramp(t, 52.14, 52.85) * (1 - ramp(t, 53.55, 53.84))
             + 0.87 * ramp(t, 58.60, 59.46) * (1 - ramp(t, 62.94, 63.86));
           rHand.getWorldQuaternion(gripRotation);
           rArm.rotateY(0.057 * carry);
@@ -3496,45 +3821,16 @@ function createCharacterController(root, animations, isSaruman) {
           rHand.rotateZ(-0.056 * ramp(t, 34.3, 35.86) * (1 - ramp(t, 38.42, 39.8)));
         }
 
-        // Lift the forearm first, ease the wrist down to the inner rim and
-        // release it before stepping back. The rim top is 0.96 m above the floor.
-        const gestW = ramp(t, 22.06, 22.60) * (1 - ramp(t, 30.25, 30.75));
-        const land = ramp(t, 23.55, 24.85);
-        const contact = ramp(t, 24.35, 24.85) * (1 - ramp(t, 30.02, 30.34));
-        if (gestW > 0 && lArm && lFore) {
-          for (let i = 0; i < gestureBones.length; i++) {
-            const joint = gestureBones[i];
-            if (!joint) continue;
-            qTmp.copy(offerPose[i]).slerp(restPose[i], land);
-            joint.quaternion.multiply(qTmp.slerp(neutralPose, 1 - gestW));
-          }
-          // Let the first finger to touch stop the forearm. The lower
-          // finger changes as the shoulders shift with each breath.
-          if (contact > 0 && lHand) {
-            lFore.getWorldPosition(elbow);
-            lHand.updateWorldMatrix(true, false);
-            let correction = 0.36;
-            for (const pad of fingertips) {
-              finger.copy(pad).applyMatrix4(lHand.matrixWorld).sub(elbow);
-              const radius = Math.max(Math.hypot(finger.y, finger.z), 1e-5);
-              const target = clampNum((LEDGE_Y + 0.96 - elbow.y) / radius, -1, 1);
-              correction = Math.min(correction, Math.atan2(finger.y, finger.z) - Math.asin(target));
-            }
-            lFore.getWorldQuaternion(elbowRotation);
-            elbowAxis.copy(X_AXIS).applyQuaternion(elbowRotation.invert());
-            lFore.quaternion.multiply(qTmp.setFromAxisAngle(elbowAxis, Math.max(-0.36, correction) * contact));
-          }
+        // The clavicle rolls forward as the palm reaches the coping.
+        // Keep some bend in the elbow as the head moves on the last line.
+        const reachRail = ramp(t, 23.4, 24.5) * (1 - ramp(t, 30.75, 31.45));
+        if (lShoulder && reachRail) {
+          lShoulder.rotateZ(-0.36 * reachRail);
+          lShoulder.rotateX(-0.12 * reachRail);
         }
 
-        // Shot 8 (54.8s, p3_04.jpg): BOTH ARMS RAISED HIGH & NARROW (~148° regal narrow V-triumph straight up
-        // past his ears, hands cropping cleanly off top edge!) strictly inside Shot 8 (`53.84s – 56.20s`,
-        // NEVER spilling into Shot 7!), using clavicle lift on LeftShoulder/RightShoulder (zero torn sleeves!).
-        const armsW = ramp(t, 53.84, 54.28) * (1 - ramp(t, 55.70, 56.20));
-        const rightW = ramp(t, 53.89, 54.36) * (1 - ramp(t, 55.70, 56.14));
-        const hideStaff = t >= 53.84 && t <= 55.76;
-        for (let i = 0; i < staffMeshes.length; i++) {
-          staffMeshes[i].visible = !hideStaff;
-        }
+        armsW = balconyLift(t, false);
+        rightW = balconyLift(t, true);
         if (armsW > 0) {
           if (spine01) spine01.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, -0.10 * armsW));
           if (lShoulder) lShoulder.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_LSH, armsW));
@@ -3542,9 +3838,40 @@ function createCharacterController(root, animations, isSaruman) {
           if (lArm) lArm.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_LARM, armsW));
           if (lFore) lFore.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_LFORE, armsW));
           if (rArm) rArm.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_RARM, rightW));
-          if (rFore) rFore.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_RFORE, rightW));
+          // The right elbow starts bent around a vertical grip. Straighten
+          // it early so the hand follows the outward arc of the sleeve.
+          const release = rightW * (1.35 - 0.35 * rightW);
+          if (rFore) rFore.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_RFORE, release));
+          // The elbows lead the lift, with the wrists drawing back in
+          // above them. The right, loaded side opens a little later.
+          const rise = ramp(t, 53.84, 54.26);
+          const reach = ramp(t, 53.90, 54.54);
+          const leftFit = ramp(armsW, 0.08, 0.94);
+          const rightFit = ramp(rightW, 0.08, 0.94);
+          aimSegment(lArm, lFore, 0.72 - 0.14 * rise, 0.48 + 0.16 * rise, 0.20, leftFit);
+          aimSegment(lFore, lHand, -0.33 + 0.19 * rise, 0.92, 0.25, leftFit);
+          aimSegment(rArm, rFore, -0.88 + 0.09 * reach, 0.54 + 0.06 * reach, 0.09, rightFit);
+          aimSegment(rFore, rHand, 0.035 - 0.12 * reach, 0.96, 0.06, rightFit);
           if (lHand) lHand.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_LHAND, armsW));
-          if (rHand) rHand.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_RHAND, rightW));
+          if (rHand) {
+            rHand.quaternion.multiply(qTmp.identity().slerp(SHOT8_Q_RHAND, release));
+            if (rightW && rFore && rHand.parent === rFore) {
+              // As the fist clears the shoulder the shaft sweeps out above
+              // the hanging sleeve. Aim in actor space so a turn of the
+              // whole character carries both ends of the staff with him.
+              const tilt = 0.42 * rightW + 0.98 * ramp(rightW, 0.27, 1);
+              handAxis.set(Math.sin(tilt), Math.cos(tilt), -0.16 * rightW).normalize();
+              root.getWorldQuaternion(gripRotation);
+              rFore.getWorldQuaternion(parentInv).invert();
+              handAxis.applyQuaternion(gripRotation).applyQuaternion(parentInv);
+              gripAxis.copy(staffUp).applyQuaternion(rHand.quaternion);
+              alignHand.setFromUnitVectors(gripAxis, handAxis);
+              pivot.copy(seam).applyQuaternion(rHand.quaternion).add(rHand.position);
+              rHand.quaternion.premultiply(qTmp.identity().slerp(alignHand, ramp(rightW, 0, 0.10)));
+              rHand.position.copy(pivot).sub(gripAxis.copy(seam).applyQuaternion(rHand.quaternion));
+              repositioned = true;
+            }
+          }
         }
       } else {
         // Gríma balcony posture (f_22.jpg, f_23.jpg & p3_06.jpg): hunched slightly forward peering past Saruman;
@@ -3555,6 +3882,13 @@ function createCharacterController(root, animations, isSaruman) {
         if (balcHunchW > 0) {
           if (spine01) spine01.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, 0.08 * balcHunchW));
           if (head) head.quaternion.multiply(qTmp.setFromAxisAngle(X_AXIS, -0.05 * balcHunchW));
+          // The idle clip folds the free hand across the chest. No
+          // palm is visible to track here, so let the sleeve hang beside
+          // the waist, keeping the candle arm independent.
+          if (lFore && lHand) {
+            aimSegment(lFore, lHand, 0.21, -1, 0.10, balcHunchW);
+            lHand.quaternion.slerp(neutralPose, 0.5 * balcHunchW);
+          }
           const restArmW = balcHunchW * (1.0 - Math.max(grimaShot2W, grimaShot9W));
           if (restArmW > 0) {
             if (rArm) rArm.quaternion.multiply(qTmp.setFromAxisAngle(Z_AXIS, -0.10 * restArmW));
@@ -3580,12 +3914,14 @@ function createCharacterController(root, animations, isSaruman) {
           head.quaternion.multiply(qTmp.setFromAxisAngle(Y_AXIS, Math.sin(liveT * 2.1) * 0.018 * vis.shockW));
         }
         if (tearPath) {
-          const visible = t >= 55.82 && t <= 59.0;
+          const visible = t >= 55.71 && t < 58.84;
           tearMesh.visible = visible;
-          tearTrailMesh.visible = visible && t > 55.98;
+          tearTrailMesh.visible = visible && t > 56.68;
           if (visible) {
-            const travel = clamp01((t - 55.92) / 2.80) ** 1.12;
-            const scale = 0.50 * ramp(t, 55.82, 56.25);
+            // Pool against the lower lid before the drop breaks free.
+            // Derive both the drop and the wet track from the same seek.
+            const travel = tearTravel(t);
+            const scale = 0.53 * ramp(t, 56.32, 57.13);
             tearPath.getPointAt(travel, tearBone.position);
             tearBone.position.addScaledVector(tearOffset, -scale);
             tearBone.scale.setScalar(Math.max(0.001, scale));
@@ -3599,7 +3935,7 @@ function createCharacterController(root, animations, isSaruman) {
       gaze?.update(w);
       mouth?.update(w);
       lidOpening?.set(1 - w.eyeBlinkLeft, 1 - w.eyeBlinkRight);
-      mouthLight.value = lerp(0.28, 1, ramp(w.jawOpen + w.mouthUpperUpLeft * 0.55, 0.08, 0.34));
+      mouthLight.value = lerp(0.46, 1, ramp(w.jawOpen + w.mouthUpperUpLeft * 0.55, 0.04, 0.28));
       if (morphBindings.length > 0) {
         for (let b = 0; b < morphBindings.length; b++) {
           const { influences, slots } = morphBindings[b];
@@ -3639,6 +3975,7 @@ function createCharacterController(root, animations, isSaruman) {
         jawOpen: w.jawOpen ?? 0,
         shoutW: vis.shoutW,
         shockW: vis.shockW,
+        followYaw,
       };
     },
   };
@@ -4533,32 +4870,12 @@ function isengardDam(damStoneAlb, damStoneNrm, timberAlb, smokeTex, clock) {
 // Shared 1:1 by isengardMountains(), isengardDam() & isengardForestAndStumps()
 // so ZERO trees, stumps, fallen logs, or dam piers ever float!
 // =====================================================================
-const RIVER_ISEN_CURVE = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(622, 0, -495), // lower NE Dam spillway gorge (smooth canyon bend)
-  new THREE.Vector3(646, 0, -305), // hugs NE cliff foot outside Ring Wall beside NE River Portcullis
-  new THREE.Vector3(668, 0, -65),  // east bank outside Ring Wall (clean 96m clearance)
-  new THREE.Vector3(652, 0, 205),  // SE bank outside Ring Wall (clean 108m clearance)
-  new THREE.Vector3(555, 0, 465),  // curves around SE bastion
-  new THREE.Vector3(405, 0, 740),  // sweeps southwestward below eastern wall past logging front
-  new THREE.Vector3(255, 0, 1095), // graceful S-bend entering southern plain (cleanly east of x=0 South Causeway)
-  new THREE.Vector3(420, 0, 1540), // meanders south bordering Fangorn Forest on the east
-  new THREE.Vector3(295, 0, 2100), // distant misty horizon toward Gap of Rohan
-  new THREE.Vector3(465, 0, 2650), // horizon vanish
-]);
-// Full River Isen centerline starting directly inside the NE Great Dam plunge pool (matches isengardLandscape.mjs 1:1)
-const _RIVER_DAM_COS = Math.cos(-0.72);
-const _RIVER_DAM_SIN = Math.sin(-0.72);
-const _riverDamToWorld = (lx, lz) => new THREE.Vector3(
-  690 + lx * _RIVER_DAM_COS + lz * _RIVER_DAM_SIN,
-  0,
-  -610 - lx * _RIVER_DAM_SIN + lz * _RIVER_DAM_COS,
-);
-const RIVER_ISEN_FULL_CURVE = new THREE.CatmullRomCurve3([
-  _riverDamToWorld(0.0, 18.0),
-  _riverDamToWorld(0.0, 52.0),
-  _riverDamToWorld(-0.6, 90.0),
-  ...RIVER_ISEN_CURVE.getPoints(42),
-]);
+import {
+  DEFAULT_RIVER_ISEN_CURVE as RIVER_ISEN_CURVE, damFrame, HEADWATER_M,
+  isenFromPlungePool, riverWaterYAtDist, upstreamProfile,
+} from './isengardLandscape.mjs';
+
+const RIVER_ISEN_FULL_CURVE = isenFromPlungePool();
 const _RIVER_FULL_PTS = RIVER_ISEN_FULL_CURVE.getPoints(200);
 const RIVER_ISEN_SAMPLES = [];
 let RIVER_ISEN_TOTAL_LEN = 0;
@@ -4583,18 +4900,6 @@ for (let i = 0; i < _RIVER_FULL_PTS.length; i++) {
   ]);
 }
 
-// Monotonic River Isen water surface elevation (shared 1:1 with RiverIsenWater in isengardLandscape.mjs):
-// y = 54.0m at Dam plunge pool exit -> smooth rocky gorge cascade -> y = -0.35m across valley plain & Fangorn!
-function riverWaterYAt(u) {
-  const dist = clamp01(u) * RIVER_ISEN_TOTAL_LEN;
-  const PLUNGE_Y = 54.0;
-  const VALLEY_Y = -0.35;
-  if (dist <= 16.0) return PLUNGE_Y;
-  if (dist >= 340.0) return VALLEY_Y;
-  const t = smooth(clamp01((dist - 16.0) / 324.0));
-  return lerp(PLUNGE_Y, VALLEY_Y, t);
-}
-
 function riverIsenQuery(x, z) {
   let minD2 = 1e12;
   let bestS = 0;
@@ -4611,7 +4916,7 @@ function riverIsenQuery(x, z) {
       bestS = as + (bs - as) * t;
     }
   }
-  return { dist: Math.sqrt(minD2), s: bestS, u: clamp01(bestS / RIVER_ISEN_TOTAL_LEN) };
+  return { dist: Math.sqrt(minD2), s: bestS };
 }
 
 function riverIsenDist(x, z) {
@@ -4641,7 +4946,8 @@ function mountainHeightAt(x, z) {
   //    Located cleanly past z > 1050m so Shot 15 aerial camera (z = 920m looking -Z) & Fangorn preset stay 100% unobstructed!
   //    4a. Screen-LEFT (+X, +Z): low sweeping warm-olive / russet-brown alpine foothill ridge sloping down toward center-left
   //        (leaves a low open valley pass right behind Saruman's head!).
-  const leftRussetGate = ramp(x, 420, 1280) * ramp(z, 920, 1380) * (1.0 - ramp(z, 2350, 3200));
+  const foothillZ = z + ramp(x, 650, 1900) * (215 * Math.sin(x * .0021) + 190 * (crag - .5));
+  const leftRussetGate = ramp(x, 420, 1280) * ramp(foothillZ, 920, 1380) * (1 - ramp(foothillZ, 2350, 3200));
   const leftRussetRidge = leftRussetGate * (165 + 135 * Math.pow(clamp01((x - 520) / 1400), 1.15) + 75 * crag + 45 * peak);
 
   //    4b. Screen-RIGHT & CENTER-RIGHT (-X, +Z): MASSIVE dramatic misty blue-grey snow-dusted Methedras mountain slope
@@ -4659,7 +4965,7 @@ function mountainHeightAt(x, z) {
   // Blend into the southern pass continuously. Abrupt world-axis gates
   // left straight cliffs across the foothills in the moving balcony view.
   const southPass = ramp(z, 420, 850) * (1 - ramp(Math.abs(x), 920, 1550));
-  const eastPlain = ramp(z, 560, 880) * ramp(x, 200, 720);
+  const eastPlain = ramp(foothillZ, 500, 950) * ramp(x, 200, 720);
   const southOpen = 1 - Math.max(eastPlain * 0.78, southPass * (0.90 - 0.08 * ramp(z, 1100, 1500)));
   const baseRange = (k ** 1.25) * (95 + 580 * peak + 140 * crag) * southOpen;
   const balconyMountains = Math.max(leftRussetRidge, methedrasWall, methedrasRightShoulder);
@@ -4684,26 +4990,32 @@ function mountainHeightAt(x, z) {
   // mountain lobes can already be 70 m tall at the inner edge of the mesh.
   y = lerp(-1.5, y, ramp(d, 0, 230));
 
-  // Carve the wide NE Great Dam canyon gorge + massive 1,500m upstream alpine reservoir valley & feeder river
-  // at (+690, 48, -610, yaw = -0.72) so rocky cliffs anchor the Dam's outer wing bastions while the entire
-  // upstream Alpine Reservoir Lake (waterline y = 104m) & feeder river sit cleanly unobstructed behind the Dam!
-  const dx = x - 690, dz = z + 610;
-  const sf = Math.sin(-0.72), cf = Math.cos(-0.72);
-  const along = dx * sf + dz * cf;
-  const across = dx * cf - dz * sf;
-  if (along > -1680 && along < 480 && Math.abs(across) < 580) {
-    const upBasinW = lerp(
-      lerp(125, 340, ramp(along, -10, -480)),
-      185,
-      ramp(along, -880, -1650),
-    );
-    const basinW = along < 0 ? upBasinW : lerp(58, 86, ramp(along, 0, 260));
+  // Preserve the dam abutments and plunge pool. Upstream runs along local -Z.
+  const { along, across } = damFrame(x, z);
+  if (along > -620 && along < 480 && Math.abs(across) < 580) {
+    const basinW = along < 0 ? lerp(125, 340, ramp(along, -10, -480)) : lerp(58, 86, ramp(along, 0, 260));
     const gorgeFloor = along < -12
       ? lerp(72, 48, ramp(along, -90, -12))
       : lerp(48.0, 18.0, ramp(along, 18, 280));
     const lat = Math.exp(-((across / basinW) ** 2) * 1.55);
-    const lon = ramp(along, -1660, -1350) * (1 - ramp(along, 340, 470));
-    y = lerp(y, Math.min(y, gorgeFloor), lat * lon);
+    y = lerp(y, Math.min(y, gorgeFloor), lat * ramp(along, -620, -420) * (1 - ramp(along, 340, 470)));
+  }
+
+  const upstream = -along;
+  if (upstream > 140 && upstream < HEADWATER_M + 240 && Math.abs(across) < 1300) {
+    const { center, halfWidth, waterY } = upstreamProfile(upstream);
+    const bank = Math.abs(across - center) - halfWidth;
+    // A broad submerged bed spans the outer grid cells. Raise both banks even
+    // where the valley crosses a low saddle, then blend back into the ridges.
+    const depth = lerp(32, 16, ramp(upstream, 900, 1950));
+    // Continue the glacial valley walls up to the saddle on both sides.
+    const shoulder = ramp(upstream, 1450, 3200) * ramp(bank, 36, 220);
+    const rim = waterY + depth - 3 + erosion * 8 + shoulder * (68 + 95 * crag);
+    const bed = waterY - depth + 36 * ramp(upstream, HEADWATER_M - 280, HEADWATER_M - 60);
+    const channel = lerp(bed, rim, ramp(bank, -64, 64));
+    const cut = ramp(upstream, 140, 420) * (1 - ramp(upstream, HEADWATER_M, HEADWATER_M + 240))
+      * (1 - ramp(bank, 65, 310));
+    y = lerp(y, channel, cut);
   }
 
   // Carve a continuous two-tier U-shaped River Isen valley & incised riverbed channel
@@ -4712,7 +5024,7 @@ function mountainHeightAt(x, z) {
     const q = riverIsenQuery(x, z);
     const damGate = ramp(along, -6, 12);
     if (q.dist < 235 && damGate > 0.001) {
-      const wY = riverWaterYAt(q.u);
+      const wY = riverWaterYAtDist(q.s);
       // Deep riverbed floor: 4.8m below waterY across the open valley (+4.6m deeper in the steep gorge cascade)
       const gorgeExtra = lerp(4.6, 0.0, ramp(q.s, 220, 380));
       const bedY = wY - (4.8 + gorgeExtra);
@@ -5113,16 +5425,85 @@ function ridged(x, y, octaves) {
 
 export function pitWalls() { return isengardMountains(); }
 
+// Blend into the continent, preserving the upper river on the northeast ridge.
+function valleyHeight(x, z, apron) {
+  const radius = Math.hypot(x, z);
+  const y = mountainHeightAt(x, z);
+  if (radius < 2280) return southPassHeight(x, z, y);
+  // Follow the bends, including the banks. A radial blend alone pulls the
+  // banks below the waterline where the river crosses the outer apron.
+  const { along, across } = damFrame(x, z);
+  const upstream = -along;
+  let preserve = 0;
+  if (upstream > 600 && upstream < HEADWATER_M + 620) {
+    const { center, halfWidth } = upstreamProfile(upstream);
+    preserve = (1 - ramp(Math.abs(across - center) - halfWidth, 230, 780))
+      * ramp(upstream, 600, 1080) * (1 - ramp(upstream, HEADWATER_M + 120, HEADWATER_M + 620));
+  }
+  const edge = ramp(radius, 2280, 4900) * (1 - preserve);
+  const surface = edge > 0 ? lerp(y, sampleMiddleEarth(x, z, apron).y - 36 * edge, edge) : y;
+  return southPassHeight(x, z, surface);
+}
+
+// The stretched mountain grid spans tens of metres per cell upstream.
+// Interpolate the actual PlaneGeometry triangles, including their diagonal.
+export function valleySampler(geometry) {
+  const p = geometry.attributes.position;
+  const stride = geometry.parameters.widthSegments + 1;
+  function cell(value) {
+    let lo = 0, hi = stride - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (value < p.getX(mid)) hi = mid;
+      else lo = mid;
+    }
+    return lo;
+  }
+  return (x, z) => {
+    if (Math.max(Math.abs(x), Math.abs(z)) > p.getX(stride - 1)) return -Infinity;
+    const i = cell(x), j = cell(z), k = j * stride + i;
+    const u = (x - p.getX(i)) / (p.getX(i + 1) - p.getX(i));
+    const v = (z - p.getX(j)) / (p.getX(j + 1) - p.getX(j));
+    if (u + v <= 1) return p.getY(k) * (1 - u - v) + p.getY(k + 1) * u + p.getY(k + stride) * v;
+    return p.getY(k + stride + 1) * (u + v - 1)
+      + p.getY(k + 1) * (1 - v) + p.getY(k + stride) * (1 - u);
+  };
+}
+
+// Prepare once on entry to free flight. Keep the local riverbed and detailed
+// relief, but sample the same regional palette as the surrounding clipmap.
+function prepareValleyBiomes(geometry) {
+  const { position, normal } = geometry.attributes;
+  const colors = new Float32Array(position.count * 3);
+  const biomes = new Float32Array(position.count * 4);
+  const canopy = new Float32Array(position.count);
+  const sample = {};
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i);
+    sampleMiddleEarth(x, z, sample);
+    sample.y = position.getY(i);
+    sample.isWater = false; // Water follows the carved channel on its own mesh.
+    const ny = normal.getY(i);
+    const slope = Math.hypot(normal.getX(i), normal.getZ(i)) / Math.max(.001, ny);
+    canopy[i] = sample.forest;
+    shadeVertex(colors, i * 3, biomes, i * 4, x, z, sample, slope);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setAttribute('aBiome', new THREE.BufferAttribute(biomes, 4));
+  geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 1));
+}
+
 function isengardMountains(earthAlb, alpineAlb, clock, alpineNrm) {
   const N = 224;
   const reach = 5200;
+  const apron = {};
   const geometry = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2);
   const p = geometry.attributes.position;
   const spread = (u) => Math.sign(u) * (Math.abs(u) * 0.45 + Math.abs(u) ** 2.6 * 3.5) / 3.95 * reach;
 
   for (let i = 0; i < p.count; i++) {
     const x = spread(p.getX(i)), z = spread(p.getZ(i));
-    const y = mountainHeightAt(x, z);
+    const y = valleyHeight(x, z, apron);
     p.setXYZ(i, x, y, z);
   }
   geometry.computeVertexNormals();
@@ -5244,7 +5625,6 @@ function isengardMountains(earthAlb, alpineAlb, clock, alpineNrm) {
   rock.emissiveNode = mtnAerialCol.mul(mtnFogAmt);
   const mesh = new THREE.Mesh(geometry, rock);
   mesh.receiveShadow = false;
-  mesh.frustumCulled = false;
   return mesh;
 }
 
@@ -5871,7 +6251,7 @@ function graded(renderer, scene, camera, clock, ending, edge) {
   // Avoid multisampling every colour and depth attachment before postprocessing.
   const scenePass = pass(scene, camera, { samples: 0 });
   const bars = uniform(0.5), aspect = uniform(1);
-  const focus = uniform(10), blur = uniform(0);
+  const focus = uniform(10), blur = uniform(0), portrait = uniform(0);
   const daylightVeil = uniform(0), balance = uniform(new THREE.Vector3(1, 1, 1));
   const sunUV = uniform(new THREE.Vector2(0.5, 0.65));
   const rayStrength = uniform(0.0);
@@ -5883,18 +6263,24 @@ function graded(renderer, scene, camera, clock, ending, edge) {
   // Use true WGSL dynamic branching (`If`) so wide shots & Free Camera skip ALL 24 DOF fetches
   // AND skip god-ray loops when facing away from the sky break! (6x fewer post-FX reads/pixel!)
   const postFn = Fn(() => {
-    const baseCol = picture.sample(screenUV).rgb;
+    const centreSample = picture.sample(screenUV);
+    const baseCol = centreSample.rgb;
+    const throughHair = clamp(centreSample.a.add(1), 0, 1);
     const lens = baseCol.toVar();
 
     If(blur.greaterThan(0.0002), () => {
       const here = far(screenUV);
-      const size = circle(here);
+      // The depth buffer sees the distant landscape between the fibres.
+      // Restrict background defocus to the transmitted part of that pixel.
+      const size = circle(here).mul(throughHair);
       If(size.greaterThan(0.0004), () => {
         const taps = 8;
         const spin = hash(uint(screenCoordinate.x).add(uint(screenCoordinate.y).mul(uint(4099)))).mul(2 * Math.PI);
         const sc = vec2(spin.cos(), spin.sin());
-        const sum = vec3(0).toVar();
-        const weight = float(0).toVar();
+        // The pixel that generated this circle of confusion always belongs
+        // to it. Keep a centre sample when every neighbour is in front.
+        const sum = vec3(baseCol).toVar();
+        const weight = float(1).toVar();
         for (let i = 0; i < taps; i++) {
           const a = i * 2.39996, r = Math.sqrt((i + 0.5) / taps);
           const ox = Math.cos(a) * r, oy = Math.sin(a) * r;
@@ -5930,13 +6316,20 @@ function graded(renderer, scene, camera, clock, ending, edge) {
     // The fire material already supplies the wide halo. Reconstruct only
     // the bright core here. Sparse screen-relative taps duplicated the
     // entire flame up to 42 pixels away at 1080p, further still at 4K.
-    const texel = vec2(1.35, 0.85).div(THREE.TSL.viewportSize);
+    // Reuse the bloom taps for subpixel hair and catchlight coverage.
+    const texel = mix(vec2(1.35, 0.85), vec2(0.70), portrait).div(THREE.TSL.viewportSize);
+    const neighbours = vec3(0).toVar();
     const bloom = vec3(0).toVar();
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
       const bs = picture.sample(screenUV.add(texel.mul(vec2(x, y)))).rgb;
+      neighbours.addAssign(bs.min(3.5));
       const bl = dot(bs, vec3(0.2126, 0.7152, 0.0722));
       bloom.addAssign(bs.min(4).mul(smoothstep(0.92, 2.0, bl)));
     }
+
+    // Keep defocused regions on their own depth-filtered image.
+    const inFocus = float(1).sub(smoothstep(0.00035, 0.0015, circle(far(screenUV))));
+    lens.assign(mix(lens, neighbours.mul(.25), portrait.mul(inFocus).mul(.34)));
 
     // 3. Subtle anamorphic edge chromatic aberration
     const centre = screenUV.sub(0.5);
@@ -5949,7 +6342,10 @@ function graded(renderer, scene, camera, clock, ending, edge) {
     const litLens = abLens.add(bloom.mul(0.068)).add(godRays);
     const exposed = litLens.mul(balance).toVar();
     If(daylightVeil.greaterThan(0.001), () => {
-      const throughArch = smoothstep(12.0, 32.0, far(screenUV)).mul(daylightVeil);
+      // Opaque surfaces supply depth, silver strands preserve the fraction
+      // of the distant view visible between them in the scene target alpha.
+      const throughArch = smoothstep(12.0, 32.0, far(screenUV)).mul(daylightVeil)
+        .mul(throughHair);
       exposed.assign(mix(exposed, vec3(0.74, 0.83, 0.84), throughArch.mul(0.69)));
     });
     const out = renderOutput(vec4(exposed.mul(1.06), 1));
@@ -5985,13 +6381,18 @@ function graded(renderer, scene, camera, clock, ending, edge) {
   const sunWorld = new THREE.Vector3();
   const camFwd = new THREE.Vector3();
   return {
-    lens(distance, amount) { focus.value = distance; blur.value = amount; },
-    expose(veil, chamber, turn) {
+    lens(distance, amount, close) {
+      focus.value = distance;
+      blur.value = amount;
+      portrait.value = close;
+    },
+    expose(veil, chamber, turn, filmTime) {
       daylightVeil.value = veil;
-      // Cooler adaptation during the walk, releasing smoothly into daylight.
-      const walk = turn * (1 - ramp(clock.value, 8.0, 10.7));
-      balance.value.set(1 - chamber * (0.22 + 0.43 * walk),
-        1 - chamber * (0.09 + 0.25 * walk), 1 - chamber * (0.06 + 0.20 * walk));
+      // Keep the walk's white balance on the shot timeline even when the
+      // environment clock keeps running through pauses and seeks.
+      const walk = turn * (1 - ramp(filmTime, 8.0, 10.7));
+      balance.value.set(1 - chamber * (0.09 + 0.14 * walk),
+        1 - chamber * (0.10 + 0.11 * walk), 1 - chamber * (0.02 + 0.07 * walk));
     },
     dispose() { fastPipeline.dispose(); pipeline.dispose(); },
     renderFast() { fastPipeline.render(); },

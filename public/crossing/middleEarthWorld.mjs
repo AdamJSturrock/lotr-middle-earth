@@ -3,12 +3,12 @@
 // Mounts directly inside muster.mjs's single Three.js WebGPU scene:
 //   - 1 unit = 1 meter, origin (0, 0, 0) = HD Isengard
 //   - Streams HD triplanar continent terrain asynchronously via middleEarthStream.mjs
-//     (with zero-seam core cutout around HD Isengard, r < 1,700 m..3,400 m)
+//     (continuous ground beneath the Isengard valley)
 //   - Streams on-demand HD landmarks strictly within renderDistM:
 //       Minas Tirith (+ Rammas Echor), Osgiliath (+ Great Bridge & Dome of Stars),
 //       Minas Morgul, Mount Doom (+ lava caldera & 5,500m volcanic ash plume),
 //       Barad-dûr (+ Eye of Sauron), Helm's Deep, Edoras, Black Gate
-//   - Streams lightweight instanced regional conifer & broadleaf woodlands around camera
+//   - Streams terrain-rooted regional groves with angular impostors around the camera
 //   - Provides 1:1 Return of the King cinema camera poses (including 'minas-tirith-mordor')
 //   - Hides/suspends cleanly during isFilmMode === true so 1:1 Isengard film shots stay untouched.
 
@@ -17,7 +17,6 @@ import {
   WORLD_KM_TO_M,
   WORLD_PLACES,
   atlasToWorld,
-  worldToAtlas,
   sampleMiddleEarth,
   buildMiddleEarthTerrain,
 } from './middleEarthTerrain.mjs';
@@ -26,6 +25,11 @@ import {
   reflectedFire,
   socket as BARAD_EYE_SOCKET,
 } from './atlasModels.mjs';
+import { regionalTreeSites, TREE_STRIDE } from './regionalTrees.mjs';
+import { FANGORN_SPECIES } from './forestSpecies.mjs';
+import { buildRecipeForest, buildBroadleafFoliageTexture, buildConiferNeedleTexture } from './isengardLandscape.mjs';
+import { createMountainBeacons } from './mountainBeacons.mjs';
+import { createIsenFord, rampFoot, roadCoverage } from './musterRoad.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
 import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
 
@@ -46,9 +50,6 @@ const DEFAULT_RENDER_DIST_M = 60000;
 const MIN_RENDER_DIST_M = 20000;
 const MAX_RENDER_DIST_M = 160000;
 const ISENGARD_HD_RADIUS_M = 6200;
-const ISENGARD_HOLE_INNER_M = 1690;
-const ISENGARD_HOLE_OUTER_M = 3400;
-const WOODLAND_EXCLUDE_ISENGARD_M = 2600;
 
 function clampNum(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -83,17 +84,6 @@ function toWorldXZ(ax, az) {
   }
   const scale = WORLD_KM_TO_M || 220;
   return { x: ax * scale, z: az * scale };
-}
-
-function toAtlasXZ(wx, wz) {
-  if (typeof worldToAtlas === 'function') {
-    const p = worldToAtlas(wx, wz);
-    if (Array.isArray(p)) return { x: p[0], z: p[1] };
-    if (p && typeof p.ax === 'number') return { x: p.ax, z: p.az };
-    if (p && typeof p.x === 'number') return { x: p.x, z: p.z };
-  }
-  const scale = WORLD_KM_TO_M || 220;
-  return { x: wx / scale, z: wz / scale };
 }
 
 function sampleGroundY(wx, wz, tmp = {}) {
@@ -237,7 +227,7 @@ function createVolcanicTurbulenceTex() {
 // =====================================================================
 
 function createContinentTerrainMaterial({
-  clock,
+  clock, trace,
   alpineAlb,
   alpineNrm,
   earthAlb,
@@ -269,94 +259,116 @@ function createContinentTerrainMaterial({
   const triW0 = max(nAbs.sub(0.22), float(0.001)).pow(4.0);
   const triW = triW0.div(triW0.x.add(triW0.y).add(triW0.z));
 
-  // Zero-seam transition at Isengard (r < 3,400 m):
-  //   - Core hole mask discards fragments inside r < 1,690 m so HD Isengard sits cleanly with ZERO Z-fighting.
-  //   - Smooth skirt tuck gently depresses the rim between 1,700 m and 3,400 m beneath isengardMountains' outer apron.
-  const rIsen = length(positionWorld.xz);
-  const isenSkirt = smoothstep(float(ISENGARD_HOLE_OUTER_M), float(ISENGARD_HOLE_INNER_M), rIsen);
-  mat.positionNode = positionLocal.sub(vec3(0.0, isenSkirt.mul(isenSkirt).mul(65.0), 0.0));
-  mat.maskNode = rIsen.greaterThan(float(ISENGARD_HOLE_INNER_M));
-
   const { horizonCol, aerialAmt, camDist, doomPosXZ, nightU } =
     buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
 
-  // Fade fine high-frequency detail with distance so far mountains stay crisp without aliasing shimmer.
-  const microFade = smoothstep(float(14000.0), float(1800.0), camDist);
-  const macroFade = smoothstep(float(48000.0), float(6500.0), camDist);
+  // Fade fine high-frequency detail by both range and projected metres per pixel.
+  const { positionView, normalWorldGeometry: groundN, cameraViewMatrix, transformNormalByViewMatrix } = THREE.TSL;
+  const footprint = length(positionView.fwidth());
+  const microFade = smoothstep(900, 3800, camDist).oneMinus().mul(smoothstep(.48, 2.6, footprint).oneMinus());
+  const macroFade = smoothstep(7500, 46000, camDist).oneMinus().mul(smoothstep(18, 105, footprint).oneMinus());
+  const steepRock = max(rockW, smoothstep(0.48, 0.82, groundN.y).oneMinus());
 
-  // 3-Axis World-Space Triplanar UV scales
-  const uvX = positionWorld.zy.mul(0.0036);
-  const uvY = positionWorld.xz.mul(0.0036);
-  const uvZ = positionWorld.xy.mul(0.0036);
+  // Bend both texture scales in the same world domain, independent of the camera
+  // and the streamed mesh. Angle the coarse tiles away from the fine grain.
+  const domain = positionWorld.xz.add(vec2(0.37, -0.61).mul(positionWorld.y));
+  const broad = mx_noise_float(domain.mul(0.0024));
+  const grain = mx_noise_float(domain.mul(0.0127).add(broad.mul(0.63)));
+  const q = positionWorld.add(vec3(broad.mul(29), grain.mul(6), broad.mul(-19).add(grain.mul(7))));
+  const rotate = (p, a, b) => vec2(p.x.mul(a).sub(p.y.mul(b)), p.y.mul(a).add(p.x.mul(b)));
+  // Project using the unperturbed vertex normals, before normal mapping.
+  const axes = varying(triW);
+  const stoneUV = q.mul(0.037);
+  const soilUV = rotate(q.xz, .081, -.063);
 
-  // Geological strata + ridged erosion crevices (always active, texture-independent baseline)
-  const ridgeA = float(1.0).sub(abs(mx_noise_float(positionWorld.mul(vec3(0.00055, 0.00095, 0.00055)))));
-  const ridgeB = float(1.0).sub(abs(mx_noise_float(positionWorld.mul(vec3(0.0024, 0.0038, 0.0024)))));
-  const strata = sin(positionWorld.y.mul(0.042).add(mx_noise_float(positionWorld.xz.mul(0.0008)).mul(5.2)))
-    .mul(0.5).add(0.5);
-  const rockAO = clamp(
-    mix(float(0.62), float(1.18), ridgeA.mul(0.55).add(ridgeB.mul(0.45)))
-      .mul(mix(float(0.86), float(1.08), strata)),
-    0.52,
-    1.22,
-  );
+  // Vertical, irregular runnels cut across the larger rock masses. No periodic
+  // height term: neighbouring walls need not share a single line of bedding.
+  const ridge = (p) => {
+    const r = abs(mx_noise_float(p)).oneMinus().max(0);
+    return r.mul(r);
+  };
+  const spur = ridge(q.mul(vec3(0.0048, 0.0032, 0.0048)));
+  const gully = ridge(q.mul(vec3(0.023, 0.011, 0.023)).add(vec3(3.1, 0, -5.4)));
+  const gullyFade = smoothstep(4, 21, footprint).oneMinus().mul(macroFade);
+  const erosion = spur.sub(0.6).mul(macroFade).mul(0.48).add(gully.sub(0.6).mul(gullyFade).mul(0.39));
 
-  // Rock triplanar PBR detail (alpineAlb + alpineNrm)
-  let rockMod = mix(float(1.0), rockAO, macroFade.mul(0.75).add(0.25));
+  // The two sRGB maps decode to mean linear luminances of 0.067 and 0.104.
+  // Centre on those measured values so detail can fade to neutral at distance.
+  const detail = (rgb, mean) => dot(rgb, vec3(0.24, 0.65, 0.11)).div(mean).sqrt().clamp(0.36, 1.85);
+  let granite = float(1);
   if (alpineAlb) {
-    const albMacro = texture(alpineAlb, uvX).rgb.mul(triW.x)
-      .add(texture(alpineAlb, uvY).rgb.mul(triW.y))
-      .add(texture(alpineAlb, uvZ).rgb.mul(triW.z));
-    const albMicro = texture(alpineAlb, uvX.mul(3.4)).rgb.mul(triW.x)
-      .add(texture(alpineAlb, uvY.mul(3.4)).rgb.mul(triW.y))
-      .add(texture(alpineAlb, uvZ.mul(3.4)).rgb.mul(triW.z));
-    const triLuma = clamp(
-      albMacro.r.mul(0.62).add(albMicro.r.mul(0.38).mul(microFade).add(float(0.38).mul(microFade.oneMinus()).mul(0.55))),
-      0.16,
-      1.15,
-    );
-    let nrmBoost = float(1.0);
-    if (alpineNrm) {
-      const nX = texture(alpineNrm, uvX.mul(2.4)).rgb.mul(2.0).sub(1.0);
-      const nY = texture(alpineNrm, uvY.mul(2.4)).rgb.mul(2.0).sub(1.0);
-      const nZ = texture(alpineNrm, uvZ.mul(2.4)).rgb.mul(2.0).sub(1.0);
-      const triN = nX.mul(triW.x).add(nY.mul(triW.y)).add(nZ.mul(triW.z));
-      nrmBoost = clamp(triN.x.mul(0.38).add(triN.y.mul(0.34)).add(0.96), 0.68, 1.28);
-    }
-    rockMod = rockMod.mul(mix(float(0.72), float(1.36), triLuma)).mul(mix(float(1.0), nrmBoost, microFade));
+    const stone = (x, y, z) => texture(alpineAlb, x).rgb.mul(axes.x)
+      .add(texture(alpineAlb, y).rgb.mul(axes.y)).add(texture(alpineAlb, z).rgb.mul(axes.z));
+    const coarse = (p) => rotate(p, 0.0042, 0.0027);
+    const face = stone(coarse(q.zy), coarse(q.xz), coarse(q.xy));
+    const chips = stone(stoneUV.zy, stoneUV.xz, stoneUV.xy);
+    granite = mix(float(1), detail(face, 0.067), macroFade.mul(0.68))
+      .mul(mix(float(1), detail(chips, 0.067), microFade.mul(0.62)));
   }
+  // At balcony distance one pixel can cover dozens of metres. The close
+  // granite maps then average to grey. Break up whole spurs with longer,
+  // vertically stretched strata in world space, fading below two pixels.
+  const alpine = smoothstep(320, 1280, positionWorld.y).mul(steepRock)
+    .mul(smoothstep(1800, 6800, camDist)).mul(smoothstep(65, 210, footprint).oneMinus());
+  const spine = ridge(q.mul(vec3(.0025, .00094, .0027)).add(vec3(4.7, 0, -1.3)));
+  const ravine = spine.sub(.58).mul(.84).add(spur.sub(.58).mul(.6).mul(macroFade));
+  const mass = ravine.mul(alpine);
+  const rockMod = vec3(0.78, 0.82, 0.87).mul(granite).mul(erosion.add(0.92).sub(mass.mul(.65)).max(.32));
 
-  // Rolling grass & mud PBR detail (earthAlb + earthNrm) for Rohan, Gondor, Pelennor, Shire
-  let earthMod = mx_noise_float(positionWorld.xz.mul(0.0016)).mul(0.16).add(0.96);
+  // Preserve the regional vertex palette under cool moss, dry tussock and soil.
+  const patch = broad.mul(macroFade).add(grain.mul(gullyFade).mul(0.63));
+  const dry = smoothstep(-.92, .92, patch.mul(.47).add(mx_noise_float(domain.mul(.00041)).mul(.84)));
+  let earthMod = mix(vec3(0.43, 0.52, 0.78), vec3(0.86, 0.69, 0.91), dry);
   if (earthAlb) {
-    const gMacro = texture(earthAlb, positionWorld.xz.mul(0.0022)).rgb;
-    const gMicro = texture(earthAlb, positionWorld.xz.mul(0.011)).rgb;
-    const gLuma = gMacro.g.mul(0.65).add(gMicro.g.mul(0.35).mul(microFade).add(float(0.35).mul(microFade.oneMinus()).mul(0.5)));
-    let eNrm = float(1.0);
-    if (earthNrm) {
-      const en = texture(earthNrm, positionWorld.xz.mul(0.0085)).rgb.mul(2.0).sub(1.0);
-      eNrm = clamp(en.x.mul(0.28).add(en.y.mul(0.28)).add(0.98), 0.78, 1.20);
-    }
-    earthMod = earthMod.mul(mix(float(0.76), float(1.26), clamp(gLuma.mul(1.35), 0.0, 1.0)))
-      .mul(mix(float(1.0), eNrm, microFade));
+    const turfUV = rotate(q.xz, .0049, -.0025).add(vec2(erosion.mul(.5), broad.mul(.37)));
+    const turf = detail(texture(earthAlb, turfUV).rgb, 0.104);
+    const soil = detail(texture(earthAlb, soilUV).rgb, 0.104);
+    const turfFade = smoothstep(430, 2150, camDist).oneMinus();
+    earthMod = earthMod.mul(mix(float(1), turf, turfFade.mul(.38)))
+      .mul(mix(float(1), soil, microFade.mul(0.64)));
   }
 
-  // Wind-swept sparkling snow detail above snowline
-  const snowDrift = mx_noise_float(positionWorld.xz.mul(vec2(0.0045, 0.014)).add(vec2(0.0, positionWorld.y.mul(0.006))));
-  const snowSparkle = smoothstep(float(0.68), float(0.95), mx_noise_float(positionWorld.mul(0.085))).mul(microFade).mul(0.22);
-  const snowMod = vec3(1.06, 1.09, 1.14).mul(snowDrift.mul(0.14).add(0.98)).add(vec3(snowSparkle));
+  // The vertex tint already contains snow. Reveal dark stone on scoured faces
+  // and let cooler, rougher drifts settle on shelves and in sheltered grooves.
+  const drift = smoothstep(-0.46, 0.49, patch.sub(erosion.mul(1.3)));
+  const shelf = smoothstep(0.52, 0.88, groundN.y.add(drift.sub(0.5).mul(0.19)));
+  const scour = smoothstep(0.46, 0.94, groundN.y.sub(ravine.mul(.48)).add(patch.mul(.15)));
+  const deposit = mix(shelf, scour, alpine).mul(drift.mul(0.38).add(0.62));
+  const snowCover = snowW.mul(deposit);
+  const powder = mix(vec3(0.52, 0.61, 0.72), vec3(0.81, 0.85, 0.88), drift)
+    .mul(mix(float(1), granite, 0.21));
+  const snowMod = mix(rockMod.mul(0.15), powder.mul(float(1).sub(alpine.mul(.22))), deposit);
+
+  // Reorient each map's tangent slopes along its actual projection axes.
+  // Project onto the terrain tangent plane so a flat map preserves the mesh normal.
+  if (alpineNrm || earthNrm) {
+    const slope = (map, p) => texture(map, p).xy.mul(2).sub(1);
+    let cliff = vec3(0);
+    if (alpineNrm) {
+      const x = slope(alpineNrm, stoneUV.zy);
+      const y = slope(alpineNrm, stoneUV.xz);
+      const z = slope(alpineNrm, stoneUV.xy);
+      cliff = vec3(0, x.y, x.x).mul(axes.x).add(vec3(y.x, 0, y.y).mul(axes.y))
+        .add(vec3(z.x, z.y, 0).mul(axes.z));
+    }
+    const soil = earthNrm ? slope(earthNrm, soilUV) : vec2(0);
+    const relief = mix(vec3(soil.x, 0, soil.y), cliff, steepRock);
+    const tangent = relief.sub(groundN.mul(dot(groundN, relief)));
+    const strength = microFade.mul(landW).mul(snowCover.mul(-0.77).add(1));
+    mat.normalNode = transformNormalByViewMatrix(groundN.add(tangent.mul(strength)), cameraViewMatrix);
+  }
 
   // Dark volcanic obsidian-basalt on Mount Doom (~92% charred basalt) + razor-thin
   // deep crimson-orange upper-cone fissures & 2 narrow sinuous lava streams (ZERO loud yellow spots!).
   const doomRel = positionWorld.xz.sub(doomPosXZ);
   const doomDist = length(doomRel);
-  const doomConeMask = smoothstep(float(4100.0), float(750.0), doomDist);
+  const doomConeMask = smoothstep(750, 4100, doomDist).oneMinus();
   const doomDir = doomRel.div(doomDist.max(1.0));
 
   // Upper cone hairline cracks strictly confined to the upper cone & crater rim
-  const upperConeZone = smoothstep(float(1450.0), float(420.0), doomDist)
+  const upperConeZone = smoothstep(420, 1450, doomDist).oneMinus()
     .mul(smoothstep(float(1450.0), float(2150.0), positionWorld.y));
-  const calderaBowl = smoothstep(float(360.0), float(130.0), doomDist);
+  const calderaBowl = smoothstep(130, 360, doomDist).oneMinus();
   const ridgeCrackA = float(1.0).sub(abs(mx_noise_float(positionWorld.xz.mul(0.0042).add(vec2(clock.mul(0.006), clock.mul(-0.004))))));
   const ridgeCrackB = float(1.0).sub(abs(mx_noise_float(positionWorld.xz.mul(0.0115).sub(vec2(clock.mul(0.008), float(4.2))))));
   const crackBreakup = smoothstep(float(-0.15), float(0.55), mx_noise_float(positionWorld.xz.mul(0.0021).add(vec2(3.1, -1.7))));
@@ -368,17 +380,17 @@ function createContinentTerrainMaterial({
   const s1Meander = mx_noise_float(vec2(s1Along.mul(0.0021), float(1.7))).mul(185.0)
     .add(mx_noise_float(vec2(s1Along.mul(0.0068), float(9.3))).mul(42.0));
   const s1Lat = dot(doomRel, vec2(-0.67, -0.74)).sub(s1Meander);
-  const stream1 = smoothstep(float(36.0), float(8.0), abs(s1Lat))
+  const stream1 = smoothstep(8, 36, abs(s1Lat)).oneMinus()
     .mul(smoothstep(float(210.0), float(430.0), s1Along))
-    .mul(smoothstep(float(2380.0), float(1350.0), doomDist));
+    .mul(smoothstep(1350, 2380, doomDist).oneMinus());
 
   const s2Along = dot(doomRel, vec2(0.32, 0.95));
   const s2Meander = mx_noise_float(vec2(s2Along.mul(0.0023), float(5.4))).mul(165.0)
     .add(mx_noise_float(vec2(s2Along.mul(0.0072), float(13.1))).mul(38.0));
   const s2Lat = dot(doomRel, vec2(-0.95, 0.32)).sub(s2Meander);
-  const stream2 = smoothstep(float(32.0), float(7.0), abs(s2Lat))
+  const stream2 = smoothstep(7, 32, abs(s2Lat)).oneMinus()
     .mul(smoothstep(float(230.0), float(460.0), s2Along))
-    .mul(smoothstep(float(2080.0), float(1220.0), doomDist));
+    .mul(smoothstep(1220, 2080, doomDist).oneMinus());
 
   const crustFlow = mx_noise_float(positionWorld.xz.mul(0.011).sub(doomDir.mul(clock.mul(0.065)))).mul(0.5).add(0.5);
   const streamHeat = max(stream1, stream2).mul(smoothstep(float(0.26), float(0.82), crustFlow));
@@ -407,25 +419,44 @@ function createContinentTerrainMaterial({
   const waterMod = vec3(0.86, 0.96, 1.06).mul(waveVal.mul(0.08).add(0.96));
 
   // Blend biome albedo multipliers (remember vertexColors: true multiplies colorNode * vertexColor!)
-  const steepRock = max(rockW, smoothstep(float(0.82), float(0.48), nW.y));
-  const landMod = mix(vec3(earthMod), vec3(rockMod), steepRock);
-  const ashBase = mix(landMod, vec3(rockMod).mul(vec3(0.68, 0.62, 0.60)), ashW.mul(0.75));
-  const ashMod = mix(ashBase, vec3(rockMod).mul(vec3(0.36, 0.33, 0.34)), doomConeMask.mul(0.82));
+  // The column, terrain and route camera use one road. Wear fades
+  // through the verge and the trace is only lit while following it.
+  const route = roadCoverage(mat, positionWorld.xz);
+  const worn = smoothstep(.25, .56, route.add(grain.mul(.08))).mul(landW);
+  const soil = vec3(1.31, .83, .58).mul(earthMod.x.add(.32)).mul(grain.mul(.15).add(1));
+  // Broken crown shadows and clustered treetops continue beyond the last
+  // live stem. Filter each scale independently as the footprint grows.
+  const cover = attribute('aCanopy', 'float').mul(steepRock.oneMinus()).mul(landW);
+  const crowns = mx_noise_float(q.xz.mul(.065)).mul(smoothstep(6, 19, footprint).oneMinus());
+  const stands = grain.mul(smoothstep(30, 94, footprint).oneMinus());
+  const canopy = broad.mul(.24).add(stands.mul(.37)).add(crowns.mul(.56)).sub(.12);
+  const floorMod = earthMod.mul(cover.mul(canopy).add(1).max(.38));
+  const landMod = mix(mix(floorMod, rockMod, steepRock), soil, worn.mul(.89));
+  const ashBase = mix(landMod, rockMod.mul(vec3(0.68, 0.62, 0.60)), ashW.mul(0.75));
+  const ashMod = mix(ashBase, rockMod.mul(vec3(0.36, 0.33, 0.34)), doomConeMask.mul(0.82));
   const dryMod = mix(ashMod, snowMod, snowW);
   const surfaceMod = mix(dryMod, waterMod, waterW);
 
   // Subtle directional relief so continental mountain chains read crisply under overcast light
-  const dirRelief = clamp(dot(nW, sunDir).mul(0.28).add(0.86), 0.64, 1.18);
+  const dirRelief = clamp(dot(groundN, sunDir).mul(0.28).add(0.86), 0.64, 1.18);
   const litSurface = surfaceMod.mul(mix(dirRelief, float(1.0), waterW.mul(0.7)));
 
   // Apply continental aerial perspective cleanly: attenuate diffuse by (1 - aerial) and emit horizonCol * aerial
-  const hazeKeep = aerialAmt.oneMinus();
+  // Let the valley's low cloud thin continuously as the camera climbs.
+  const inversion = varying(smoothstep(850, 4200, length(cameraPosition)).oneMinus()
+    .mul(smoothstep(680, 4850, camDist)).mul(.48)
+    .mul(float(1).sub(smoothstep(240, 1850, positionWorld.y).mul(.53))));
+  const haze = max(aerialAmt, inversion);
+  const hazeKeep = haze.oneMinus();
   mat.colorNode = litSurface.mul(hazeKeep);
-  mat.emissiveNode = moltenGlow.add(waterShimmer).mul(hazeKeep).add(horizonCol.mul(aerialAmt));
+  // Fade the guide at ground level and leave water to the stone ford.
+  const guide = vec3(.35, .152, .028).mul(trace).mul(smoothstep(.78, .94, route))
+    .mul(smoothstep(25, 130, camDist)).mul(landW);
+  mat.emissiveNode = moltenGlow.add(waterShimmer).add(guide).mul(hazeKeep).add(horizonCol.mul(haze));
 
   // Dynamic PBR roughness & metalness per biome
-  const landRough = mix(float(0.93), float(0.84), steepRock);
-  const snowRough = mix(landRough, float(0.36), snowW);
+  const landRough = mix(dry.mul(0.08).add(0.86), erosion.mul(0.15).add(0.82), steepRock);
+  const snowRough = mix(landRough, drift.mul(0.17).add(0.75), snowCover);
   mat.roughnessNode = mix(snowRough, float(0.14), waterW).clamp(0.12, 0.96);
   mat.metalnessNode = mix(float(0.0), float(0.10), waterW);
 
@@ -1482,6 +1513,11 @@ function buildMountDoomLandmark({ clock, turbTex, ENV_U, renderDistU, doomWorldX
 }
 
 /** 2e. Barad-dûr (barad.dat scaled 1,350m tall + reflectedFire + blazing Eye of Sauron!) */
+const baradHeight = 1350, baradYaw = -1.94, baradFooting = 45;
+function baradSocket() {
+  return BARAD_EYE_SOCKET.clone().multiplyScalar(baradHeight)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), baradYaw);
+}
 async function buildBaradDurLandmark({ signal, clock, ENV_U, renderDistU, doomWorldXZ, posXZ }) {
   const geo = await loadAtlasGeometry('barad', signal);
   if (signal.aborted) {
@@ -1492,8 +1528,8 @@ async function buildBaradDurLandmark({ signal, clock, ENV_U, renderDistU, doomWo
   const root = new THREE.Group();
   root.name = 'Landmark_BaradDur';
   const cragY = sampleGroundY(posXZ.x, posXZ.z);
-  const towerScale = 1350;
-  root.position.set(posXZ.x, cragY - 45, posXZ.z);
+  const towerScale = baradHeight;
+  root.position.set(posXZ.x, cragY - baradFooting, posXZ.z);
 
   const { horizonCol, aerialAmt } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
   const keep = aerialAmt.oneMinus();
@@ -1513,7 +1549,7 @@ async function buildBaradDurLandmark({ signal, clock, ENV_U, renderDistU, doomWo
   const towerMesh = new THREE.Mesh(geo, towerMat);
   towerMesh.name = 'BaradDur_Fortress';
   towerMesh.scale.setScalar(towerScale);
-  towerMesh.rotation.y = -1.94; // Horn socket faces west-northwest toward Mount Doom & Minas Tirith!
+  towerMesh.rotation.y = baradYaw; // Horn socket faces west-northwest toward Mount Doom & Minas Tirith!
   towerMesh.castShadow = true;
   towerMesh.receiveShadow = true;
   root.add(towerMesh);
@@ -1523,43 +1559,18 @@ async function buildBaradDurLandmark({ signal, clock, ENV_U, renderDistU, doomWo
   eye.name = 'BaradDur_EyeOfSauron';
   eye.position.copy(BARAD_EYE_SOCKET);
   eye.rotation.y = -0.0171;
-  eye.scale.setScalar(1.22); // ~296m blazing Eye diameter filling the horn socket at 1,350m scale
+  eye.scale.setScalar(1.22); // The iris spans roughly 2/5 of the 296 m transparent quad.
   eye.renderOrder = 4;
   towerMesh.add(eye);
 
-  // Compute exact world-local socket offset for long-range piercing Eye glare sprite
-  const socketLocal = BARAD_EYE_SOCKET.clone()
-    .multiplyScalar(towerScale)
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), towerMesh.rotation.y);
-
-  // Distance-boosted additive Eye flare (strict circular fade + smooth Gaussian -> ZERO quad border at any range!)
-  const glareMat = new THREE.SpriteNodeMaterial({
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const gp = uv().sub(0.5);
-  const gEdge = smoothstep(float(0.49), float(0.14), length(gp));
-  const gR2 = dot(gp, gp);
-  const gCore = exp(dot(vec2(gp.x.mul(1.8), gp.y.mul(2.8)), vec2(gp.x.mul(1.8), gp.y.mul(2.8))).mul(-8.5)).mul(gEdge);
-  const gHalo = exp(gR2.mul(-8.5)).mul(gEdge).mul(gEdge);
-  const gPulse = sin(clock.mul(4.2)).mul(0.14).add(0.95);
-  const glareCol = vec3(2.8, 0.52, 0.04).mul(gHalo).add(vec3(3.2, 1.32, 0.16).mul(gCore)).mul(gPulse);
-  glareMat.colorNode = vec4(glareCol.mul(gEdge), gHalo.max(gCore).mul(0.86));
-
-  const eyeGlare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glareMat);
-  eyeGlare.name = 'BaradDur_EyeHorizonGlare';
-  eyeGlare.position.copy(socketLocal);
-  eyeGlare.scale.set(620, 420, 1);
-  eyeGlare.renderOrder = 5;
-  root.add(eyeGlare);
-
+  // The shared shader already carries the corona. An additive sprite here
+  // washed out the slit as the lens closed in.
+  const socketLocal = baradSocket();
   const eyeLight = new THREE.PointLight(0xff4c08, 32, 4800, 1.5);
   eyeLight.position.copy(socketLocal);
   root.add(eyeLight);
 
-  root.userData.eyeGlare = eyeGlare;
+  root.userData.eye = eye;
   root.userData.socketLocal = socketLocal;
   root.userData.light = eyeLight;
   return root;
@@ -1618,14 +1629,15 @@ function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, earthAlb, ENV_U, 
 
   // Eastern Canyon Wall Anchor Bastion & Wing-Wall wedging deeply into Track WP1's east cliff
   for (let k = 0; k < 4; k++) {
-    const ex = 264 + k * 38;
-    const ez = -60 + k * 28;
+    // Follow the arc into the east end of the wall with overlapping feet.
+    const ex = 251 - k * 7;
+    const ez = -95 + k * 30;
     const gy = sampleGroundY(posXZ.x + ex, posXZ.z + ez) - rootY;
     const h = 68 + k * 14;
     addLocalPart(darkParts, new THREE.BoxGeometry(46, h + 50, 34),
-      0, gy + (h - 50) * 0.5, 0, 0, 0, 0, ex, 0, ez, 0.42);
+      0, gy + (h - 50) * 0.5, 0, 0, 0, 0, ex, 0, ez, -0.23);
     addLocalPart(stoneParts, new THREE.BoxGeometry(36, 26, 20),
-      0, gy + h * 0.5 + 8, -4, 0, 0, 0, ex, 0, ez, 0.42);
+      0, gy + h * 0.5 + 8, -4, 0, 0, 0, ex, 0, ez, -0.23);
   }
 
   // 2. Monumental Hornburg Citadel Keep perched on the Western Rocky Spur (Hornrock)
@@ -1677,34 +1689,45 @@ function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, earthAlb, ENV_U, 
   addGothicArchway(stoneParts, gtx, gty + 18, gtz, 28, 34, 22, 0.28, 0);
   addPart(stoneParts, new THREE.CylinderGeometry(10.5, 13.5, 72, 10), gtx - 16, gty + 34, gtz + 4);
   addPart(stoneParts, new THREE.CylinderGeometry(10.5, 13.5, 68, 10), gtx + 16, gty + 32, gtz - 4);
-  // Sweeping multi-arch Hornburg Causeway ramp descending north-east into the valley floor
-  const rampSegs = 6;
-  for (let r = 0; r < rampSegs; r++) {
-    const u = r / (rampSegs - 1);
-    const rx = gtx + 18 + u * 112;
-    const rz = gtz - 12 - u * 78 + mSin(u * PI) * 14;
-    const ryTop = gty + 36 * (1 - u) + 6;
-    const rYaw = -0.58 + u * 0.14;
-    // Causeway deck
-    addLocalPart(stoneParts, new THREE.BoxGeometry(28, 6.5, 16), 0, ryTop, 0, 0, 0, -0.22, rx, 0, rz, rYaw);
-    // Supporting causeway pier plunging below ground
-    addLocalPart(darkParts, new THREE.BoxGeometry(9.5, ryTop + 32, 15.5), 0, (ryTop - 32) * 0.5, 0, 0, 0, 0, rx, 0, rz, rYaw);
-    // North-facing parapet curb along causeway
-    addLocalPart(stoneParts, new THREE.BoxGeometry(27, 4.2, 2.6), 0, ryTop + 4.8, -6.6, 0, 0, -0.22, rx, 0, rz, rYaw);
+  // Derive every span from the same two deck endpoints. The old fixed
+  // yaw and pitch left gaps and the final pier ended above the approach.
+  const footY = sampleGroundY(posXZ.x + rampFoot.x, posXZ.z + rampFoot.z) - rootY;
+  function station(u) {
+    return {
+      x: gtx + (rampFoot.x - gtx) * u * u,
+      z: gtz + (rampFoot.z - gtz) * (2 * u - u * u),
+      y: gty + 18 + (footY - gty - 18) * u,
+    };
+  }
+  const spans = 14;
+  for (let i = 0; i < spans; i++) {
+    const a = station(i / spans), b = station((i + 1) / spans);
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const yaw = Math.atan2(-dz, dx);
+    const pitch = Math.atan2(dy, hypot(dx, dz));
+    const deck = hypot(dx, dy, dz) + 1.9;
+    const piece = (width, height, lift, side) => addLocalPart(stoneParts,
+      new THREE.BoxGeometry(deck, height, width), 0, lift, side, 0, 0, pitch,
+      (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, yaw);
+    piece(16, 5, -2.5, 0);
+    for (const side of [-7, 7]) piece(2, 2.6, 1.3, side);
+    if (i % 2 === 0) addLocalPart(darkParts, new THREE.BoxGeometry(8, a.y + 30, 15),
+      0, (a.y - 30) / 2 - 2, 0, 0, 0, 0, a.x, 0, a.z, yaw);
   }
 
-  // 3. Glittering Caves (Aglarond) Gorge Buttresses & Rear Canyon Fortress wedged into BOTH cliffs
+  // Keep the retaining wall on the valley floor. Following the steep cliff
+  // behind it put successive courses more than 200 m apart in the air.
   for (const side of [-1, 1]) {
     for (let k = 0; k < 4; k++) {
-      const bx = side * (220 + k * 46);
-      const bz = 55 + k * 64;
+      const bx = side * (192 + k * 9);
+      const bz = 43 + k * 40;
       const bgy = sampleGroundY(posXZ.x + bx, posXZ.z + bz) - rootY;
-      const bH = 66 + k * 18;
+      const bH = 66 + k * 12;
       // Massive stepped cliff-wedged gorge buttresses & retaining bastions
       addLocalPart(darkParts, new THREE.BoxGeometry(58, bH + 56, 46),
-        0, bgy + (bH - 56) * 0.5, 0, 0, 0, 0, bx, 0, bz, side * -0.32);
+        0, bgy + (bH - 56) * 0.5, 0, 0, 0, 0, bx, 0, bz, side * 0.22);
       addLocalPart(stoneParts, new THREE.BoxGeometry(40, 28, 28),
-        0, bgy + bH * 0.45 + 10, -8, 0, 0, 0, bx, 0, bz, side * -0.32);
+        0, bgy + bH * 0.45 + 10, -8, 0, 0, 0, bx, 0, bz, side * 0.22);
     }
   }
   // Rear inner gorge bastion & arched Glittering Caves cavern gate deep behind the Deeping Wall
@@ -1859,185 +1882,75 @@ function buildBlackGateLandmark({ clock, ENV_U, renderDistU, doomWorldXZ, posXZ 
 }
 
 // =====================================================================
-// 3. STREAMED REGIONAL WOODLANDS (2 INSTANCED DRAW CALLS AROUND CAMERA)
+// 3. Regional forests use the same crowns, lighting and LOD sweep as Fangorn.
+// The worker owns site placement. Keep the GPU buffers across terrain swaps.
 // =====================================================================
 
-function buildTreeTemplateGeometry(isConifer) {
-  const parts = [];
-  if (isConifer) {
-    // Trunk + 3 layered conifer tiers
-    addPart(parts, new THREE.CylinderGeometry(1.1, 1.8, 12, 5), 0, 4, 0);
-    addPart(parts, new THREE.ConeGeometry(9.5, 18, 6), 0, 14, 0);
-    addPart(parts, new THREE.ConeGeometry(7.2, 16, 6), 0, 23, 0);
-    addPart(parts, new THREE.ConeGeometry(4.4, 13, 6), 0, 31, 0);
-  } else {
-    // Broadleaf trunk + full organic 3-lobe crown
-    addPart(parts, new THREE.CylinderGeometry(1.4, 2.2, 13, 5), 0, 5, 0);
-    addPart(parts, new THREE.DodecahedronGeometry(10.5, 0), 0, 20, 0);
-    addPart(parts, new THREE.DodecahedronGeometry(7.6, 0), 5.8, 18, 3.2);
-    addPart(parts, new THREE.DodecahedronGeometry(7.2, 0), -5.2, 17, -3.5);
-  }
-  return mergeSimpleGeometries(parts);
-}
-
-function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ }) {
-  const MAX_CONIFERS = 2000;
-  const MAX_BROADLEAF = 2000;
-  const STREAM_RADIUS_M = 8600;
-  const GRID_STEP_M = 250;
-  const REBUILD_MOVE_M = 950;
-
-  const { horizonCol, aerialAmt } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
-  const keep = aerialAmt.oneMinus();
-
-  const makeForestMat = () => {
-    const mat = new THREE.MeshStandardNodeMaterial({
-      color: 0xffffff,
-      roughness: 0.90,
-      metalness: 0.0,
-      flatShading: true,
-      fog: false,
-    });
-    // Instance color multiplies diffuse automatically in MeshStandardNodeMaterial; keep aerial haze clean in emissiveNode
-    mat.colorNode = vec3(keep);
-    mat.emissiveNode = horizonCol.mul(aerialAmt);
-    return mat;
+export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ, clock, sheets, valleySurface, riverIsenDist }) {
+  const { horizonCol, aerialAmt, nightU } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
+  const lighting = {
+    sheets, timeU: clock, gustStrengthU: uniform(.45), nightUniform: nightU,
+    sunU: ENV_U?.sunDirU || uniform(new THREE.Vector3(-.34, .16, -.92).normalize()),
+    cShad: aerialAmt.oneMinus(), haze: horizonCol.mul(aerialAmt), barkTex: null,
   };
-
-  const coniferGeo = buildTreeTemplateGeometry(true);
-  const broadleafGeo = buildTreeTemplateGeometry(false);
-  const coniferMesh = new THREE.InstancedMesh(coniferGeo, makeForestMat(), MAX_CONIFERS);
-  const broadleafMesh = new THREE.InstancedMesh(broadleafGeo, makeForestMat(), MAX_BROADLEAF);
-  coniferMesh.name = 'MiddleEarth_Woodlands_Conifer';
-  broadleafMesh.name = 'MiddleEarth_Woodlands_Broadleaf';
-  coniferMesh.count = 0;
-  broadleafMesh.count = 0;
-  coniferMesh.frustumCulled = false;
-  broadleafMesh.frustumCulled = false;
-
-  const group = new THREE.Group();
-  group.name = 'MiddleEarth_RegionalWoodlands';
-  group.add(coniferMesh, broadleafMesh);
-  parent.add(group);
-
-  let lastCx = Number.NaN;
-  let lastCz = Number.NaN;
-  const tmpSample = {};
-  const mat4 = new THREE.Matrix4();
-  const posV = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scaleV = new THREE.Vector3();
-  const upAxis = new THREE.Vector3(0, 1, 0);
-  const col = new THREE.Color();
-
-  function classifyRegionalPalette(ax, az, hSeed) {
-    // Lothlórien golden Mallorn woods (atlas ~(120, -279))
-    if (hypot(ax - 125, az + 276) < 62) {
-      return { coniferBias: 0.12, hex: hSeed > 0.4 ? 0xc89a2c : 0xa97d22 };
-    }
-    // Mirkwood deep dark brooding spruce (atlas ~(402, -520))
-    if (ax > 240 && ax < 560 && az < -240 && az > -790) {
-      return { coniferBias: 0.85, hex: hSeed > 0.5 ? 0x162b1f : 0x1c3424 };
-    }
-    // Fangorn ancient mossy olive-pine (atlas ~(68, -79))
-    if (hypot(ax - 65, az + 75) < 88) {
-      return { coniferBias: 0.55, hex: hSeed > 0.5 ? 0x243e23 : 0x2f4927 };
-    }
-    // Ithilien warm green cypress & woods east of Anduin (atlas ~(513, 321))
-    if (ax > 460 && ax < 540 && az > 210 && az < 460) {
-      return { coniferBias: 0.35, hex: hSeed > 0.5 ? 0x2e5229 : 0x3b5f31 };
-    }
-    // Northern & high mountain conifer belts
-    if (az < -420) {
-      return { coniferBias: 0.78, hex: hSeed > 0.5 ? 0x1e3824 : 0x28452b };
-    }
-    // Shire, Eriador, Gondor vales: rich broadleaf greens
-    return { coniferBias: 0.28, hex: hSeed > 0.5 ? 0x355c28 : 0x2b4e24 };
-  }
-
-  function rebuildAround(cx, cz) {
-    lastCx = cx;
-    lastCz = cz;
-    const gx0 = mFloor((cx - STREAM_RADIUS_M) / GRID_STEP_M);
-    const gx1 = mCeil((cx + STREAM_RADIUS_M) / GRID_STEP_M);
-    const gz0 = mFloor((cz - STREAM_RADIUS_M) / GRID_STEP_M);
-    const gz1 = mCeil((cz + STREAM_RADIUS_M) / GRID_STEP_M);
-    const r2Max = STREAM_RADIUS_M * STREAM_RADIUS_M;
-    const excl2 = WOODLAND_EXCLUDE_ISENGARD_M * WOODLAND_EXCLUDE_ISENGARD_M;
-
-    let cIdx = 0;
-    let bIdx = 0;
-
-    for (let gz = gz0; gz <= gz1; gz++) {
-      for (let gx = gx0; gx <= gx1; gx++) {
-        if (cIdx >= MAX_CONIFERS && bIdx >= MAX_BROADLEAF) break;
-        const jx = (hash2D(gx, gz, 11) - 0.5) * GRID_STEP_M * 0.84;
-        const jz = (hash2D(gx, gz, 29) - 0.5) * GRID_STEP_M * 0.84;
-        const wx = gx * GRID_STEP_M + jx;
-        const wz = gz * GRID_STEP_M + jz;
-
-        const dx = wx - cx;
-        const dz = wz - cz;
-        if (dx * dx + dz * dz > r2Max) continue;
-        if (wx * wx + wz * wz < excl2) continue;
-
-        const s = sampleMiddleEarth(wx, wz, tmpSample);
-        if (!s || s.isWater || !(s.forest > 0.15)) continue;
-        const densityRoll = hash2D(gx, gz, 73);
-        if (densityRoll > clampNum(s.forest * 1.15, 0, 1)) continue;
-
-        const { x: ax, z: az } = toAtlasXZ(wx, wz);
-        const pal = classifyRegionalPalette(ax, az, hash2D(gx, gz, 131));
-        const isConifer = hash2D(gx, gz, 197) < pal.coniferBias;
-        if (isConifer && cIdx >= MAX_CONIFERS) continue;
-        if (!isConifer && bIdx >= MAX_BROADLEAF) continue;
-
-        const sc = (0.85 + hash2D(gx, gz, 251) * 0.95) * (0.8 + s.forest * 0.45);
-        posV.set(wx, s.y - 2.5, wz);
-        quat.setFromAxisAngle(upAxis, hash2D(gx, gz, 311) * PI * 2);
-        scaleV.set(sc * (0.85 + hash2D(gx, gz, 367) * 0.3), sc * (0.9 + hash2D(gx, gz, 409) * 0.35), sc);
-        mat4.compose(posV, quat, scaleV);
-
-        const shade = 0.82 + hash2D(gx, gz, 463) * 0.34;
-        col.setHex(pal.hex).multiplyScalar(shade);
-
-        if (isConifer) {
-          coniferMesh.setMatrixAt(cIdx, mat4);
-          coniferMesh.setColorAt(cIdx, col);
-          cIdx++;
-        } else {
-          broadleafMesh.setMatrixAt(bIdx, mat4);
-          broadleafMesh.setColorAt(bIdx, col);
-          bIdx++;
-        }
+  const tint = new THREE.Color(), size = new THREE.Vector3();
+  const stands = Array.from({ length: FANGORN_SPECIES.length * 2 }, () => ({ count: 0, capacity: 0, matrices: [] }));
+  const species = FANGORN_SPECIES.map((item, i) => ({
+    ...item, stands: stands.slice(i*2, i*2+2),
+    leafTex: item.conifer ? buildConiferNeedleTexture() : buildBroadleafFoliageTexture(),
+  }));
+  let forest;
+  function plant(records) {
+    for (const stand of stands) stand.count = 0;
+    for (let n = 3; n < records.length; n += TREE_STRIDE) stands[records[n]].count++;
+    let grow = false;
+    for (const stand of stands) {
+      if (stand.count > stand.capacity) {
+        stand.capacity = Math.max(256, 2 ** Math.ceil(Math.log2(stand.count)));
+        stand.windData = new Float32Array(4 * stand.capacity);
+        stand.tintData = new Float32Array(4 * stand.capacity);
+        grow = true;
       }
+      stand.count = 0;
     }
-
-    coniferMesh.count = cIdx;
-    broadleafMesh.count = bIdx;
-    coniferMesh.instanceMatrix.needsUpdate = true;
-    broadleafMesh.instanceMatrix.needsUpdate = true;
-    if (coniferMesh.instanceColor) coniferMesh.instanceColor.needsUpdate = true;
-    if (broadleafMesh.instanceColor) broadleafMesh.instanceColor.needsUpdate = true;
+    for (let n = 0; n < records.length; n += TREE_STRIDE) {
+      const x = records[n], z = records[n+2], kind = records[n+3];
+      let y = records[n+1];
+      if (Math.max(Math.abs(x), Math.abs(z)) < 5200) {
+        if (riverIsenDist && riverIsenDist(x, z) < 60) continue;
+        if (valleySurface) y = Math.max(y, valleySurface(x, z));
+      }
+      const stand = stands[kind], i = stand.count++, k = i * 4;
+      const scale = records[n+4], yaw = records[n+5], seed = records[n+7];
+      const m = stand.matrices[i] ??= new THREE.Matrix4();
+      m.makeRotationY(yaw).scale(size.setScalar(scale));
+      m.setPosition(x, y - .48 * scale, z);
+      // The atlas palette supplies absolute leaf colour. Recipes already
+      // contain green pigment, so apply the ratio to a neutral crown.
+      tint.setHex(records[n+6]).multiplyScalar(.82 + .36 * seed);
+      const t = stand.tintData, w = stand.windData;
+      const fir = FANGORN_SPECIES[kind >> 1].conifer;
+      t[k] = tint.r / (fir ? .023 : .064);
+      t[k+1] = tint.g / (fir ? .068 : .092);
+      t[k+2] = tint.b / (fir ? .042 : .035);
+      t[k+3] = seed;
+      w[k] = Math.cos(yaw + .67);
+      w[k+1] = Math.sin(yaw + .67);
+      w[k+2] = (x * .78 + z * .62) * .018;
+      w[k+3] = .8;
+    }
+    if (grow) {
+      if (forest) releaseObjectTree(forest.root);
+      forest = buildRecipeForest(species, lighting);
+      forest.root.name = 'MiddleEarth_RegionalWoodlands';
+      forest.root.userData.drawnByRung = forest.counts;
+      parent.add(forest.root);
+    } else forest?.replant();
   }
-
   return {
-    update(cx, cz, altitudeM) {
-      if (altitudeM > 7200) {
-        group.visible = false;
-        return;
-      }
-      group.visible = true;
-      if (Number.isNaN(lastCx) || hypot(cx - lastCx, cz - lastCz) > REBUILD_MOVE_M) {
-        rebuildAround(cx, cz);
-      }
-    },
-    setVisible(v) {
-      group.visible = v;
-    },
-    dispose() {
-      releaseObjectTree(group);
-    },
+    plant,
+    update(camera, height) { forest?.update(camera, height); },
+    dispose() { if (forest) releaseObjectTree(forest.root); },
   };
 }
 
@@ -2046,6 +1959,7 @@ function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ }) {
 // =====================================================================
 
 export function createUnifiedMiddleEarth({
+  sheets, valleySurface, riverIsenDist,
   scene,
   clock: callerClock,
   alpineAlb = null,
@@ -2083,10 +1997,16 @@ export function createUnifiedMiddleEarth({
   scene.add(worldGroup);
 
   const turbTex = createVolcanicTurbulenceTex();
+  // Available even before the tower enters streaming range.
+  const eyeTarget = baradSocket().add(new THREE.Vector3(
+    POS.baradDur.x, sampleGroundY(POS.baradDur.x, POS.baradDur.z) - baradFooting, POS.baradDur.z,
+  ));
+  const beacons = createMountainBeacons({parent: worldGroup, mode: 'world', heightAt: sampleGroundY});
 
   // --- 1. HD Triplanar Continent Terrain Mesh ---
+  const trace = uniform(0);
   const terrainMat = createContinentTerrainMaterial({
-    clock,
+    clock, trace,
     alpineAlb,
     alpineNrm,
     earthAlb,
@@ -2100,7 +2020,7 @@ export function createUnifiedMiddleEarth({
   terrainMesh.visible = false;
   terrainMesh.receiveShadow = true;
   terrainMesh.frustumCulled = false;
-  worldGroup.add(terrainMesh);
+  worldGroup.add(terrainMesh, createIsenFord());
   const unbindSierraWater = bindSierraMaterial(water, terrainMesh, () => createContinentTerrainMaterial({
     clock, alpineAlb, alpineNrm, earthAlb, earthNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, water,
   }));
@@ -2125,7 +2045,10 @@ export function createUnifiedMiddleEarth({
       const count = data.positions.length / 3;
       geo.setAttribute('aBiome', new THREE.BufferAttribute(new Float32Array(count * 4), 4));
     }
+    geo.setAttribute('aCanopy', new THREE.BufferAttribute(data.canopy ?? new Float32Array(data.positions.length / 3), 1));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
+    woodlands.plant(data.trees ?? regionalTreeSites(data.request, data));
+    beacons.fitSummits(data.positions, data.step, data.request?.half);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
 
@@ -2175,13 +2098,17 @@ export function createUnifiedMiddleEarth({
 
     forceRefresh = false;
     const seq = ++seqCounter;
-    const request = { seq, cx, cz, alt: clampedAlt, renderDistM, half };
+    // Sample a world-aligned lattice so peaks stay put during translation.
+    // Quantise only the mesh origin, never the camera or its speed.
+    const snap = 384;
+    const request = { seq, cx: Math.round(cx / snap) * snap, cz: Math.round(cz / snap) * snap,
+      alt: clampedAlt, renderDistM, half };
 
     if (worker && !workerFailed) {
       inFlightSeq = seq;
       worker.postMessage(request);
     } else {
-      const built = buildMiddleEarthTerrain({ cx, cz, alt: clampedAlt, renderDistM, half });
+      const built = buildMiddleEarthTerrain(request);
       applyTerrainBuffers({ ...built, request });
     }
   }
@@ -2326,13 +2253,8 @@ export function createUnifiedMiddleEarth({
 
       if (entry?.root) {
         entry.root.visible = visible;
-        // Dynamic distance scaling on Barad-dûr's horizon Eye flare & pulse lights
-        if (visible && spec.id === 'barad-dur' && entry.root.userData.eyeGlare) {
-          const glareScale = clampNum(460 + dist * 0.032, 460, 2200);
-          entry.root.userData.eyeGlare.scale.set(glareScale, glareScale * 0.68, 1);
-          if (entry.root.userData.light) {
-            entry.root.userData.light.intensity = 28 + 10 * mSin((clock.value || 0) * 3.8);
-          }
+        if (visible && spec.id === 'barad-dur' && entry.root.userData.light) {
+          entry.root.userData.light.intensity = 28 + 10 * mSin((clock.value || 0) * 3.8);
         } else if (visible && spec.id === 'mount-doom' && entry.root.userData.light) {
           entry.root.userData.light.intensity = 34 + 12 * mSin((clock.value || 0) * 2.5);
         } else if (visible && spec.id === 'minas-morgul' && entry.root.userData.light) {
@@ -2344,6 +2266,7 @@ export function createUnifiedMiddleEarth({
 
   // --- 3. Streamed Regional Woodlands ---
   const woodlands = createRegionalWoodlands({
+    sheets, valleySurface, riverIsenDist, clock,
     parent: worldGroup,
     renderDistU,
     ENV_U,
@@ -2388,23 +2311,25 @@ export function createUnifiedMiddleEarth({
     const wz = place.z;
     const wy = Number.isFinite(place.y) ? place.y : sampleGroundY(wx, wz);
 
+    const summit = beacons.summitFor(place.id);
+    if (summit) {
+      return {
+        pos: new THREE.Vector3(summit.x + 138, mMax(summit.y + 57,
+          sampleGroundY(summit.x + 138, summit.z + 62) + 32), summit.z + 62),
+        look: summit.clone().add(new THREE.Vector3(0, 15, 0)),
+        fov: 44, speed: 65, place,
+      };
+    }
+
     // Hand-crafted 1:1 Return of the King Cinema Framing presets!
     if (place.id === 'minas-tirith-mordor') {
       const mtY = sampleGroundY(POS.minasTirith.x, POS.minasTirith.z);
-      const doomY = sampleGroundY(POS.mountDoom.x, POS.mountDoom.z);
-      // Positioned right beside/slightly behind Minas Tirith's gleaming white Citadel & upper tiers
-      // (clear of Mindolluin's steep western cliff flank) so the dramatic white Tower & prow frame the
-      // LOWER-LEFT foreground while looking straight east across green Pelennor Fields, ruined Osgiliath
-      // & the Anduin, Ephel Dúath, Mount Doom's fiery cone & ash plume, and Barad-dûr's blazing Eye!
+      // Frame the sightline from the city to the tower crown.
       const camX = POS.minasTirith.x - 350;
       const camZ = POS.minasTirith.z + 245;
       const camGround = sampleGroundY(camX, camZ);
       const pos = new THREE.Vector3(camX, mMax(mtY + 335, camGround + 85), camZ);
-      const look = new THREE.Vector3(
-        POS.mountDoom.x,
-        mMax(mtY + 320, doomY * 0.44),
-        POS.mountDoom.z - 4600,
-      );
+      const look = eyeTarget.clone();
       return { pos, look, fov: 44, speed: 420, place };
     }
 
@@ -2447,7 +2372,7 @@ export function createUnifiedMiddleEarth({
       const bY = sampleGroundY(POS.baradDur.x, POS.baradDur.z);
       return {
         pos: new THREE.Vector3(POS.baradDur.x - 2450, bY + 860, POS.baradDur.z - 920),
-        look: new THREE.Vector3(POS.baradDur.x, bY + 920, POS.baradDur.z),
+        look: eyeTarget.clone(),
         fov: 44,
         speed: 650,
         place,
@@ -2575,7 +2500,7 @@ export function createUnifiedMiddleEarth({
     return { place: best, dist: bestDist };
   }
 
-  function update(camera, dt = 0, isFilmMode = false) {
+  function update(camera, dt = 0, isFilmMode = false, screenHeight = 1080) {
     if (ownsClock && Number.isFinite(dt)) {
       clock.value += clampNum(dt, 0, 0.1);
     }
@@ -2602,7 +2527,7 @@ export function createUnifiedMiddleEarth({
     lastCamPos = { x: cx, y: cy, z: cz };
 
     const distFromIsengardM = hypot(cx, cz);
-    const isInIsengardHD = distFromIsengardM < ISENGARD_HD_RADIUS_M;
+    const isInIsengardHD = hypot(distFromIsengardM, cy) < ISENGARD_HD_RADIUS_M;
     const groundY = sampleGroundY(cx, cz, _sampleTmp);
     const altitudeM = mMax(0, cy - groundY);
     const { place: nearestPlace, dist: nearestDist } = findNearestPlace(cx, cz);
@@ -2625,7 +2550,8 @@ export function createUnifiedMiddleEarth({
     worldGroup.visible = true;
     requestTerrainStream(cx, cz, altitudeM);
     updateLandmarks(cx, cy, cz);
-    woodlands.update(cx, cz, altitudeM);
+    woodlands.update(camera, screenHeight);
+    beacons.update(camera, clock.value);
 
     const mordorAsh = computeMordorAsh(cx, cz, _camDir.x, _camDir.z);
     const activeThreshold = nearestPlace ? mMax(4200, (nearestPlace.rangeM || nearestPlace.range || 2400) * 1.45) : 4200;
@@ -2661,6 +2587,7 @@ export function createUnifiedMiddleEarth({
       try { worker.terminate(); } catch { /* noop */ }
       worker = null;
     }
+    beacons.dispose();
     woodlands.dispose();
     for (const entry of landmarkState.values()) {
       if (entry.root) releaseObjectTree(entry.root);
@@ -2674,6 +2601,12 @@ export function createUnifiedMiddleEarth({
   return {
     group: worldGroup,
     terrainMesh,
+    eyeTarget,
+    traceRoad(active) { trace.value = active ? 1 : 0; },
+    get visibleTowerEye() {
+      const tower = landmarkState.get('barad-dur')?.root;
+      return worldGroup.visible && tower?.visible ? tower.userData.eye : null;
+    },
     update,
     setRenderDistance,
     getPlacePose,

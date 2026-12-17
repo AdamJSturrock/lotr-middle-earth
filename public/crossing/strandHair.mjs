@@ -1,23 +1,11 @@
-// Volumetric GPU Strand Hair & Beard Renderer (AnyHair / Three-Hair grade)
-// for Saruman & Gríma in public/crossing/muster.mjs (Three.js r182+ WebGPU TSL).
-//
-// Architecture:
-//   - Replaces flat polygon hair cards (Saruman_HairDrape, Saruman_FrontLocks,
-//     Grima_ForeheadWisps, Grima_HairStrands) with camera-facing
-//     Catmull-Rom ribbon strands in one or two merged draw calls.
-//   - Snap-fits every strand root directly onto the real sculpted head mesh
-//     (Tripo_Saruman_Head / Tripo_Grima_Head) in Head-bone local space, with
-//     head & shoulder/collar collision push-out so roots sit flush with zero
-//     floating gap and long locks never clip through the face, neck, or robe.
-//   - Vertex shader (TSL positionNode) expands camera-facing tapered ribbons
-//     with sub-pixel anti-aliasing width clamp, organic balcony wind sway,
-//     gravity/head-tilt counter-drape, and jaw-open beard articulation.
-//   - Fragment shading implements physical Marschner (2003) / Chiang (2016)
-//     fiber lobes (shifted primary R, backlit forward-scattering TT, secondary
-//     internal TRT) + Beer-Lambert volumetric scalp-to-outer self-occlusion
-//     (aDepthAO) and cylindrical per-fiber cross-section normals.
+// Camera-facing fibre ribbons for the two Muster grooms.
+// Guide roots, collision envelopes and the rest pose live in Head-bone
+// space. The material adds jaw, wind and head inertia, then projects each
+// ribbon with a soft pixel footprint. The three draw calls share the
+// scene's depth test. Silver fibres blend without writing depth.
 
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import * as defaultGuides from './musterGroomGuides.mjs';
 
 const {
   attribute, uniform, float, vec2, vec3, vec4, color,
@@ -137,6 +125,7 @@ function buildSurfaceEnvelope(headMesh, costumeMesh, headBone, isSaruman) {
   const headR = new Float32Array(NY * NA);
   const headCount = new Uint16Array(NY * NA);
   let crownTopY = isSaruman ? 0.1543 : 0.1400;
+  let lipFit = null;
 
   // Top-cap crown heightfield (x, zRel) -> exact skull dome Y so crown & center-part roots
   // embed cleanly 2-4mm INSIDE the curved skull dome with ZERO floating and ZERO bald spot!
@@ -228,6 +217,16 @@ function buildSurfaceEnvelope(headMesh, costumeMesh, headBone, isSaruman) {
     const mToHead = getMeshToHeadMatrix(headMesh, headBone, fallbackHeadY);
     const pos = headMesh.geometry.attributes.position;
     const indexAttr = headMesh.geometry.index;
+
+    // Imported heads can have a different lip height and breadth. Use
+    // their validated seam in bind space, never the current expression.
+    const seam = headMesh.userData?.musterLipRig;
+    if (seam?.upper?.length && seam.corners?.length === 2) {
+      const at = i => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mToHead);
+      const centre = at(seam.upper[Math.floor(seam.upper.length / 2)]);
+      const [a, b] = seam.corners.map(at);
+      lipFit = { y: clampNum(centre.y, -0.034, -0.016), half: clampNum(Math.abs(a.x - b.x) / 2, 0.018, 0.030) };
+    }
 
     // Pass 1: find exact crownTopY from all head vertices
     let measuredTop = -9;
@@ -664,6 +663,7 @@ function buildSurfaceEnvelope(headMesh, costumeMesh, headBone, isSaruman) {
 
   return {
     crownTopY,
+    lipFit,
     centerZ,
     sampleHeadRadius,
     sampleCrownY,
@@ -706,14 +706,93 @@ function evalCatmullRom(pts, t, out) {
   }
 }
 
+// A guide per section, built before the density shuffle. Using the mean
+// keeps the authored shoulder drape and curl of that section. The loose
+// hairs, undercoat, facial hair and short parting fibres remain independent.
+function bindLock(strands, count, path) {
+  const first = strands.length - count;
+  const guide = strands[first].ctrl.map(() => [0, 0, 0]);
+  for (let i = first; i < strands.length; i++) {
+    const strand = strands[i];
+    for (let k = 0; k < guide.length; k++) {
+      const p = strand.ctrl[k];
+      guide[k][0] += p[0] / count;
+      guide[k][1] += p[1] / count;
+      guide[k][2] += p[2] / count;
+    }
+    strand.guide = guide;
+    if (path) strand.path = path;
+  }
+}
+
+// Adapted from Humanoit Hair Studio's strand-detail.js and lock-refine.js.
+// Rescale the two tangents to this chord. A short curled tip then stays
+// local even if the previous samples are much farther apart.
+function lockDistance(path, i, j) {
+  return Math.hypot(path[j] - path[i], path[j + 1] - path[i + 1], path[j + 2] - path[i + 2]);
+}
+
+function sampleLock(path, t, out) {
+  const end = path.length - 3;
+  const u = t * (end / 3);
+  const a = Math.min(Math.floor(u) * 3, end - 3), b = a + 3;
+  const prev = Math.max(0, a - 3), next = Math.min(end, b + 3);
+  const chord = lockDistance(path, a, b);
+  const left = chord / (lockDistance(path, prev, b) || 1);
+  const right = chord / (lockDistance(path, a, next) || 1);
+  const f = u - a / 3;
+  for (let d = 0; d < 3; d++) {
+    const delta = path[b + d] - path[a + d];
+    const m = (path[b + d] - path[prev + d]) * left - delta;
+    const n = delta - (path[next + d] - path[a + d]) * right;
+    out[d] = (path[a + d] + f * delta + f * (1 - f) * lerpNum(m, n, f)) * 0.001;
+  }
+}
+
+// Reduce kinks where locks turn sharply around the ear. Weight adjacent
+// samples by chord length so a straight section keeps its knot spacing.
+// Keep the roots, tips and the fine waves below the collar in place.
+function softenBends(points, scratch, silver) {
+  for (let i = 0; i < points.length; i++) {
+    for (let d = 0; d < 3; d++) scratch[i * 3 + d] = points[i][d];
+  }
+  for (let i = 1; i < points.length - 1; i++) {
+    const j = i * 3;
+    let aa = 0, bb = 0, ab = 0;
+    for (let k = j; k < j + 3; k++) {
+      const a = scratch[k] - scratch[k - 3], b = scratch[k + 3] - scratch[k];
+      aa += a * a;
+      bb += b * b;
+      ab += a * b;
+    }
+    const a = Math.sqrt(aa), b = Math.sqrt(bb);
+    if (a * b < 1e-14) continue;
+    const scalp = smoothstepNum(0.008, 0.078, scratch[j + 1]);
+    const turn = clampNum(1 - ab / (a * b), 0, 1);
+    const weight = lerpNum(silver ? 0.10 : 0.07, 0.28, scalp) + turn * 0.36;
+    for (let d = 0; d < 3; d++) {
+      const k = j + d;
+      const target = (scratch[k - 3] * b + scratch[k + 3] * a) / (a + b);
+      points[i][d] += weight * (target - scratch[k]);
+    }
+  }
+}
+
 /**
  * Packs an array of strand descriptors into a single merged indexed BufferGeometry.
  * Each strand descriptor:
  *   { ctrl: [[x,y,z], ...], width, depthAO, windFlex, jawWeight, strandSeed, clumpPhase, centerZ }
  */
-function buildRibbonGeometry(strands, style) {
-  const segments = style === 'beard' ? 9 : 8;
+function buildRibbonGeometry(strands, style, env) {
+  const fitted = !!env.lipFit;
+  // Give the longer guides two samples per spline span. Keep the existing
+  // triangle budget and lip guides, which are already short and dense.
+  const segments = style === 'beard' ? 9 : 12;
   const rings = segments + 1;
+  const silver = style === 'silver';
+  const fittedBeard = fitted && style === 'beard';
+  const skullY = silver ? 0.054 : 0.042;
+  const skullZ = silver ? 0.023 : 0.036;
   const strandCount = Math.floor(strands.length * SEGMENT_BUDGET_PER_GUIDE / segments);
   const vertCount = strandCount * rings * 2;
   const idxCount = strandCount * segments * 6;
@@ -723,6 +802,7 @@ function buildRibbonGeometry(strands, style) {
   const tangents = new Float32Array(vertCount * 3);
   const strandData = new Float32Array(vertCount * 4);
   const strandMeta = new Float32Array(vertCount * 4);
+  const beardSilver = fittedBeard ? new Float32Array(vertCount) : null;
   const indices = new Uint32Array(idxCount);
 
   // Shuffle once with a local seed. Every prefix retains a representative
@@ -735,7 +815,23 @@ function buildRibbonGeometry(strands, style) {
     strands[i] = swap;
   }
 
+  // Within each draw-range block lay down the dense base first. Loose
+  // fibres can then blend against hair instead of writing faint coverage
+  // over bare skin and rejecting the undercoat at the depth test. A global
+  // sort would remove the loose layer entirely when viewed at a distance.
+  const block = fitted ? 512 : 256;
+  for (let i = 0; i < strandCount; i += block) {
+    const bundle = strands.slice(i, Math.min(i + block, strandCount));
+    bundle.sort((a, b) => a.depthAO - b.depthAO);
+    for (let j = 0; j < bundle.length; j++) strands[i + j] = bundle[j];
+  }
+
   const ringPts = Array.from({ length: rings }, () => [0, 0, 0]);
+  const guidePt = [0, 0, 0];
+  const pathPt = [0, 0, 0];
+  const lockTilt = new Float32Array(rings);
+  const scratch = new Float64Array(rings * 3);
+  const lengths = new Float32Array(rings);
   let vCursor = 0;
   let iCursor = 0;
 
@@ -747,34 +843,184 @@ function buildRibbonGeometry(strands, style) {
     const windFlex = st.windFlex;
     const jawWeight = st.jawWeight;
     const strandSeed = st.strandSeed;
-    const clumpPhase = st.clumpPhase;
+    // Give neighbouring chin fibres related bends, highlights and gusts.
+    // Retain some independent whiskers between the longer sections.
+    const bundled = fittedBeard && jawWeight > 0.3 && strandSeed < 0.88;
+    // Spend a fraction of the inner guides on the mass of the lock. Keep
+    // individual fibres on its surface, on the part and around the lips.
+    const undercoat = st.undercoat || (fitted && (st.guide || bundled) && baseDepthAO < 0.75 && strandSeed < 0.23);
+    const clumpPhase = bundled
+      ? ctrl[0][0] * 69 + Math.sin(st.clumpPhase) * 0.48 + strandSeed * 0.12
+      : st.clumpPhase;
     const refZ = st.refZ ?? 0.008;
     const refY = st.refY ?? 0.02;
+
+    // Release a few fine hairs from each lock. Stagger their break points
+    // so the silhouette changes from a tight root to loose, uneven wisps.
+    const stray = st.guide && !undercoat && strandSeed > 0.932;
+    const path = fitted && st.path;
+    // Let each guide shed some of its fibres along its length. This
+    // softens the cut ends even when the locks blow clear of the robe.
+    const tipAt = stray ? 0.62 + 0.36 * Math.abs(Math.sin(clumpPhase + strandSeed * 121))
+      : path ? 1 - 0.19 * Math.pow(Math.sin(strandSeed * 59 + clumpPhase), 4) : 1;
+    const roll = Math.sin(clumpPhase * 3.1);
 
     // Sample smooth Catmull-Rom points along the strand
     for (let r = 0; r < rings; r++) {
       const t = r / segments;
       const point = ringPts[r];
-      evalCatmullRom(ctrl, t, point);
+      const u = t * tipAt;
+      evalCatmullRom(ctrl, u, point);
+
+      if (st.guide) {
+        evalCatmullRom(st.guide, u, guidePt);
+        // Attract across the lock, tangent to the fitted head/body envelope.
+        // Pulling directly toward its centre would sink hairs into the robe.
+        const x = point[0], z = point[2] - refZ;
+        const radius = Math.max(0.001, Math.hypot(x, z));
+        const across = ((guidePt[0] - x) * z - (guidePt[2] - point[2]) * x) / radius;
+        const fall = smoothstepNum(0.096, 0.004, point[1]) * smoothstepNum(0.08, 0.40, u);
+        const gather = fall * (1 - 0.72 * smoothstepNum(0.74, 1, t));
+        const phase = clumpPhase + u * (silver ? 7.4 : 10.6);
+        const swing = (stray ? 0.006 : 0.0025) * Math.sin(phase) * fall;
+        const shift = swing + clampNum(across, -0.020, 0.020) * gather * (stray ? -0.24 : undercoat ? 0.84 : 0.54);
+        const lift = stray ? 0.009 * Math.sin(t * PI) * fall : undercoat ? -0.0015 * fall : 0;
+        point[0] += (z * shift + x * lift) / radius;
+        point[2] += (z * lift - x * shift) / radius;
+        // Rotate the lighting normal around the lock. A broad change in
+        // value follows the whole section as it turns under the key light.
+        lockTilt[r] = -clampNum(across / 0.016, -1, 1) * gather * 0.48;
+      }
 
       // Shape locks in bind space before deriving tangents and normals. A
       // shared curl travels down each bundle with a little individual drift.
       if (style === 'beard' && jawWeight > 0.3) {
         const fall = smoothstepNum(-0.035, -0.084, point[1]) * smoothstepNum(0, 0.23, t);
-        const phase = -point[1] * 49 + clumpPhase + strandSeed * 0.48;
-        const wave = fall * (0.003 + baseDepthAO * 0.003);
+        const phase = -point[1] * (bundled ? 25 : 35) + clumpPhase + strandSeed * 0.28;
+        const wave = fall * (bundled ? 0.009 + baseDepthAO * 0.007 : 0.005 + baseDepthAO * 0.004);
         point[0] += Math.sin(phase) * wave;
-        point[2] += Math.cos(phase) * wave * 0.62;
-      } else if (style === 'dark') {
+        if (bundled) {
+          // A broad sweep under the jaw breaks up the vertical curtain.
+          // The roots stay fixed and the ends relax over the chest.
+          const sweep = fall * (1 - smoothstepNum(0.135, 0.300, -point[1]));
+          point[0] -= sweep * (0.010 + 0.006 * Math.sin(-point[1] * 31));
+          lockTilt[r] = Math.cos(phase) * fall * 0.36;
+        }
+        // Bow the beard over the chin, keeping the hair below the lip
+        // seam tight against the skin until the jaw starts to curve away.
+        point[2] += Math.cos(phase) * wave * 0.62
+          + fall * (1 - smoothstepNum(0.10, 0.23, -point[1])) * 0.009;
+      } else if (style === 'dark' && !st.templeCurl) {
         // Bend the long side locks back into the collar instead of
         // spreading all the ends across the shoulders in a straight fan.
-        const fall = smoothstepNum(0.017, -0.080, point[1]) * smoothstepNum(0, 0.33, t);
-        const phase = -point[1] * 52 + clumpPhase + strandSeed * 0.25;
+        const fall = smoothstepNum(0.038, -0.073, point[1]) * smoothstepNum(0, 0.33, t);
+        const height = fitted && st.guide ? lerpNum(guidePt[1], point[1], 0.18) : point[1];
+        const phase = -height * (fitted ? 49 : 41) + clumpPhase + strandSeed * 0.20;
         const excess = Math.max(0, Math.abs(point[0]) - 0.084);
-        point[0] += fall * (Math.sin(phase) * 0.010 - Math.sign(point[0]) * excess * 0.50);
-        point[2] += fall * (Math.cos(phase) * 0.006 - excess * 0.42);
+        if (fitted) {
+          // The wider, swept-back collar curls start behind the ears. Pull
+          // the ends forward in alternating sections, keeping the neck open.
+          const roll = Math.sin(clumpPhase * 2.7);
+          const side = Math.sign(point[0]);
+          const flare = smoothstepNum(0.048, 0.086, Math.abs(point[0]));
+          const radius = st.guide ? 0.018 : 0.009;
+          point[0] += fall * (Math.sin(phase) * radius + side * (flare * (0.010 + 0.017 * roll) - 0.42 * excess));
+          point[2] += fall * (Math.cos(phase) * radius + 0.018 * roll - excess * 0.32);
+        } else {
+          point[0] += fall * (Math.sin(phase) * 0.014 - Math.sign(point[0]) * excess * 0.68);
+          point[2] += fall * (Math.cos(phase) * 0.009 - excess * 0.53);
+        }
+      } else if (silver) {
+        // A shared roll along each section breaks the smooth cap at the
+        // temples. The softer tips splay a little further than the core.
+        const phase = clumpPhase + strandSeed * 0.34 - point[1] * 26;
+        const lift = smoothstepNum(0.145, 0.032, point[1]) * smoothstepNum(0, 0.22, t)
+          * (0.0015 + 0.006 * baseDepthAO * baseDepthAO);
+        point[0] += Math.sign(point[0]) * lift * (0.66 + 0.75 * Math.sin(phase));
+        point[2] += lift * 0.72 * Math.cos(phase);
+        if (fitted && st.guide) {
+          // Keep a few air gaps between long sections at the cheek and
+          // shoulder, particularly in the profile and walking views.
+          const release = smoothstepNum(0.095, -0.012, point[1]);
+          point[0] += Math.sign(point[0]) * release * (0.010 + 0.011 * Math.sin(phase * 0.65));
+          point[2] += release * (0.008 * Math.sin(clumpPhase) + 0.004 * Math.cos(phase));
+        }
+      }
+
+      // Leave each original scalp anchor in place. Guide the outer locks
+      // in 3D through the ear and shoulder turns, retaining individual
+      // spread around the clump. Strays leave a lock before its tip.
+      if (path) {
+        sampleLock(path, u, pathPt);
+        const follow = smoothstepNum(0.035, 0.34, u) *
+          (st.templeCurl ? 0.98 : stray ? 0.54 : silver ? 0.49 + roll * 0.15 : 0.78);
+        const spread = st.templeCurl ? 0.19 : stray ? 0.65 : silver ? 0.42 : 0.34;
+        for (let axis = 0; axis < 3; axis++) {
+          pathPt[axis] += clampNum(point[axis] - guidePt[axis], -0.028, 0.028) * spread;
+        }
+        const turn = clumpPhase + (silver ? 5 : 9) * u;
+        const side = Math.sign(path[0]);
+        pathPt[0] += side * (roll * 0.009 + 0.006 * Math.sin(turn));
+        pathPt[1] += (0.020 * roll + 0.012 * (strandSeed - 0.5)) * u;
+        pathPt[2] += 0.006 * Math.cos(turn);
+        if (silver) {
+          // Pull front locks inward over the clavicle, leaving the
+          // outer, windblown sections free behind the shoulders.
+          const front = path[path.length - 1] > 0;
+          const drape = smoothstepNum(0.05, -0.14, pathPt[1]);
+          pathPt[0] *= 1 - drape * (front ? 0.26 : 0.10);
+          pathPt[2] += front ? 0.012 * drape : 0;
+        } else {
+          // Preserve a roll in each section when the guide takes over
+          // from the short combed roots above the ear.
+          const curl = smoothstepNum(0.052, -0.074, pathPt[1]) * (st.templeCurl ? 0.012 : 0.021);
+          const twist = clumpPhase + (12.8 + 2.6 * roll) * u + 0.16 * strandSeed;
+          pathPt[0] += side * curl * Math.cos(twist);
+          pathPt[1] += 0.65 * curl * Math.sin(twist);
+          pathPt[2] += curl * Math.sin(twist);
+        }
+        for (let axis = 0; axis < 3; axis++) point[axis] = lerpNum(point[axis], pathPt[axis], follow);
+        if (r && point[1] < 0.08) env.pushOutPoint(point, 0.002, 0.005, !silver);
+      }
+
+      // The fitted dark hair passes behind the helix before releasing
+      // into the collar. Keep a few flyaways at the temples.
+      if (fitted && style === 'dark' && !st.templeCurl && !stray && r) {
+        const ear = smoothstepNum(0.102, 0.055, point[1]) * smoothstepNum(-0.060, 0.012, point[1])
+          * smoothstepNum(0.039, 0.067, Math.abs(point[0]));
+        const back = -0.024 + 0.006 * roll;
+        point[2] -= ear * Math.max(0, point[2] - back);
+        point[0] *= 1 - ear * 0.18;
+      }
+
+      // The crown does not move relative to the head. Resolve its envelope
+      // here, before deriving tangents. Projecting every intersecting lock
+      // onto one ellipsoid in the shader flattened the layers and left
+      // the highlights following the unprojected curve.
+      if (style !== 'beard' && point[1] > -0.065) {
+        const dx = point[0], dy = point[1] - skullY, dz = point[2] - skullZ;
+        const dist = Math.hypot(dx / 0.073, dy / (silver ? 0.105 : 0.102), dz / 0.093);
+        const shell = 1 + (0.009 + 0.029 * baseDepthAO + 0.006 * strandSeed)
+          * smoothstepNum(0, 0.15, t);
+        const push = smoothstepNum(-0.065, -0.026, point[1])
+          * Math.max(0, shell / Math.max(0.0001, dist) - 1);
+        point[0] += dx * push;
+        point[1] += dy * push;
+        point[2] += dz * push;
       }
     }
+
+    if (fitted && style !== 'beard') softenBends(ringPts, scratch, silver);
+    if (beardSilver) {
+      // Humanoit root-pigment.js uses rest arc length. Set the grey zone
+      // from the physical chin, even on unevenly spaced or swept locks.
+      for (let i = 1; i < rings; i++) {
+        const a = ringPts[i - 1], b = ringPts[i];
+        lengths[i] = lengths[i - 1] + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      }
+    }
+    const greyLength = 0.024 * (1 + 0.22 * roll + 0.15 * (strandSeed - 0.5));
+    const feather = Math.max(0.127, lengths[segments] * 0.67);
 
     const baseVertex = vCursor;
 
@@ -795,10 +1041,15 @@ function buildRibbonGeometry(strands, style) {
 
       // Macro outward volumetric normal radiating away from head/beard core
       let nx = p[0];
-      let ny = (p[1] - refY) * 0.35;
+      const dome = style === 'beard' ? 0 : smoothstepNum(0.046, 0.12, p[1]);
+      let ny = lerpNum((p[1] - refY) * 0.35, (p[1] - skullY) * 0.62, dome);
       let nz = p[2] - refZ;
+      if (st.guide || bundled) {
+        nx += nz * lockTilt[r];
+        nz -= p[0] * lockTilt[r];
+      }
       // Orthogonalize gently against tangent so lighting remains well-conditioned
-      const dotNT = nx * tx + ny * ty + nz * tz;
+      const dotNT = (nx * tx + ny * ty + nz * tz) * (1 - dome * 0.74);
       nx -= tx * dotNT * 0.65;
       ny -= ty * dotNT * 0.65;
       nz -= tz * dotNT * 0.65;
@@ -823,6 +1074,15 @@ function buildRibbonGeometry(strands, style) {
         jawDrive = lerpNum(skin, jawWeight * 0.76, smoothstepNum(0.042, 0.125, -p[1]));
       }
 
+      // Pigment travels with each fibre through speech, wind and head turns.
+      // The length gate keeps short moustache and sideburn hairs silver-grey.
+      // Stagger the transition by lock so the chin never has a straight stripe.
+      if (beardSilver) {
+        const belowChin = smoothstepNum(0.026, 0.162, -p[1]);
+        const fade = smoothstepNum(greyLength, greyLength + feather, lengths[r]);
+        beardSilver[vCursor] = beardSilver[vCursor + 1] = belowChin * 0.36 + fade * (0.12 + 0.52 * belowChin);
+      }
+
       for (let sideIdx = 0; sideIdx < 2; sideIdx++) {
         const side = sideIdx === 0 ? -1.0 : 1.0;
         const v3 = vCursor * 3;
@@ -842,10 +1102,13 @@ function buildRibbonGeometry(strands, style) {
 
         strandData[v4] = t;
         strandData[v4 + 1] = side;
-        strandData[v4 + 2] = width;
+        // Negative width tags the soft lock core in the same draw call.
+        strandData[v4 + 2] = undercoat ? -width : stray ? width * 0.55 : width;
         strandData[v4 + 3] = strandSeed;
 
-        strandMeta[v4] = depthAO;
+        // Keep the short strands on the part close in value to adjacent
+        // roots, avoiding flecks of dark undercoat on the lit dome.
+        strandMeta[v4] = lerpNum(depthAO, 0.65, dome * 0.46);
         strandMeta[v4 + 1] = windFlex;
         strandMeta[v4 + 2] = jawDrive;
         strandMeta[v4 + 3] = clumpPhase;
@@ -873,6 +1136,7 @@ function buildRibbonGeometry(strands, style) {
   geo.setAttribute('aTangent', new THREE.BufferAttribute(tangents, 3));
   geo.setAttribute('aStrandData', new THREE.BufferAttribute(strandData, 4));
   geo.setAttribute('aStrandMeta', new THREE.BufferAttribute(strandMeta, 4));
+  if (beardSilver) geo.setAttribute('aBeardSilver', new THREE.BufferAttribute(beardSilver, 1));
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   geo.userData.indicesPerStrand = segments * 6;
   geo.computeBoundingBox();
@@ -888,35 +1152,419 @@ function buildRibbonGeometry(strands, style) {
   };
 }
 
+// Silver hair blends without depth writes. In the rear views a brightly
+// lit lock over the chest could therefore paint over the nape, stopping
+// exactly at the opaque ear. Sort whole strands where they cross the
+// ears, before long locks fan over the shoulders. Keep the portrait
+// order in front and reuse the existing draw and LOD.
+function rearHairOrder(geo) {
+  const index = geo.index;
+  const source = index.array.slice();
+  const positions = geo.attributes.position.array;
+  const groupSize = geo.userData.indicesPerStrand;
+  const bins = new Uint8Array(source.length / groupSize);
+  const anchors = new Float32Array(bins.length * 2);
+  for (let i = 0; i < bins.length; i++) {
+    // Weight the first arc past the ear. Sampling at half length instead
+    // put long chest locks in front of the shorter side layer on a turn.
+    let sum = 0;
+    for (let j = 0; j < groupSize; j += 6) {
+      const p = source[i * groupSize + j] * 3;
+      const y = (positions[p + 1] - 0.010) / 0.033;
+      const weight = 1 / (1 + y ** 4);
+      anchors[2 * i] += weight * positions[p];
+      anchors[2 * i + 1] += weight * positions[p + 2];
+      sum += weight;
+    }
+    anchors[2 * i] /= sum;
+    anchors[2 * i + 1] /= sum;
+  }
+  const offsets = new Uint32Array(256);
+  const view = new THREE.Vector3();
+  let lastAngle = 0, lastCount = 0;
+  return (camera, headPos, inverseHead) => {
+    const count = geo.drawRange.count;
+    if (!count) return;
+    view.subVectors(camera.position, headPos).applyQuaternion(inverseHead);
+    if (view.z >= 0) {
+      if (!lastCount) return;
+      index.array.set(source);
+      lastCount = 0;
+    } else {
+      // Quantise the absolute angle, not the change since the last sort.
+      // Otherwise a seek from the front and playback from a nearby angle
+      // can put different locks on top at exactly the same film frame.
+      const angle = Math.round(Math.atan2(view.x, -view.z) * 180 / PI);
+      if (count === lastCount && angle === lastAngle) return;
+      const x = Math.sin(angle * PI / 180), z = -Math.cos(angle * PI / 180);
+      lastAngle = angle;
+      lastCount = count;
+      offsets.fill(0);
+      const groups = count / groupSize;
+      // Ease out of the portrait ordering around a profile turn, rather
+      // than flipping the entire hair draw as the camera passes the ear.
+      const rear = smoothstepNum(0, -0.46, z);
+      for (let i = 0; i < groups; i++) {
+        const depth = anchors[2 * i] * x + anchors[2 * i + 1] * z;
+        const bin = clampNum(Math.floor(lerpNum(256 * i / groups, 128 + 512 * depth, rear)), 0, 255);
+        bins[i] = bin;
+        offsets[bin] += groupSize;
+      }
+      for (let i = 1; i < offsets.length; i++) offsets[i] += offsets[i - 1];
+      for (let i = groups - 1; i >= 0; i--) {
+        const bin = bins[i];
+        offsets[bin] -= groupSize;
+        const dest = offsets[bin];
+        for (let j = 0; j < groupSize; j++) index.array[dest + j] = source[i * groupSize + j];
+      }
+    }
+    index.clearUpdateRanges();
+    index.addUpdateRange(0, lastCount || source.length);
+    index.needsUpdate = true;
+  };
+}
+
 // Fine short strands across the part. Sample the actual crown at each
 // bend so the curve stays on the scalp, including at the front hairline.
 // Stagger the roots across the seam to avoid a straight row of bright ends.
 function addParting(strands, env, rng, silver) {
+  if (env.lipFit && silver) {
+    // Cover the exposed strip on a taller forehead with short tufts
+    // combed back from the *front* edge. The central point descends
+    // further than the recessed sides.
+    const sections = 36;
+    const perSection = 16;
+    for (let i = 0; i < sections; i++) {
+      const side = i % 2 ? 1 : -1;
+      const span = (Math.floor(i / 2) + 0.5) / (sections / 2);
+      const phase = rng() * TWO_PI;
+      const contour = 0.0022 * Math.sin(side * span * 11 + 1) + 0.0016 * Math.cos(phase);
+      const depth = contour + 0.074 - 0.024 * span ** 1.6;
+      const sweep = lerpNum(0.028, 0.058, rng());
+      const drift = side * (0.033 * (1 - span) + 0.005);
+      for (let j = 0; j < perSection; j++) {
+        const layer = rng();
+        const x0 = side * span * 0.050 + randSigned(rng) * 0.003;
+        const z0 = depth + randSigned(rng) * 0.003;
+        const ctrl = [];
+        for (let k = 0; k <= 6; k++) {
+          const f = k / 6;
+          const x = x0 + drift * f + 0.002 * Math.sin(phase + f * 4);
+          const z = z0 - sweep * f;
+          const lift = -0.001 + 0.0025 * f + Math.sin(f * PI) * (0.002 + 0.005 * layer + contour);
+          ctrl.push(env.placeRootOnCrown(x, z, lift));
+        }
+        strands.push({
+          ctrl, width: lerpNum(0.00113, 0.00046, layer),
+          depthAO: 0.35 + 0.50 * layer, windFlex: 0.06, jawWeight: 0,
+          strandSeed: rng(), clumpPhase: phase, refZ: env.centerZ, refY: 0.03,
+        });
+      }
+    }
+    return;
+  }
+  if (env.lipFit) {
+    // Dark groom: an uneven widow's peak with a recessed corner either
+    // side, sampled on the actual crown. Root density rises over the first
+    // 9 mm behind the edge, and the fibres there are finer and shorter and
+    // lie flat before rising into the crown layer, so the line feathers
+    // instead of standing up in a row. About one in twenty breaks loose.
+    // Both sides of the peak still comb back the same way: splitting left
+    // and right from the centre exposed a wedge of scalp. The edge shape
+    // has its own seed, so it holds still while the strands are tuned.
+    const shape = createRng(0x621BED6E);
+    const knots = Array.from({ length: 26 }, () => shape() * 2 - 1);
+    const edgeNoise = (x) => {
+      const f = clampNum((x + 0.068) / 0.0055, 0, knots.length - 1.001);
+      const i = Math.floor(f);
+      return lerpNum(knots[i], knots[i + 1], smoothstepNum(0, 1, f - i));
+    };
+    const peakX = 0.006;
+    const feather = 0.009;
+    // Front edge zRel at x: a narrow, slightly lopsided peak, deeper
+    // corners at 2-4 cm either side, then forward again at the temple.
+    const edgeZ = (x) => {
+      const d = x - peakX;
+      const u = Math.abs(d) / 0.050;
+      const peak = 0.0125 * smoothstepNum(0.03, d < 0 ? 0.30 : 0.36, u);
+      const bay = (d < 0 ? 0.0060 : 0.0048) * smoothstepNum(0.34, 0.62, u) * (1 - smoothstepNum(0.86, 1.06, u));
+      return 0.0645 - peak - bay + 0.0024 * edgeNoise(x) * (0.45 + 0.55 * smoothstepNum(0.04, 0.20, u));
+    };
+    for (let i = 0; i < 92; i++) {
+      const side = i % 2 ? 1 : -1;
+      const span = (Math.floor(i / 2) + 0.5) / 46;
+      const phase = rng() * TWO_PI;
+      const sweep = lerpNum(0.056, 0.083, rng());
+      const drift = -0.011 + 0.006 * Math.sin(phase) + side * span * 0.008;
+      const crest = lerpNum(0.6, 1.3, rng());
+      for (let j = 0; j < 13; j++) {
+        const layer = rng();
+        const loose = rng() < 0.05;
+        const x0 = peakX + side * span * 0.050 + randSigned(rng) * 0.003;
+        const inset = loose ? 0.004 * rng() : feather * Math.sqrt(rng());
+        const inner = smoothstepNum(0, feather, inset); // 0 at the edge
+        const z0 = edgeZ(x0) - inset;
+        const fan = randSigned(rng) * 0.0025;
+        const len = sweep * (loose ? lerpNum(0.80, 1.15, rng()) : lerpNum(0.60, 1, inner));
+        const loft = loose ? lerpNum(0.003, 0.007, rng()) : crest * lerpNum(0.0016, 0.0042, layer);
+        const ctrl = [];
+        for (let k = 0; k <= 6; k++) {
+          const f = k / 6;
+          const x = x0 + (drift + fan) * f + 0.001 * Math.sin(phase + f * 4)
+            + (loose ? 0.0035 * f * Math.sin(phase * 3 + f * 5) : 0);
+          const lift = loose
+            ? -0.0006 + loft * smoothstepNum(0, 0.7, f) + 0.0012 * f * Math.sin(f * 2 * TWO_PI + phase)
+            : -0.0009 + loft * smoothstepNum(0.08, 1, f) + 0.0008 * layer * Math.sin(f * PI);
+          ctrl.push(env.placeRootOnCrown(x, z0 - len * f, lift));
+        }
+        strands.push({
+          ctrl,
+          width: loose ? lerpNum(0.00050, 0.00028, layer) : lerpNum(0.00113, 0.00046, layer) * lerpNum(0.55, 1, inner),
+          depthAO: loose ? lerpNum(0.78, 0.95, layer) : 0.35 + 0.50 * layer + 0.10 * (1 - inner),
+          windFlex: loose ? 0.18 : 0.06, jawWeight: 0,
+          strandSeed: rng(), clumpPhase: phase, refZ: env.centerZ, refY: 0.03,
+        });
+      }
+    }
+    return;
+  }
   const count = silver ? 420 : 380;
   const part = silver ? 0 : 0.005;
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1;
     const layer = rng();
-    const x0 = part + randSigned(rng) * 0.003;
+    const rootScatter = randSigned(rng) * 0.006;
     const span = side * lerpNum(0.036, 0.056, rng());
-    const depth = lerpNum(0.009, silver ? 0.065 : 0.057, Math.pow(rng(), 0.72));
+    const depth = lerpNum(0.009, silver ? 0.067 : 0.060, Math.pow(rng(), 0.62));
+    // Follow a subtly meandering part. Adjacent bundles lift together,
+    // but root jitter prevents a line of evenly spaced pinheads.
+    const x0 = part + rootScatter + 0.0026 * Math.sin(depth * 94);
     const sweep = lerpNum(0.012, 0.029, rng());
+    const crest = 0.0025 + 0.0016 * Math.sin(depth * 226 + side);
     const ctrl = [];
     for (let k = 0; k <= 6; k++) {
       const f = k / 6;
       const x = x0 + span * f;
-      const z = depth - sweep * f * (0.70 + 0.30 * f);
-      const lift = 0.0012 + layer * 0.002 + Math.sin(f * PI) * 0.0016;
+      const z = depth - sweep * f * (0.60 + 0.40 * f)
+        + Math.sin(f * PI) * (layer - 0.34) * 0.006;
+      const lift = -0.0005 + layer * 0.0018 + Math.sin(f * PI) * crest;
       ctrl.push(env.placeRootOnCrown(x, z, lift));
     }
     strands.push({
       ctrl,
-      width: lerpNum(0.0017, 0.0010, layer),
+      width: lerpNum(0.00135, 0.00076, layer),
       depthAO: silver ? lerpNum(0.52, 0.81, layer) : lerpNum(0.30, 0.62, layer),
       windFlex: 0.035,
       jawWeight: 0,
       strandSeed: rng(),
       clumpPhase: depth * 165 + side,
+      refZ: env.centerZ,
+      refY: 0.03,
+    });
+  }
+}
+
+// How far below Gríma's stock hairline his fitted temple fill roots, by
+// angle a from his part: none at the central peak or behind the ear, most
+// over the upper temple. His root shade follows the same curve.
+function grimaTempleDrop(a) {
+  return 0.024 * smoothstepNum(0.28, 0.71, a) * (1 - smoothstepNum(1.05, 1.46, a));
+}
+
+// Tint the skin under the roots on the imported bald heads. At a distance
+// the fine ribbons become subpixel, but the roots still occlude the skin.
+// Compute coverage in bind space so it stays put through turns and seeks.
+function bindRootShade(mesh, head, env, silver) {
+  const mat = mesh?.material;
+  if (!env.lipFit || !mat?.userData?.portraitExposure) return;
+  const pos = mesh.geometry.attributes.position;
+  const toHead = getMeshToHeadMatrix(mesh, head, silver ? 1.71 : 1.50);
+  const p = new THREE.Vector3();
+  const coverage = new THREE.BufferAttribute(new Float32Array(pos.count), 1);
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(toHead);
+    const z = p.z - env.centerZ;
+    const az = Math.atan2(p.x, z);
+    const side = Math.abs(az);
+    const back = smoothstepNum(1.55, 2.48, side);
+    const temple = smoothstepNum(0.76, 1.58, side);
+    const front = env.crownTopY - (silver ? 0.028 : 0.021);
+    let hairline = lerpNum(lerpNum(front, 0.074, temple), silver ? -0.035 : 0.002, back);
+    if (!silver) {
+      // Follow the dark groom's uneven peak: lower under the widow's peak,
+      // further back in the recessed corners, wandering along the line.
+      // A wide fade lets the thinning edge show skin instead of a cap.
+      const a = Math.abs(az - 0.09);
+      hairline += (1 - temple) * (
+        0.0042 * smoothstepNum(0.30, 0.52, a) * (1 - smoothstepNum(0.80, 1.04, a))
+        - 0.0030 * (1 - smoothstepNum(0.04, 0.24, a)))
+        + (1 - back) * 0.0020 * (0.5 * Math.sin(az * 13.1 + 0.4)
+          + 0.3 * Math.sin(az * 29.3 + 1.9) + 0.2 * Math.sin(az * 53 + 0.7));
+      // Continue under the combed locks as they pass the top of the ear.
+      // Returning to the crown mask too early leaves a wedge of bare skin.
+      const fromPart = Math.abs(az - 0.07);
+      const overEar = smoothstepNum(0.95, 1.35, fromPart) * (1 - smoothstepNum(1.55, 1.95, fromPart));
+      hairline -= grimaTempleDrop(fromPart) * (1 + 0.34 * smoothstepNum(0.6, 1.0, fromPart));
+      hairline = lerpNum(hairline, 0.047, overEar);
+    }
+    const density = silver
+      ? smoothstepNum(-0.002, 0.010, p.y - hairline)
+      : smoothstepNum(0, 0.016, p.y - hairline);
+    // Keep the centre of the crown covered regardless of azimuth.
+    coverage.setX(i, Math.max(density, smoothstepNum(0.016, 0.004, env.crownTopY - p.y)));
+  }
+  mesh.geometry.setAttribute('rootCoverage', coverage);
+  const mask = attribute('rootCoverage', 'float');
+  const original = {
+    colorNode: mat.colorNode, emissiveNode: mat.emissiveNode,
+    specularIntensityNode: mat.specularIntensityNode, clearcoatNode: mat.clearcoatNode,
+  };
+  const rootColour = silver ? vec3(0.16, 0.185, 0.195) : vec3(0.003, 0.004, 0.005);
+  mat.colorNode = mix(mat.colorNode.rgb, rootColour, mask);
+  const skin = mask.oneMinus();
+  // Silver roots receive diffuse scatter even in the shadow of the outer
+  // fibres. Otherwise subpixel gaps expose black pinholes on a backlit head.
+  mat.emissiveNode = silver
+    ? mix(mat.emissiveNode.rgb, vec3(0.026, 0.034, 0.036), mask)
+    : mat.emissiveNode.mul(skin);
+  mat.specularIntensityNode = mat.specularIntensityNode.mul(skin);
+  mat.clearcoatNode = mat.clearcoatNode.mul(skin);
+  return () => {
+    mesh.geometry.deleteAttribute('rootCoverage');
+    Object.assign(mat, original);
+  };
+}
+
+// Short root fibres under the fitted grooms only. They lie flat along the
+// comb direction inside the existing hairline, so scalp that shows between
+// locks reads as hair without adding bulk or moving the hairline. On the
+// dark groom a few more feather the temple edge. Their own RNG keeps the
+// other guides independent. All points are Head-bone local: crown samples
+// take zRel = z - centerZ, head samples take az = atan2(x, zRel).
+function addRootCover(strands, env, silver, hairlineY, partAz) {
+  if (!env.lipFit) return;
+  const rng = createRng(silver ? 0x5A20C0FE : 0x621BC0FE);
+  const topY = env.crownTopY;
+  const partX = silver ? 0 : 0.006;
+  // Front edge of the crown roots, kept just behind the fitted front tufts.
+  // Dark: addParting's peak and corners without the noise, 8 mm back,
+  // where its feathered roots reach full density.
+  const frontZ = (ax, side) => (silver
+    ? 0.068 - 0.022 * Math.min(1, ax / 0.05) ** 1.6
+    : 0.0565 - 0.0125 * smoothstepNum(0.0015, side < 0 ? 0.015 : 0.018, ax)
+      - (side < 0 ? 0.0060 : 0.0048) * smoothstepNum(0.017, 0.031, ax) * (1 - smoothstepNum(0.043, 0.053, ax)));
+  const push = (ctrl, layer, phase) => strands.push({
+    ctrl,
+    width: silver ? lerpNum(0.00104, 0.00062, layer) : lerpNum(0.00116, 0.00068, layer),
+    depthAO: silver ? lerpNum(0.44, 0.72, layer) : lerpNum(0.24, 0.54, layer),
+    windFlex: lerpNum(0.04, 0.10, layer),
+    jawWeight: 0,
+    strandSeed: rng(),
+    clumpPhase: phase,
+    refZ: env.centerZ,
+    refY: 0.03,
+  });
+
+  // Top, part and front peak: combed back across the crown cap. The dark
+  // groom spends 60 of these on the temple wisps at the end.
+  const topCount = silver ? 300 : 400;
+  for (let i = 0; i < topCount; i++) {
+    const side = i % 2 ? 1 : -1;
+    const layer = rng();
+    const phase = rng() * TWO_PI;
+    let z0 = lerpNum(-0.045, silver ? 0.068 : 0.060, Math.pow(rng(), 0.75));
+    const halfW = 0.054 * Math.sqrt(Math.max(0.05, 1 - (z0 / 0.086) ** 2));
+    // Ahead of mid-crown stay inside the fitted tufts' span, leaving the
+    // recessed temple corners bare. Dark roots that reach the front edge
+    // spread over 8 mm behind it rather than lining up on it.
+    const ax = Math.min(halfW * Math.pow(rng(), 0.8), z0 > 0.02 ? 0.046 : 1);
+    z0 = Math.min(z0, frontZ(ax, side) - (silver ? 0.002 : 0.008) * rng());
+    const x0 = partX + side * ax;
+    const sweep = Math.min(lerpNum(0.026, 0.046, rng()), z0 + 0.080);
+    // The dark peak combs back in one direction, as the fitted tufts do;
+    // behind it, and across the silver crown, fibres lean off the part.
+    const offPart = silver
+      ? smoothstepNum(-0.02, 0.03, z0)
+      : smoothstepNum(0.03, -0.01, z0);
+    const lean = silver ? side * 0.010 : side * 0.012;
+    const drift = lerpNum(silver ? 0 : -0.004, lean, offPart) + randSigned(rng) * 0.003;
+    const ctrl = [];
+    for (let k = 0; k <= 5; k++) {
+      const f = k / 5;
+      const lift = -0.0006 + 0.0018 * f + Math.sin(f * PI) * 0.0012 * (0.5 + layer);
+      ctrl.push(env.placeRootOnCrown(x0 + drift * f, z0 - sweep * f, lift));
+    }
+    push(ctrl, layer, phase);
+  }
+
+  // Temples, sides and rear: back over the temple, then down the occiput.
+  // Dark: exactly 323, what the old 440 draws kept after skipping the bare
+  // temple bay. Its range starts where a band exists below the crown, so
+  // the count no longer depends on the shape of the hairline.
+  const sideCount = silver ? 460 : 323;
+  const yHi = topY - 0.020;
+  let aMin = 0.30;
+  while (!silver && aMin < 1.2
+    && Math.max(hairlineY(partAz + aMin), hairlineY(partAz - aMin)) + 0.006 > yHi) aMin += 0.01;
+  for (let i = 0; i < sideCount; i++) {
+    const side = i % 2 ? 1 : -1;
+    const layer = rng();
+    const phase = rng() * TWO_PI;
+    // Dark: weighted to the temples. Silver: weighted to the rear.
+    const a = lerpNum(aMin, PI - 0.02, Math.pow(rng(), silver ? 0.7 : 1.3));
+    const az0 = clampNum(partAz + side * a, -PI, PI);
+    const yLo = Math.max(hairlineY(az0) + 0.003, silver ? -0.020 : -0.008);
+    if (silver && yHi <= yLo) continue;
+    const y0 = lerpNum(yLo, Math.max(yLo, yHi), rng());
+    const back = 1 - smoothstepNum(1.3, 2.4, a);
+    const dA = back * lerpNum(0.30, 0.55, rng());
+    const dy = back * lerpNum(0.008, 0.020, rng()) + (1 - back) * lerpNum(0.030, 0.055, rng());
+    const rear = smoothstepNum(1.2, 2.0, a);
+    const inset = silver ? lerpNum(0.0020, 0.0030, rear) : 0.0018;
+    const ctrl = [];
+    for (let k = 0; k <= 5; k++) {
+      const f = k / 5;
+      const az = clampNum(partAz + side * Math.min(PI - 0.02, a + dA * f), -PI, PI);
+      const y = Math.max(y0 - dy * Math.pow(f, 1.1), hairlineY(az) + 0.0015);
+      const lift = inset - 0.0008 * (1 - f) + Math.sin(f * PI) * 0.0010 * (0.5 + layer);
+      const pt = env.placeRootOnHead(y, az, Math.max(0.0008, lift));
+      env.pushOutPoint(pt, Math.max(0.0008, lift), 0.0030, !silver);
+      ctrl.push(pt);
+    }
+    push(ctrl, layer, phase);
+  }
+  if (silver) return;
+
+  // Dark temples: fine fibres rooted either side of the uneven line and
+  // combed back over it, so the edge breaks into wisps that catch the
+  // light. About one in four lifts clear. Each runs back and slightly down
+  // from a root above the brow, away from the face.
+  for (let i = 0; i < 60; i++) {
+    const side = i % 2 ? 1 : -1;
+    const layer = rng();
+    const phase = rng() * TWO_PI;
+    const loose = rng() < 0.28;
+    const a = lerpNum(0.64, 1.22, rng());
+    const y0 = hairlineY(partAz + side * a) + lerpNum(-0.0015, 0.0055, rng() ** 1.4);
+    const dA = lerpNum(0.16, 0.40, rng()) * (loose ? 1.3 : 1);
+    const dy = lerpNum(0.002, 0.010, rng());
+    const loft = loose ? lerpNum(0.0030, 0.0070, rng()) : lerpNum(0.0006, 0.0016, rng());
+    const ctrl = [];
+    for (let k = 0; k <= 5; k++) {
+      const f = k / 5;
+      const lift = 0.0010 + loft * Math.sin(f * PI * 0.8) + (loose ? 0.0010 * f * Math.sin(f * 9 + phase) : 0);
+      const pt = env.placeRootOnHead(y0 - dy * f ** 1.2, partAz + side * (a + dA * f), lift);
+      env.pushOutPoint(pt, lift, 0.0030, true);
+      ctrl.push(pt);
+    }
+    strands.push({
+      ctrl,
+      width: loose ? lerpNum(0.00050, 0.00030, layer) : lerpNum(0.00085, 0.00045, layer),
+      depthAO: loose ? lerpNum(0.74, 0.95, layer) : lerpNum(0.42, 0.72, layer),
+      windFlex: loose ? 0.22 : lerpNum(0.06, 0.12, layer),
+      jawWeight: 0,
+      strandSeed: rng(),
+      clumpPhase: phase,
       refZ: env.centerZ,
       refY: 0.03,
     });
@@ -931,7 +1579,7 @@ function addParting(strands, env, rng, silver) {
 //   topY~0.1543m), draping smoothly past his real cheekbones (0.072..0.088m)
 //   and shoulders onto his ivory robes with zero crown/temple/nape gaps.
 // =====================================================================
-function generateSarumanHeadStrands(env, rng) {
+function generateSarumanHeadStrands(env, rng, { silverBack, silverFront }) {
   const strands = [];
   const topY = env.crownTopY; // ~0.1543
 
@@ -1044,9 +1692,12 @@ function generateSarumanHeadStrands(env, rng) {
     let targetX;
     let targetZ;
     if (frontDrapeBias > 0.5) {
-      // Narrow clavicle/shoulder drape passing cleanly behind ear before resting on inner shoulders
-      targetX = sideSign * lerpNum(0.068, 0.090, clampNum((absAz - 0.35) / 1.05, 0, 1)) + clumpOffsetX * 0.42;
-      targetZ = lerpNum(0.034, -0.010, clampNum((absAz - 0.35) / 1.05, 0, 1)) + clumpOffsetZ * 0.42;
+      // Aim down the chest, not into the shoulder. Radial collision then
+      // clears the fabric towards the camera instead of spreading every
+      // lock sideways along the same diagonal.
+      const spread = clampNum((absAz - 0.35) / 1.05, 0, 1);
+      targetX = sideSign * lerpNum(0.058, 0.096, spread) + clumpOffsetX * 0.84;
+      targetZ = lerpNum(0.143, 0.108, spread) + clumpOffsetZ + 0.008 * Math.cos(clumpPhase);
     } else {
       // Gather the heavy locks down the centre of the back, leaving room for loose outer strands.
       const sinAz = Math.sin(rootAz);
@@ -1108,7 +1759,12 @@ function generateSarumanHeadStrands(env, rng) {
         ? Math.sin(f * 8.9 + clumpPhase) * waveEnv * (0.006 + 0.009 * windFlex)
         : Math.sin(f * 5.4 + clumpPhase) * waveEnv * (0.014 + 0.024 * windFlex);
       const freeX = lerpNum(p1[0], targetX * rearTipTaper, easeLower) + lockBend;
-      const freeZ = lerpNum(p1[2], targetZ, smoothstepNum(0.14, 0.80, f));
+      // The turn around the collar is tied to height, independent of
+      // whether a guide grows from the crown or just above the ear.
+      const turn = frontDrapeBias > 0.5
+        ? smoothstepNum(-0.014, -0.172 + 0.016 * Math.sin(clumpPhase), py)
+        : smoothstepNum(0.14, 0.80, f);
+      const freeZ = lerpNum(p1[2], targetZ, turn);
 
       let px = lerpNum(freeX, hugX, skullHugWeight) + wave1 + clumpSpread * f * (1.0 - skullHugWeight * 0.78) * randSigned(rng) * 0.28;
       let pz = lerpNum(freeZ, hugZ, skullHugWeight) + wave2 + clumpSpread * f * (1.0 - skullHugWeight * 0.78) * randSigned(rng) * 0.26;
@@ -1251,6 +1907,7 @@ function generateSarumanHeadStrands(env, rng) {
         backSpreadX: clumpBackSpread + randSigned(rng) * 0.016,
       }));
     }
+    bindLock(strands, strandsPerCrownClump);
   }
 
   // --- 1B. Upper Temple, Occiput & Broad Flowing Shoulder-Blade Back Cascade (3,380 strands across 52 clumps) ---
@@ -1305,6 +1962,7 @@ function generateSarumanHeadStrands(env, rng) {
         backSpreadX: clumpBackSpread + randSigned(rng) * 0.018,
       }));
     }
+    bindLock(strands, strandsPerBackClump, silverBack[2 * Math.floor(u * 4) + c % 2]);
   }
 
   // --- 1C. Two Sleek Front Clavicle / Shoulder Drapes (1,560 strands across 24 clumps) ---
@@ -1352,6 +2010,7 @@ function generateSarumanHeadStrands(env, rng) {
         isFlyaway: false,
       }));
     }
+    bindLock(strands, strandsPerFrontClump, silverFront[2 * Math.floor(u * 4) + c % 2]);
   }
 
   // --- 1D. Lower Nape, Temple-Edge & Deep Volumetric Underlayer (1,200 strands) ---
@@ -1421,12 +2080,48 @@ function generateSarumanHeadStrands(env, rng) {
     }));
   }
 
-  // --- 1F. Reinforced Rear Crown & Broad Flowing Occiput Blanket (760 strands) ---
-  // Dense silver silk rooted +4.0..+5.0mm proud across the entire rear skullcap dome & center-back
-  // occiput (including straight down x=0!) fanning broadly across BOTH shoulders & left shoulder blade!
+  // Keep the crown fibres, but spread the fitted lower layer around both
+  // ears. The long front and back guides diverge here as the head turns.
   for (let i = 0; i < 760; i++) {
     const layer = rng();
     const isDomeTop = i < 360;
+    if (!isDomeTop && env.lipFit) {
+      const side = i % 2 ? 1 : -1;
+      const u = (Math.floor((i - 360) / 2) + rng()) / 200;
+      const az = side * lerpNum(1.49, 2.80, u);
+      const rootY = topY - 0.034 - 0.027 * rng();
+      const phase = 19 * u + 0.42 * randSigned(rng) + side;
+      const lift = 0.005 + 0.011 * layer;
+      const ctrl = [env.placeRootOnHead(rootY, az, 0.001)];
+      // Follow a continuous arc past the helix, then let the hair hang
+      // clear of the narrower neck rather than following the skin inward.
+      // Keep the inner sheet outside the full height of the ear. A single
+      // slice at its midpoint could tuck the upper or lower arc into skin
+      // between control points, particularly in a three-quarter rear view.
+      const helix = smoothstepNum(2.55, 1.98, Math.abs(az));
+      const radius = Math.max(0.080 + 0.009 * helix,
+        env.sampleHeadRadius(0.049, az), env.sampleHeadRadius(0.016, az),
+        env.sampleHeadRadius(-0.012, az)) + lift;
+      for (const y of [0.078, 0.049, 0.016, -0.022, -0.061, -0.110, -0.169, -0.245 - rng() * 0.09]) {
+        const fall = smoothstepNum(0.075, -0.18, y);
+        const angle = az + side * (0.11 * fall + 0.022 * Math.sin(phase + 7 * y));
+        const r = lerpNum(env.sampleHeadRadius(y, az) + lift, radius, smoothstepNum(0.098, 0.040, y));
+        const point = [
+          Math.sin(angle) * r + side * fall * (0.009 + 0.006 * Math.sin(phase + 16 * y)),
+          y,
+          env.centerZ + Math.cos(angle) * r - fall * (0.074 + 0.018 * layer)
+            - 0.023 * helix * smoothstepNum(0.095, 0.035, y) * (1 - fall),
+        ];
+        env.pushOutPoint(point, 0.004, 0.006);
+        ctrl.push(point);
+      }
+      strands.push({
+        ctrl, undercoat: true, width: 0.0013, depthAO: 0.40 + layer * 0.30,
+        windFlex: 0.18 + layer * 0.22, jawWeight: 0, strandSeed: rng(),
+        clumpPhase: phase, refZ: env.centerZ, refY: 0.03,
+      });
+      continue;
+    }
     let p0;
     let az;
     const proudInset = lerpNum(0.0040, 0.0050, layer);
@@ -1477,6 +2172,7 @@ function generateSarumanHeadStrands(env, rng) {
   }
 
   addParting(strands, env, rng, true);
+  addRootCover(strands, env, true, hairlineY, 0);
   return strands;
 }
 
@@ -1491,37 +2187,169 @@ function generateSarumanHeadStrands(env, rng) {
 function generateSarumanBeardStrands(env, rng) {
   const strands = [];
 
-  // --- 2A. Sleek, Full Silver-Ash Moustache Seamlessly Blending into Beard (720 strands) ---
+  // --- 2A. Moustache blending into the beard (720 stock, 1080 fitted strands) ---
   // The supplied head's closed lip seam spans x=-22.3..21.0 mm at y=-24 mm.
   // Let the wings descend only once they have cleared both corners.
-  for (let i = 0; i < 720; i++) {
+  const fit = env.lipFit;
+  // Fitted shaping draws from its own stream. Every fitted section still
+  // takes the same number of shared draws as before, so the long beard
+  // keeps exactly the layout it had.
+  const fitRng = fit ? createRng(0x5A20B1E5) : null;
+  // Brushed tufts per side. Shared length, sweep and loft stagger the ends
+  // along the lip instead of stopping every fibre on one cut line.
+  const MOUSTACHE_TUFTS = 15;
+  const tufts = fit ? [0, 1].map(() => Array.from({ length: MOUSTACHE_TUFTS }, () => ({
+    len: lerpNum(0.80, 1.24, fitRng()),
+    sweep: lerpNum(-0.0022, 0.0030, fitRng()),
+    loft: lerpNum(0.78, 1.28, fitRng()),
+    phase: fitRng() * TWO_PI,
+  }))) : null;
+
+  // Fitted heads: a full, combed moustache. Roots cover the upper lip from
+  // the nostrils to the vermilion and out past the corners. Fibres arc down
+  // and out with some loft, a few fine ends hang onto the lip, and past the
+  // corners the wings turn down into the beard instead of flaring out over
+  // the cheeks. Every seventh fibre roots on the cheek beside the wing and
+  // runs down into the corner beard.
+  function fittedMoustacheFibre(i, sideSign) {
+    const half = fit.half;
+    // The 42 shared draws per fibre, in their original order.
+    const u = rng(); // 0 = philtrum, 1 = past the mouth corner
+    const vRoot = rng();
+    const lenJitter = rng();
+    const layer = rng();
+    const wPhase = rng() * TWO_PI;
+    const sweepJitter = rng();
+    const wingJitter = rng();
+    const tipRag = randSigned(rng);
+    const flickJitter = rng();
+    const jitter = [];
+    for (let k = 0; k < 10; k++) jitter.push(randSigned(rng));
+    const strandSeed = rng();
+    const hangDraw = fitRng();
+    const hangDepth = fitRng();
+
+    const tuft = tufts[sideSign > 0 ? 0 : 1][Math.floor(u * MOUSTACHE_TUFTS)];
+    const bridge = i % 7 === 3;
+    const fine = i % 5 === 1;
+    const ctrl = [];
+    let rootX;
+    let hang = false;
+
+    if (bridge) {
+      // Cheek beside the wing: grow down past the corner into the beard,
+      // staying at least 4 mm outside the corner so a smile has room.
+      rootX = sideSign * (half + lerpNum(0.010, 0.027, u));
+      const y0 = fit.y + lerpNum(0.002, 0.024, vRoot);
+      ctrl.push(env.placeRootOnFace(rootX, y0, -0.0005));
+      const len = lerpNum(0.016, 0.040, lenJitter) * tuft.len;
+      const drift = lerpNum(0.0015, -0.0030, sweepJitter);
+      const lift = lerpNum(0.0020, 0.0046, layer);
+      for (let k = 1; k <= 5; k++) {
+        const f = k / 5;
+        const px = rootX + sideSign * (drift * f + Math.sin(f * 3.6 + wPhase) * 0.0009 * f)
+          + jitter[2 * k - 2] * 0.0006 * f;
+        const py = y0 - len * f ** 1.1;
+        const pt = [px, py, env.sampleFrontFaceZ(px, py) + lift * (0.75 + 0.25 * Math.sin(PI * f))
+          + jitter[2 * k - 1] * 0.0005 * f];
+        env.pushOutPoint(pt, 0.0012, 0.003);
+        ctrl.push(pt);
+      }
+    } else {
+      // Overlap the halves slightly at the philtrum. Root height spans the
+      // lip from just above the vermilion to under the nose, rising beside
+      // the nostrils towards the cheek.
+      const ax0 = lerpNum(-0.0045, half + 0.012, u ** 1.27);
+      const ax = Math.abs(ax0);
+      rootX = sideSign * ax0;
+      const yTop = fit.y + 0.023 + 0.003 * smoothstepNum(0.010, half + 0.008, ax);
+      const yBot = fit.y + 0.0080 - 0.0035 * smoothstepNum(0.003, half, ax);
+      const y0 = lerpNum(yBot, yTop, vRoot ** 0.8);
+      ctrl.push(env.placeRootOnFace(rootX, y0, -0.0005));
+
+      // Thicken the lower edge in irregular tufts. Leave the seam and
+      // central opening clear even when a fibre drops onto the upper lip.
+      hang = hangDraw < 0.29 && ax < half - 0.003;
+      const ragged = tuft.len * lerpNum(0.84, 1.16, lenJitter);
+      const gap = hang ? lerpNum(0.0012, 0.0034, hangDepth)
+        : lerpNum(0.0068, 0.0023, clampNum((ragged - 0.72) / 0.6, 0, 1))
+          + 0.0016 * (1 - layer) + 0.0008 * Math.sin(wPhase);
+      const lipFloor = fit.y + 0.0012;
+      const endY = Math.max(lipFloor, Math.min(fit.y + gap, y0 - 0.004));
+      // Combed outwards most near the corners, then the wings turn down.
+      const outward = Math.max(0.0004, (lerpNum(0.0015, 0.0100, smoothstepNum(0, 0.6, u))
+        * (1 - 0.45 * smoothstepNum(0.72, 1, u)) + tuft.sweep) * lerpNum(0.78, 1.22, sweepJitter));
+      const wingDepth = Math.max(0, (0.010 + 0.024 * layer) * lerpNum(0.72, 1.28, wingJitter) * tuft.len
+        + tipRag * 0.0028);
+      const flick = lerpNum(-0.5, 1.0, flickJitter) * (fine ? 0.0026 : 0.0012);
+      // Loft lifts the body off the skin, softest at the parting.
+      const loft = lerpNum(0.0050, 0.0120, layer) * tuft.loft
+        * lerpNum(0.78, 1, smoothstepNum(0.002, half * 0.6, ax));
+      for (let k = 1; k <= 5; k++) {
+        const f = k / 5;
+        const bend = 1 - (1 - f) ** 1.7;
+        const px = rootX + sideSign * (outward * bend + flick * smoothstepNum(0.55, 1, f))
+          + Math.sin(f * 4.2 + tuft.phase) * 0.0010 * f + jitter[2 * k - 2] * 0.0007 * f;
+        // Drop only once clear of the corner; the lip floor holds inside it.
+        const reach = smoothstepNum(half + 0.002, half + 0.018, Math.abs(px));
+        let py = lerpNum(ctrl[0][1], endY, f ** 1.12) - reach * wingDepth * f ** 1.35;
+        if (Math.abs(px) < half + 0.002) py = Math.max(py, lipFloor);
+        // Rise from the root, arch, then rest the tip lightly on the lip.
+        const lift = loft * (0.75 * Math.sin(PI * f ** 0.75) + 0.3 * f)
+          + 0.0042 * (1 - smoothstepNum(0.004, 0.019, ax)) * smoothstepNum(0, 0.34, f);
+        const pt = [px, py, env.sampleFrontFaceZ(px, py) + lift + jitter[2 * k - 1] * 0.0006 * f];
+        env.pushOutPoint(pt, 0.0010, 0.003);
+        ctrl.push(pt);
+      }
+    }
+
+    return {
+      ctrl,
+      width: lerpNum(0.00050, 0.00095, 1 - layer) * (fine ? 0.58 : 1) * (hang ? 0.8 : 1),
+      // Silver like the beard, with a darker under-layer for depth.
+      depthAO: Math.min(1, lerpNum(0.52, 0.90, layer) + (fine ? 0.06 : 0)),
+      windFlex: 0.08 * layer * smoothstepNum(0.018, 0.035, Math.abs(rootX)),
+      jawWeight: 0,
+      strandSeed,
+      clumpPhase: (tuft.phase + u * 0.6) % TWO_PI,
+      refZ: 0.06,
+      refY: -0.02,
+    };
+  }
+
+  for (let i = 0; i < (fit ? 1080 : 720); i++) {
     const sideSign = i % 2 === 0 ? 1 : -1;
+    if (fit) {
+      strands.push(fittedMoustacheFibre(i, sideSign));
+      continue;
+    }
     const u = rng(); // 0 = near philtrum, 1 = mouth corner
+    // Overlap the two halves at the philtrum. Inner fibres fall almost
+    // vertically, while the wings sweep around the moving mouth corners.
     const xRoot = sideSign * lerpNum(0.002, 0.035, Math.pow(u, 0.85));
     let yRoot = lerpNum(-0.006, -0.010, rng()) - u * 0.004;
     if (Math.abs(xRoot) < 0.022) yRoot = Math.max(yRoot, -0.0112);
-    // Exact front-face skin lookup -> embeds 3.0mm inside real upper lip with ZERO floating!
     const p0 = env.placeRootOnFace(xRoot, yRoot, -0.0030);
 
     // Outer wings flow down cleanly into mouth-corner beard (u>0.45 -> len up to 0.056m); center stays sleek above lip!
     const len = lerpNum(0.018, 0.056, 0.20 + 0.80 * Math.pow(u, 0.92)) * lerpNum(0.88, 1.12, rng());
-    const outArcX = sideSign * lerpNum(0.015, 0.022, u);
     const layer = rng();
+    const outArcX = sideSign * lerpNum(0.015, 0.022, u);
     const zLift = lerpNum(0.0010, 0.0034, layer);
     const wPhase = rng() * TWO_PI;
 
     const ctrl = [p0];
     for (let k = 1; k <= 5; k++) {
       const f = k / 5;
-      const px = p0[0] + outArcX * Math.pow(f, 0.56) + Math.sin(f * 4.5 + wPhase) * 0.0014 * f + randSigned(rng) * 0.0011 * f;
-      let py = p0[1] - len * Math.pow(f, 1.44);
+      const px = p0[0] + outArcX * Math.pow(f, 0.56)
+        + Math.sin(f * 4.5 + wPhase) * 0.0014 * f + randSigned(rng) * 0.0011 * f;
       // Rounded clearance around the upper lip. Vary the ends slightly so
       // the moustache does not form a rectangular cut-out around the mouth.
       const lipEdge = smoothstepNum(0.004, 0.024, Math.abs(px));
       const wing = smoothstepNum(0.023, 0.037, Math.abs(px));
       const limit = -0.013 - 0.003 * lipEdge - 0.001 * layer
         - wing * (0.018 + 0.018 * layer) + 0.0008 * Math.sin(wPhase + f * 4);
-      py = Math.max(py, limit);
+      const py = Math.max(p0[1] - len * Math.pow(f, 1.44), limit);
       const curveZ = env.sampleFrontFaceZ(px, py) + zLift * Math.sin(f * PI * 0.85);
       const pt = [
         px,
@@ -1552,8 +2380,8 @@ function generateSarumanBeardStrands(env, rng) {
     const sideSign = i % 2 === 0 ? 1 : -1;
     const u = rng(); // 0 = upper temple sideburn, 1 = lower cheek near jaw
     const az = sideSign * lerpNum(0.50, 1.24, lerpNum(0.85, 0.12, u) + randSigned(rng) * 0.10);
-    const ry = lerpNum(0.020, -0.078, u) + randSigned(rng) * 0.009;
-    const p0 = env.placeRootOnHead(ry, az, -0.0028);
+    const ry = lerpNum(fit ? 0.014 : 0.020, -0.078, u) + randSigned(rng) * (fit ? 0.016 : 0.009);
+    const p0 = env.placeRootOnHead(ry, az, fit ? -0.0005 : -0.0028);
 
     const layer = rng();
     const len = lerpNum(0.12, 0.26, u * 0.60 + rng() * 0.40);
@@ -1578,6 +2406,25 @@ function generateSarumanBeardStrands(env, rng) {
         p0[1] - len * f,
         lerpNum(p0[2], endZ, Math.pow(f, 0.80)) + sCurlZ,
       ];
+      if (fit) {
+        // One sculpted cheek mass rather than ridges by azimuth: a uniform
+        // sweep in towards the jaw, inner fibres close to the skin and outer
+        // ones a few millimetres proud, thickening down the cheek. Below the
+        // jaw the fibres keep their drape into the long beard.
+        const curve = Math.sin(f * PI);
+        pt[0] -= sideSign * curve * 0.006;
+        pt[2] += curve * (0.004 + 0.010 * layer);
+        const zRel = pt[2] - env.centerZ;
+        const r = Math.hypot(pt[0], zRel);
+        const shell = env.sampleHeadRadius(pt[1], Math.atan2(pt[0], zRel))
+          + lerpNum(0.0018, 0.0065, layer) + 0.009 * layer * smoothstepNum(-0.01, -0.06, pt[1]);
+        const hold = 1 - smoothstepNum(-0.045, -0.100, pt[1]);
+        if (r > shell && hold > 0) {
+          const s = lerpNum(1, shell / r, hold);
+          pt[0] *= s;
+          pt[2] = env.centerZ + zRel * s;
+        }
+      }
       // Keep sideburn/cheek strands clear of central mouth opening while seamlessly framing mouth corners
       if (pt[1] > -0.036 && pt[1] < -0.012 && Math.abs(pt[0]) < 0.021) {
         pt[0] = sideSign * 0.021;
@@ -1597,6 +2444,36 @@ function generateSarumanBeardStrands(env, rng) {
       refZ: 0.055,
       refY: -0.06,
     });
+  }
+
+  // Follow each fitted temple down in front of the ear, then turn into
+  // the beard. Stagger the roots along the cheek and keep them independent
+  // of the mouth motion, including when the jaw is fully open.
+  if (fit) {
+    const sideRng = createRng(0x5a20ea45);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 720; i++) {
+        const layer = sideRng(), lane = sideRng();
+        const y = 0.068 - sideRng() * 0.065 + randSigned(sideRng) * 0.006;
+        const length = lerpNum(0.039, 0.082, sideRng());
+        const phase = lane * 32 + randSigned(sideRng) * 0.5;
+        const ctrl = [];
+        for (let j = 0; j <= 6; j++) {
+          const t = j / 6;
+          const height = y - length * t;
+          const turn = THREE.MathUtils.smoothstep(0.065 - height, 0, 0.14);
+          const az = lerpNum(1.16, 1.46, lane) - turn * (0.56 - 0.23 * lane)
+            + 0.023 * Math.sin(phase + 5 * t);
+          const loft = (0.0027 + 0.004 * layer + 0.006 * turn) * Math.min(1, 4 * t);
+          ctrl.push(env.placeRootOnHead(height, side * az, loft - 0.0008));
+        }
+        strands.push({
+          ctrl, width: lerpNum(0.00105, 0.00058, layer), depthAO: 0.38 + 0.48 * layer,
+          windFlex: 0.08, jawWeight: 0.10, strandSeed: sideRng(), clumpPhase: phase,
+          refZ: 0.023, refY: 0.01,
+        });
+      }
+    }
   }
 
   // --- 2C. Iconic Full Twin-Pointed / V-Tail Silver-Ivory Wizard Beard (2,448 strands across 36 clumps) ---
@@ -1640,9 +2517,9 @@ function generateSarumanBeardStrands(env, rng) {
 
       // Independent per-strand secondary curl & airy crossover for soft cotton-silver wizard wool
       const strandPhase = rng() * TWO_PI;
-      const strandCurlFreq = lerpNum(1.2, 2.2, rng());
-      const strandCurlAmp = lerpNum(0.0035, 0.0090, 0.3 + 0.7 * layer);
-      const crossDrift = randSigned(rng) * lerpNum(0.008, 0.018, layer);
+      const strandCurlFreq = lerpNum(1.0, 1.6, rng());
+      const strandCurlAmp = lerpNum(0.0025, 0.0055, layer);
+      const crossDrift = randSigned(rng) * lerpNum(0.006, 0.012, layer);
 
       // Iconic V-tail + subtle twin-pointed convergence (+/-0.013m tips)
       const rootX = p0[0];
@@ -1661,9 +2538,15 @@ function generateSarumanBeardStrands(env, rng) {
         const wZ = Math.cos(f * clumpWaveFreq * 1.25 * TWO_PI + clumpPhase) * clumpWaveAmp * 0.50 * wEnv
           + Math.cos(f * strandCurlFreq * 1.15 * TWO_PI + strandPhase) * strandCurlAmp * 0.60 * wEnv;
         const bellyZ = Math.sin(f * PI) * lerpNum(0.005, 0.016, layer);
+        // Fitted heads: a broader brushed wave per clump, and every fourth
+        // fibre curls on its own as a fine whisker between clumps.
+        const fitWave = fit
+          ? Math.sin(f * PI * 1.6 + clumpPhase) * 0.007 * smoothstepNum(0.1, 0.7, f)
+            + (j % 4 === 3 ? Math.sin(f * 2.4 * TWO_PI + strandPhase) * 0.004 * f : 0)
+          : 0;
 
         const pt = [
-          lerpNum(rootX, tipX, Math.pow(f, 0.90)) + wX,
+          lerpNum(rootX, tipX, Math.pow(f, 0.90)) + wX + fitWave,
           p0[1] - len * f,
           lerpNum(p0[2], tipZ, Math.pow(f, 0.82)) + bellyZ + wZ,
         ];
@@ -1687,7 +2570,7 @@ function generateSarumanBeardStrands(env, rng) {
 
       strands.push({
         ctrl,
-        width: lerpNum(0.00042, 0.00092, 1.0 - layer),
+        width: lerpNum(0.00042, 0.00092, 1.0 - layer) * (fit && j % 4 === 3 ? 0.62 : 1),
         depthAO,
         windFlex: lerpNum(0.45, 0.92, layer),
         jawWeight: lerpNum(0.58, 1.0, centerBias * 0.75 + 0.25),
@@ -1712,7 +2595,7 @@ function generateSarumanBeardStrands(env, rng) {
     const phase1 = rng() * TWO_PI;
     const phase2 = rng() * TWO_PI;
     const amp = lerpNum(0.008, 0.017, rng());
-    const freq1 = lerpNum(2.0, 3.5, rng());
+    const freq1 = lerpNum(1.0, 1.8, rng());
 
     const tipX = lerpNum(p0[0] * 0.55, sideSign * 0.012, centerBias * 0.7) + randSigned(rng) * 0.020;
     const tipZ = clampNum(p0[2] + lerpNum(0.020, 0.048, rng()), 0.108, 0.172);
@@ -1735,7 +2618,7 @@ function generateSarumanBeardStrands(env, rng) {
 
     strands.push({
       ctrl,
-      width: lerpNum(0.00058, 0.00102, rng()),
+      width: lerpNum(0.00042, 0.00076, rng()),
       depthAO: lerpNum(0.86, 1.0, rng()),
       windFlex: lerpNum(0.74, 0.96, rng()),
       jawWeight: lerpNum(0.55, 0.98, centerBias),
@@ -1746,42 +2629,108 @@ function generateSarumanBeardStrands(env, rng) {
     });
   }
 
-  // --- 2E. Upper-Chin, Lower-Lip & Mouth-Corner Continuity Bridge (480 strands) ---
-  // Joins the moustache wings & lower-lip soul-patch seamlessly into the full silver-white beard
-  // with ZERO bare grey chin skin showing in Shot 1a & Shot 7, while following jawOpen cleanly!
-  for (let i = 0; i < 480; i++) {
-    const isCornerBridge = i < 260;
+  // Fitted heads: broad wavy locks across the chin. Each undercoat fibre
+  // joins its nearest lock; about 30% stay loose as finer curved whiskers.
+  const locks = fit ? Array.from({ length: 13 }, (_, l) => ({
+    x: lerpNum(-0.062, 0.062, (l + 0.5) / 13) + randSigned(rng) * 0.004,
+    phase: rng() * TWO_PI,
+    amp: lerpNum(0.006, 0.013, rng()),
+    freq: lerpNum(0.8, 1.35, rng()),
+    lean: randSigned(rng) * 0.010,
+    lenScale: lerpNum(0.78, 1.28, rng()),
+  })) : null;
+
+  // Short curling undercoat across the chin and mouth corners. Keep
+  // several samples within a centimetre of the lip on the imported rig.
+  for (let i = 0; i < (fit ? 1510 : 480); i++) {
+    const cheek = fit && i >= 1250;
+    const isCornerBridge = cheek || i < (fit ? 460 : 260);
     const sideSign = i % 2 === 0 ? 1 : -1;
     const layer = rng();
     let xRoot;
     let yRoot;
     if (isCornerBridge) {
       // Leave room for the corners to stretch under the moustache wings.
-      xRoot = sideSign * lerpNum(0.026, 0.044, Math.pow(rng(), 0.78));
+      xRoot = sideSign * lerpNum(0.028, 0.044, Math.pow(rng(), 0.78));
       yRoot = lerpNum(-0.016, -0.056, rng());
     } else {
-      // Lower-lip / soul-patch / upper-chin bridge (|x|<=0.022, y=-0.034..-0.062)
+      // Bow the patch away from each corner. Stagger the roots below
+      // the moving lower lip so their ends do not draw a straight line.
       xRoot = (rng() * 2.0 - 1.0) * 0.022;
-      yRoot = lerpNum(-0.034, -0.062, Math.pow(rng(), 0.72));
+      const edge = smoothstepNum(0.006, 0.022, Math.abs(xRoot));
+      yRoot = lerpNum(-0.036 - 0.006 * edge, -0.064, Math.pow(rng(), 0.80));
     }
-    const p0 = env.placeRootOnFace(xRoot, yRoot, lerpNum(-0.0020, -0.0004, layer));
+    if (fit) {
+      if (cheek) {
+        const sweep = rng();
+        xRoot = sideSign * (lerpNum(0.037, 0.058, sweep) + randSigned(rng) * 0.004);
+        yRoot = fit.y + lerpNum(0.006, 0.031, sweep * sweep) + randSigned(rng) * 0.006;
+      } else if (isCornerBridge) {
+        xRoot = sideSign * lerpNum(fit.half + 0.002, 0.045, rng());
+        yRoot = fit.y + lerpNum(0.010, -0.009, rng());
+      } else {
+        xRoot = randSigned(rng) * (fit.half + 0.004);
+        const corner = smoothstepNum(0.010, fit.half, Math.abs(xRoot));
+        yRoot = fit.y - 0.009 - 0.006 * rng() + 0.004 * corner;
+      }
+    }
+    const p0 = env.placeRootOnFace(xRoot, yRoot, fit ? -0.0004 : lerpNum(-0.0020, -0.0004, layer));
     const tipY = lerpNum(-0.15, -0.34, rng());
     const len = clampNum(yRoot - tipY, 0.10, 0.30);
     const phase = rng() * TWO_PI;
     const amp = lerpNum(0.003, 0.008, rng());
     const tipX = p0[0] * lerpNum(0.45, 0.75, rng()) + randSigned(rng) * 0.009;
     const tipZ = clampNum(p0[2] + lerpNum(0.014, 0.036, layer), 0.114, 0.162);
+    let lock = null;
+    let loose = false;
+    let lenMul = 1;
+    let looseCurl = 0;
+    let loosePhase = 0;
+    if (fit) {
+      lock = locks[0];
+      for (const l of locks) if (Math.abs(l.x - p0[0]) < Math.abs(lock.x - p0[0])) lock = l;
+      loose = rng() < 0.3;
+      lenMul = lock.lenScale * lerpNum(0.82, 1.18, rng()) * (loose ? 0.8 : 1);
+      looseCurl = randSigned(rng) * 0.0065;
+      loosePhase = rng() * TWO_PI;
+    }
+    // Fitted cheek fibres, and corner fibres out towards the cheek, lie
+    // along the skin and drape forward only below the jaw. Leaning them
+    // forward from the root stood them off the cheek as separate spikes.
+    const hug = cheek ? 1 : fit && isCornerBridge
+      ? smoothstepNum(fit.half + 0.008, fit.half + 0.020, Math.abs(p0[0])) : 0;
 
     const ctrl = [p0];
     for (let k = 1; k <= 5; k++) {
       const f = k / 5;
       const wEnv = smoothstepNum(0.01, 0.56, f);
+      const drop = fit ? (0.062 + 0.098 * layer) * lenMul * f ** 1.53 : len * f;
+      const zFlow = lerpNum(Math.pow(f, 0.80), smoothstepNum(0.3, 1, f), hug);
       const pt = [
-        lerpNum(p0[0], tipX, Math.pow(f, 0.85)) + Math.sin(f * 2.4 * TWO_PI + phase) * amp * wEnv,
-        p0[1] - len * f,
-        lerpNum(p0[2], tipZ, Math.pow(f, 0.80)) + Math.sin(f * PI) * 0.006 + Math.cos(f * 2.2 * TWO_PI + phase) * amp * 0.45 * wEnv,
+        lerpNum(p0[0], tipX, Math.pow(f, 0.85)) + Math.sin(f * 1.35 * TWO_PI + phase) * amp * wEnv,
+        p0[1] - drop,
+        lerpNum(p0[2], tipZ, zFlow) + Math.sin(f * PI) * 0.006 * (1 - hug) + Math.cos(f * 2.2 * TWO_PI + phase) * amp * 0.45 * wEnv,
       ];
-      if (Math.abs(pt[0]) < 0.020 && pt[1] > -0.034) {
+      if (fit) {
+        // Brushed S-wave shared by the lock; it starts below the lip zone.
+        const lockEnv = smoothstepNum(0.2, 0.75, f);
+        const lockWave = Math.sin(f * lock.freq * TWO_PI + lock.phase) * lock.amp * lockEnv;
+        if (loose) {
+          pt[0] += lockWave * 0.5 + looseCurl * Math.sin(f * PI * 1.3 + loosePhase) * lockEnv;
+        } else {
+          const lockX = lock.x * lerpNum(1, 0.72, f) + lock.lean * f + lockWave;
+          // Cheek fibres gather into locks only past the jaw.
+          pt[0] = lerpNum(pt[0], lockX, lerpNum(0.55 * smoothstepNum(0.15, 0.9, f), 0.40 * smoothstepNum(0.45, 0.95, f), hug));
+        }
+        pt[2] += Math.cos(f * lock.freq * 1.1 * TWO_PI + lock.phase) * lock.amp * 0.4 * lockEnv;
+        const edge = smoothstepNum(0.012, fit.half, Math.abs(pt[0]));
+        if (Math.abs(pt[0]) < fit.half + 0.001) pt[1] = Math.min(pt[1], fit.y - 0.009 + 0.003 * edge);
+        const chin = env.sampleFrontFaceZ(pt[0], pt[1]);
+        // On the cheek: thin at the root, thickening towards the jaw.
+        const standOff = lerpNum(0.003 + layer * 0.008,
+          lerpNum(0.0025, 0.006, layer) + 0.010 * layer * smoothstepNum(0.1, 0.7, f), hug);
+        pt[2] = Math.max(pt[2], chin + standOff);
+      } else if (Math.abs(pt[0]) < 0.020 && pt[1] > -0.034) {
         pt[1] = -0.034;
       }
       env.pushOutPoint(pt, 0.0014, 0.0070);
@@ -1790,12 +2739,13 @@ function generateSarumanBeardStrands(env, rng) {
 
     strands.push({
       ctrl,
-      width: lerpNum(0.00041, 0.00088, 1.0 - layer),
+      width: fit ? (loose ? lerpNum(0.00032, 0.00058, 1 - layer) : lerpNum(0.00062, 0.00115, 1 - layer))
+        : lerpNum(0.00041, 0.00088, 1.0 - layer),
       depthAO: lerpNum(0.46, 0.90, layer),
       windFlex: lerpNum(0.32, 0.72, layer),
       jawWeight: isCornerBridge ? lerpNum(0.45, 0.85, rng()) : lerpNum(0.85, 1.0, rng()),
       strandSeed: rng(),
-      clumpPhase: phase,
+      clumpPhase: lock && !loose ? lock.phase : phase,
       refZ: 0.055,
       refY: -0.08,
     });
@@ -1806,15 +2756,10 @@ function generateSarumanBeardStrands(env, rng) {
 
 // =====================================================================
 // GROOM GENERATOR 3: GRÍMA WORMTONGUE DAMP WAVY/CURLY HAIR (~9,500 STRANDS)
-//   Brad Dourif (f_22.jpg, f_23.jpg, p3_06.jpg): HIGH RECEDING FOREHEAD &
-//   COMPLETELY EXPOSED TEMPLES — hairline starts high up at the top of the
-//   forehead (y~0.125..0.128, z recessed behind brows & temples), parting
-//   gently off-center and sweeping OUTWARD AND BACKWARD BEHIND HIS TEMPLES
-//   AND EARS (ZERO hair cutting forward across forehead, brow, or cheekbones!),
-//   then falling in soft, organic, wavy/curly shoulder-length damp tendrils
-//   (ringletAmp 0.012..0.024) resting loosely on his shoulders & fur collar!
+//   High open forehead, swept temples and damp waves at the collar.
+//   The fitted groom adds short locks between the crown and ear.
 // =====================================================================
-function generateGrimaHeadStrands(env, rng) {
+function generateGrimaHeadStrands(env, rng, { darkSides, darkWisps }) {
   const strands = [];
   const topY = env.crownTopY; // ~0.1400
   const partOffsetAz = 0.07;  // Gentle off-center natural part (Brad Dourif)
@@ -1867,6 +2812,51 @@ function generateGrimaHeadStrands(env, rng) {
     }
   };
 
+  // A separate seed lets us shape smaller locks without moving the stock roots.
+  const fitted = !!env.lipFit;
+  const fitRng = fitted ? createRng(0x621BF10C) : null;
+  const signedOffset = () => fitRng() * 2 - 1;
+  // Off-centre part that wanders a little from front to back.
+  const partXAt = (zRel) => 0.0068 + 0.0024 * Math.sin(zRel * 92 + 0.7);
+  // Uneven guide hairline, only ever raised above the stock line (front and temples).
+  const fittedHairlineY = (az) => {
+    const base = hairlineY(az);
+    if (!fitted) return base;
+    const a = az - partOffsetAz;
+    const n = 0.5 + 0.30 * Math.sin(a * 7.3 + 0.9) + 0.20 * Math.sin(a * 15.7 + 2.3);
+    return base + (1 - smoothstepNum(1.25, 1.85, Math.abs(a))) * 0.0042 * clampNum(n, 0, 1);
+  };
+  // Lift away from the skull centre: up on the crown, outward on the sides.
+  const liftFromScalp = (pt, d) => {
+    const dx = pt[0], dy = pt[1] - 0.042, dz = pt[2] - env.centerZ;
+    const l = Math.hypot(dx, dy, dz) || 1;
+    pt[0] += dx / l * d;
+    pt[1] += dy / l * d;
+    pt[2] += dz / l * d;
+  };
+  // Horizontal radial / tangential offset about the head axis.
+  const offsetAboutHead = (pt, radial, tangent) => {
+    const x = pt[0], z = pt[2] - env.centerZ;
+    const r = Math.hypot(x, z) || 1;
+    const sx = x / r, sz = z / r;
+    pt[0] += sx * radial + sz * tangent;
+    pt[2] += sz * radial - sx * tangent;
+  };
+  // Rotate about the head axis; positive dAz moves +x points backward.
+  const turnAboutHead = (pt, dAz) => {
+    const x = pt[0], z = pt[2] - env.centerZ;
+    const c = Math.cos(dAz), s = Math.sin(dAz);
+    pt[0] = x * c + z * s;
+    pt[2] = env.centerZ + z * c - x * s;
+  };
+  // Sample a guide polyline at fractional index s (shorter locks).
+  const sampleGuide = (guide, s) => {
+    const i = clampNum(Math.floor(s), 0, guide.length - 2);
+    const t = clampNum(s - i, 0, 1);
+    const a = guide[i], b = guide[i + 1];
+    return [lerpNum(a[0], b[0], t), lerpNum(a[1], b[1], t), lerpNum(a[2], b[2], t)];
+  };
+
   // --- 3A. Swept-Back High-Hairline Crown Dome (1,650 strands across 30 clumps) ---
   // Starts high & recessed behind the forehead/temples (zRel <= +0.046 center, <= +0.024 temple bay),
   // parting gently off-center and sweeping OUTWARD & BACKWARD behind the temples & ears into wavy tendrils!
@@ -1887,20 +2877,57 @@ function generateGrimaHeadStrands(env, rng) {
     const clumpPhase = rng() * TWO_PI;
     const clumpShoulderFlare = lerpNum(0.010, 0.035, rng());
 
+    // Fitted: five flocks of 11 per clump, each with its own crest, sway,
+    // wave, length and shoulder flare.
+    const crownBundleSize = 11;
+    let crownLock = null;
     for (let j = 0; j < strandsPerCrownClump; j++) {
+      if (fitted && j % crownBundleSize === 0) {
+        crownLock = {
+          dx: signedOffset() * 0.0065,
+          dz: signedOffset() * 0.0060,
+          lift: lerpNum(0.0010, 0.0068, Math.pow(fitRng(), 1.5)),
+          sway: signedOffset() * 0.0045,
+          wave: lerpNum(0.0015, 0.0045, fitRng()),
+          wavePhase: fitRng() * TWO_PI,
+          waveFreq: lerpNum(1.4, 2.6, fitRng()),
+          phaseOff: signedOffset() * 1.3,
+          ampScale: lerpNum(0.75, 1.35, fitRng()),
+          flare: lerpNum(-0.008, 0.016, fitRng()),
+          len: fitRng() < 0.3 ? lerpNum(0.58, 0.80, fitRng()) : lerpNum(0.88, 1.04, fitRng()),
+          azDrift: signedOffset() * 0.17,
+        };
+      }
       const layer = rng();
-      const absXRaw = Math.max(0.0010, Math.abs(clumpX + randSigned(rng) * 0.012));
+      const jx = randSigned(rng);
+      const absXRaw = Math.max(0.0010, Math.abs(clumpX + (fitted ? crownLock.dx + jx * 0.0055 : jx * 0.012)));
       // Deep receding temple bays (Brad Dourif): center recessed to +0.047, temples back to +0.023!
       const templeRecess = smoothstepNum(0.012, 0.036, absXRaw);
       const frontLimitZ = 0.047 - templeRecess * 0.024 + randSigned(rng) * 0.003;
-      const zRel = clampNum(clumpZRel + randSigned(rng) * 0.014, -0.078, frontLimitZ);
+      const jz = randSigned(rng);
+      const zRel = clampNum(clumpZRel + (fitted ? crownLock.dz + jz * 0.0065 : jz * 0.014), -0.078, frontLimitZ);
       const maxXHere = 0.062 * Math.sqrt(Math.max(0.06, 1.0 - (zRel / 0.090) ** 2));
-      const rx = sideSign * clampNum(absXRaw, 0.0010, Math.max(0.006, maxXHere));
+      let rx = sideSign * clampNum(absXRaw, 0.0010, Math.max(0.006, maxXHere));
+      let partLift = 0;
+      let fly = 0;
+      let flyPhase = 0;
+      if (fitted) {
+        // Shift the part off centre (monotonic, outer crown edge fixed) and
+        // lift the hair beside it by an uneven amount.
+        const partX = partXAt(zRel) * smoothstepNum(-0.070, -0.035, zRel);
+        rx += partX * (1 - clampNum(Math.abs(rx) / Math.max(0.030, maxXHere), 0, 1));
+        partLift = (1 - smoothstepNum(0.0015, 0.011, Math.abs(rx - partX)))
+          * smoothstepNum(-0.050, -0.015, zRel)
+          * (0.0016 + 0.0024 * (0.5 + 0.5 * Math.sin(zRel * 160 + 1.3)));
+        flyPhase = fitRng() * TWO_PI;
+        if (fitRng() < 0.035) fly = lerpNum(0.004, 0.011, fitRng());
+      }
 
       const frontRimBoost = smoothstepNum(0.008, 0.046, zRel);
       const proudInset = lerpNum(0.0024, 0.0036, layer) + frontRimBoost * 0.0004;
       const p0 = env.placeRootOnCrown(rx, zRel, proudInset);
-      const len = clampNum(p0[1] - (tipTargetY + randSigned(rng) * 0.024), 0.18, 0.37);
+      const lenStock = clampNum(p0[1] - (tipTargetY + randSigned(rng) * 0.024), 0.18, 0.37);
+      const len = fitted ? Math.max(0.12, lenStock * crownLock.len) : lenStock;
 
       // Control point 1: sweep cleanly OUTWARD AND BACKWARD away from the forehead & temples!
       const stepOutX = sideSign * lerpNum(0.018, 0.022, clampNum(Math.abs(rx) / 0.048, 0, 1));
@@ -1912,6 +2939,11 @@ function generateGrimaHeadStrands(env, rng) {
       const yDome1 = env.sampleCrownY(x1, zRel1) + proudInset + 0.0008;
       const y1 = Math.max(yDome1, p0[1] - 0.010);
       const p1 = [x1, y1, env.centerZ + zRel1];
+      if (fitted) {
+        // Uneven crest per flock breaks the flat cap on the crown.
+        liftFromScalp(p1, crownLock.lift + partLift + fly * 0.5);
+        p1[0] += crownLock.sway * 0.5;
+      }
       env.pushOutPoint(p1, proudInset, 0.0024, true);
 
       const azStart = Math.atan2(p1[0], p1[2] - env.centerZ);
@@ -1922,6 +2954,10 @@ function generateGrimaHeadStrands(env, rng) {
         : sideSign * clampNum(Math.max(absAzStart, 2.00), 1.94, PI - 0.04);
 
       const zJitter = randSigned(rng) * 0.004;
+      const rAmp = fitted ? ringletAmp * crownLock.ampScale : ringletAmp;
+      const rPh = fitted ? ringletPhase + crownLock.phaseOff : ringletPhase;
+      const rPh2 = fitted ? ringletPhase2 - crownLock.phaseOff * 0.7 : ringletPhase2;
+      const flare = fitted ? clumpShoulderFlare * 0.5 + crownLock.flare : clumpShoulderFlare;
       const ctrl = [p0, p1];
       for (let k = 1; k <= 5; k++) {
         const f = k / 5;
@@ -1932,19 +2968,19 @@ function generateGrimaHeadStrands(env, rng) {
 
         // Wider organic wavy shoulder drape below ears (resting loosely across shoulders & fur collar!)
         const shoulderMask = smoothstepNum(0.020, -0.155, py);
-        const shoulderFloor = lerpNum(0.066, 0.088 + clumpShoulderFlare, shoulderMask);
+        const shoulderFloor = lerpNum(0.066, 0.088 + flare, shoulderMask);
         const baseR = Math.max(py < 0.02 ? shoulderFloor : 0.012, skullR) + upperRimMargin + layer * 0.0022;
 
         // Soft organic damp waves & loose curls activating smoothly below ear level
         const ringletMask = smoothstepNum(0.015, -0.048, py);
         const waveTan = (
-          Math.sin(f * ringletFreq * TWO_PI + ringletPhase) * 0.78
-          + Math.sin(f * ringletFreq * 1.85 * TWO_PI + ringletPhase2) * 0.34
-        ) * ringletAmp * ringletMask;
+          Math.sin(f * ringletFreq * TWO_PI + rPh) * 0.78
+          + Math.sin(f * ringletFreq * 1.85 * TWO_PI + rPh2) * 0.34
+        ) * rAmp * ringletMask;
         const waveRad = (
-          Math.cos(f * ringletFreq * 1.25 * TWO_PI + ringletPhase) * 0.65
-          + Math.cos(f * ringletFreq * 1.95 * TWO_PI + ringletPhase2) * 0.28
-        ) * ringletAmp * 0.72 * ringletMask;
+          Math.cos(f * ringletFreq * 1.25 * TWO_PI + rPh) * 0.65
+          + Math.cos(f * ringletFreq * 1.95 * TWO_PI + rPh2) * 0.28
+        ) * rAmp * 0.72 * ringletMask;
 
         const sinA = Math.sin(azNow);
         const cosA = Math.cos(azNow);
@@ -1953,6 +2989,18 @@ function generateGrimaHeadStrands(env, rng) {
         const pz = env.centerZ + cosA * rNow - sinA * waveTan;
 
         const pt = [px, py, pz];
+        if (fitted) {
+          // Crest fades down the lock; a shared sway and S-wave make each flock
+          // read as one windswept wisp; flocks fan apart below the ear.
+          const upper = smoothstepNum(0.030, 0.105, py);
+          const lower = smoothstepNum(0.010, -0.110, py);
+          liftFromScalp(pt, (crownLock.lift + partLift) * upper * (1 - f) * 1.1 + fly * Math.sin(f * PI));
+          offsetAboutHead(pt, 0,
+            crownLock.sway * upper
+            + crownLock.wave * Math.sin(crownLock.wavePhase + f * crownLock.waveFreq * TWO_PI) * (0.35 + 0.65 * upper)
+            + (fly ? Math.sin(flyPhase + f * 9.0) * fly * 0.6 : 0));
+          turnAboutHead(pt, sideSign * crownLock.azDrift * lower);
+        }
         sweepBehindTemplesAndCheeks(pt, sideSign, zJitter);
         env.pushOutPoint(pt, upperRimMargin, 0.0030, true);
         ctrl.push(pt);
@@ -1969,7 +3017,9 @@ function generateGrimaHeadStrands(env, rng) {
         refZ: env.centerZ,
         refY: 0.03,
       });
+      if (fitted && j % crownBundleSize === crownBundleSize - 1) bindLock(strands, crownBundleSize);
     }
+    if (!fitted) bindLock(strands, strandsPerCrownClump);
   }
 
   // --- 3B. 54 Layered Wavy / Curly Shoulder-Length Damp Locks (4,860 strands = 54 * 90) ---
@@ -2069,8 +3119,28 @@ function generateGrimaHeadStrands(env, rng) {
       guide.push(pt);
     }
 
-    // Generate wavy/curly damp strands along each guide lock
+    // Generate wavy/curly damp strands along each guide lock.
+    // Fitted: six flocks of 15, each offset around the head, with its own
+    // length, flare, drift, wave and (at the temples) a broken curl.
+    const sideBundleSize = 15;
+    let sideLock = null;
     for (let j = 0; j < strandsPerClump; j++) {
+      if (fitted && j % sideBundleSize === 0) {
+        sideLock = {
+          azOff: signedOffset() * 0.045,
+          yOff: signedOffset() * 0.0035,
+          len: fitRng() < 0.32 ? lerpNum(0.56, 0.80, fitRng()) : lerpNum(0.86, 1.0, fitRng()),
+          flare: lerpNum(-0.012, 0.012, fitRng()),
+          azDrift: signedOffset() * 0.20,
+          wave: lerpNum(0.003, 0.011, fitRng()),
+          wavePhase: fitRng() * TWO_PI,
+          waveFreq: lerpNum(1.2, 2.4, fitRng()),
+          curl: isFrontTemple && fitRng() < 0.6 ? lerpNum(0.0025, 0.0065, fitRng()) : 0,
+          curlPhase: fitRng() * TWO_PI,
+          lift: lerpNum(0.0006, 0.0034, fitRng()),
+          spread: lerpNum(0.40, 0.62, fitRng()),
+        };
+      }
       const layer = rng();
       const angle = rng() * TWO_PI;
       const rad = Math.sqrt(rng());
@@ -2078,30 +3148,50 @@ function generateGrimaHeadStrands(env, rng) {
       const rzOff = Math.sin(angle) * rad;
       const lenScale = lerpNum(0.82, 1.10, rng());
 
-      const rAz = clampNum(clampedAz + rxOff * 0.065, -PI, PI);
-      const rY = clampNum(clumpY + rzOff * 0.011 + randSigned(rng) * 0.004, hairlineY(rAz) - 0.002, topY - 0.002);
+      const rAz = clampNum(clampedAz + (fitted ? sideLock.azOff + rxOff * 0.065 * sideLock.spread : rxOff * 0.065), -PI, PI);
+      const jy = randSigned(rng) * 0.004;
+      const rY = fitted
+        ? clampNum(clumpY + sideLock.yOff + rzOff * 0.0065 + jy, fittedHairlineY(rAz) + 0.0005, topY - 0.002)
+        : clampNum(clumpY + rzOff * 0.011 + jy, hairlineY(rAz) - 0.002, topY - 0.002);
       const rootProud = Math.abs(rAz) < 1.35 ? lerpNum(0.0022, 0.0034, layer) : lerpNum(0.0020, 0.0030, layer);
       const p0 = env.placeRootOnHead(rY, rAz, rootProud);
 
       const ctrl = [p0];
       const strCurlPhase = rng() * TWO_PI;
-      const strCurlAmp = lerpNum(0.0038, 0.0105, layer);
+      const strCurlAmp = lerpNum(0.0028, 0.0065, layer);
       const zJitter = randSigned(rng) * 0.004;
+      const fly = fitted && fitRng() < 0.022 ? lerpNum(0.005, 0.013, fitRng()) : 0;
       for (let k = 1; k < guide.length; k++) {
         const f = k / (guide.length - 1);
-        const gPt = guide[k];
+        const gPt = fitted ? sampleGuide(guide, k * sideLock.len) : guide[k];
         const py = lerpNum(p0[1], gPt[1], lenScale);
         const ringletMask = smoothstepNum(0.015, -0.048, py);
 
         // Sleek swept-back lock above ear level, opening into soft curly damp tendrils below!
         const flatSpread = lerpNum(0.0022, 0.0018, smoothstepNum(0.0, 0.5, f));
-        const lowerSpread = lerpNum(flatSpread, 0.0065 + 0.0055 * layer, ringletMask);
+        const lowerSpread = lerpNum(flatSpread, 0.0040 + 0.0035 * layer, ringletMask);
 
         const pt = [
           gPt[0] + rxOff * lowerSpread + Math.sin(f * 6.8 + strCurlPhase) * strCurlAmp * ringletMask,
           py,
           gPt[2] + rzOff * lowerSpread + Math.cos(f * 6.2 + strCurlPhase) * strCurlAmp * 0.80 * ringletMask,
         ];
+        if (fitted) {
+          const curlMask = smoothstepNum(0.110, 0.080, py) * smoothstepNum(-0.030, 0.020, py);
+          const cA = sideLock.curlPhase + py * 165;
+          const messy = smoothstepNum(0.035, -0.055, py);
+          const lower = smoothstepNum(0.005, -0.120, py);
+          const upper = smoothstepNum(0.040, 0.100, py);
+          offsetAboutHead(pt,
+            sideLock.curl * (0.55 + 0.45 * Math.cos(cA)) * curlMask + sideLock.flare * lower
+              + sideLock.lift * upper * (1 - f) + fly * Math.sin(f * PI),
+            sideLock.curl * Math.sin(cA) * curlMask
+              + sideLock.wave * Math.sin(sideLock.wavePhase + f * sideLock.waveFreq * TWO_PI) * messy
+              + (fly ? fly * 0.5 * Math.sin(f * 11 + strCurlPhase) : 0));
+          // Carry the flock's root offset down the lock so flocks part, then
+          // fan them forward or back over the shoulder.
+          turnAboutHead(pt, sideLock.azOff * (0.7 + 0.9 * lower) + sideSign * sideLock.azDrift * lower);
+        }
         sweepBehindTemplesAndCheeks(pt, sideSign, zJitter);
         const ptMargin = lerpNum(0.0014, rootProud, smoothstepNum(0.040, 0.105, py));
         env.pushOutPoint(pt, ptMargin, 0.0030, true);
@@ -2119,7 +3209,11 @@ function generateGrimaHeadStrands(env, rng) {
         refZ: env.centerZ,
         refY: 0.03,
       });
+      if (fitted && j % sideBundleSize === sideBundleSize - 1) {
+        bindLock(strands, sideBundleSize, isSideLock ? darkSides[c % darkSides.length] : undefined);
+      }
     }
+    if (!fitted) bindLock(strands, strandsPerClump);
   }
 
   // --- 3C. Swept-Back Scalp & Nape Volumetric Underlayer (1,650 strands) ---
@@ -2175,21 +3269,44 @@ function generateGrimaHeadStrands(env, rng) {
   // --- 3D. Delicate High-Hairline Wispy Baby-Hairs (260) + Loose Curly Shoulder Tendrils (680) ---
   // Ultra-fine organic baby-hairs soften the HIGH receding hairline (ZERO bangs or low hood edge!),
   // sweeping gently outward & backward along the exposed temple arc!
+  // Fitted: flocks of four per side share a root spot, lift, sweep and wave,
+  // rooted on or above the uneven fitted hairline; a few break with a kink.
+  const hairlineLocks = [null, null];
   for (let i = 0; i < 260; i++) {
     const sideSign = i % 2 === 0 ? 1 : -1;
+    if (fitted && (i >> 1) % 4 === 0) {
+      hairlineLocks[i % 2] = {
+        a: lerpNum(0.10, 1.30, Math.pow(fitRng(), 0.9)),
+        up: lerpNum(0.0008, 0.0070, fitRng()),
+        sweep: lerpNum(0.40, 0.95, fitRng()),
+        phase: fitRng() * TWO_PI,
+        arch: lerpNum(0.0015, 0.0060, fitRng()),
+        len: lerpNum(0.024, 0.060, fitRng()),
+      };
+    }
+    const hairlineLock = hairlineLocks[i % 2];
     const u = rng();
-    const az = clampNum(partOffsetAz + sideSign * lerpNum(0.04, 1.28, Math.pow(u, 0.85)), -PI, PI);
+    const azStock = clampNum(partOffsetAz + sideSign * lerpNum(0.04, 1.28, Math.pow(u, 0.85)), -PI, PI);
+    const az = fitted ? clampNum(partOffsetAz + sideSign * (hairlineLock.a + signedOffset() * 0.035), -PI, PI) : azStock;
     const absAz = Math.abs(az);
     const yBase = hairlineY(az);
     // Feather organically along the high receding hairline (y~0.118..0.135) — NEVER dropping low on forehead!
-    const ry = clampNum(yBase + lerpNum(0.000, 0.016, rng()) + randSigned(rng) * 0.003, 0.068, topY - 0.002);
+    const ryUp = lerpNum(0.000, 0.016, rng());
+    const ryJ = randSigned(rng) * 0.003;
+    const ry = fitted
+      ? clampNum(fittedHairlineY(az) + 0.0006 + hairlineLock.up + ryUp * 0.25 + Math.abs(ryJ) * 0.5, 0.068, topY - 0.002)
+      : clampNum(yBase + ryUp + ryJ, 0.068, topY - 0.002);
     const proudRim = lerpNum(0.0018, 0.0030, rng());
     const p0 = env.placeRootOnHead(ry, az, proudRim);
 
-    const len = lerpNum(0.026, 0.064, rng());
-    const sweepDelta = lerpNum(0.45, 0.95, rng());
-    const wispPhase = rng() * TWO_PI;
+    const lenStock = lerpNum(0.026, 0.064, rng());
+    const sweepStock = lerpNum(0.45, 0.95, rng());
+    const phaseStock = rng() * TWO_PI;
     const wispAmp = lerpNum(0.002, 0.0055, rng());
+    const len = fitted ? hairlineLock.len * lerpNum(0.8, 1.2, fitRng()) : lenStock;
+    const sweepDelta = fitted ? hairlineLock.sweep + signedOffset() * 0.08 : sweepStock;
+    const wispPhase = fitted ? hairlineLock.phase + signedOffset() * 0.5 : phaseStock;
+    const kink = fitted && fitRng() < 0.18 ? signedOffset() * 0.0035 : 0;
 
     const ctrl = [p0];
     for (let k = 1; k <= 5; k++) {
@@ -2197,8 +3314,13 @@ function generateGrimaHeadStrands(env, rng) {
       // Sweep OUTWARD & BACKWARD along the high hairline arc (ZERO downward droop over forehead!)
       const azNow = sideSign * clampNum(absAz + sweepDelta * Math.pow(f, 0.85), 0.12, 1.88);
       const py = clampNum(p0[1] - len * lerpNum(0.18, 0.42, smoothstepNum(0.40, 1.25, absAz)) * Math.pow(f, 1.15), 0.055, topY + 0.002);
-      const r = env.sampleHeadRadius(clampNum(py, -0.05, topY - 0.002), azNow) + proudRim + Math.sin(f * PI) * 0.0020;
-      const dampWave = Math.sin(f * 2.0 * TWO_PI + wispPhase) * wispAmp * smoothstepNum(0.15, 0.85, f);
+      // Fitted arch stays lower near the front centre, higher over the temples.
+      const arch = fitted
+        ? hairlineLock.arch * Math.sin(f * PI) * (0.4 + 0.6 * smoothstepNum(0.15, 0.60, Math.abs(azNow - partOffsetAz)))
+        : 0;
+      const r = env.sampleHeadRadius(clampNum(py, -0.05, topY - 0.002), azNow) + proudRim + Math.sin(f * PI) * 0.0020 + arch;
+      const dampWave = Math.sin(f * 2.0 * TWO_PI + wispPhase) * wispAmp * smoothstepNum(0.15, 0.85, f)
+        + kink * smoothstepNum(0.45, 0.60, f);
       const pt = [
         Math.sin(azNow) * r + Math.cos(azNow) * dampWave,
         py,
@@ -2223,18 +3345,47 @@ function generateGrimaHeadStrands(env, rng) {
   }
 
   // Loose messy curly shoulder-length outer damp tendrils catching cool cyan-teal overcast rim (f_22, p3_06!)
+  // Fitted: groups of eight fibres (the ribbon pass then gathers them
+  // and frees its own strays), mixed lengths and a much narrower shoulder flare
+  // so the ends stop forming one swept pyramid.
+  let tendril = null;
   for (let i = 0; i < 680; i++) {
-    const sideSign = rng() < 0.5 ? 1 : -1;
-    const az = clampNum(partOffsetAz + sideSign * lerpNum(1.18, PI, rng()), -PI, PI);
-    const ry = lerpNum(hairlineY(az) + 0.002, topY - 0.004, Math.pow(rng(), 0.70));
+    if (fitted && i % 8 === 0) {
+      tendril = {
+        side: fitRng() < 0.5 ? 1 : -1,
+        a: lerpNum(1.22, PI - 0.06, fitRng()),
+        yU: fitRng(),
+        tipY: fitRng() < 0.3 ? lerpNum(-0.070, -0.120, fitRng()) : lerpNum(-0.130, -0.215, fitRng()),
+        phase: fitRng() * TWO_PI,
+        phase2: fitRng() * TWO_PI,
+        amp: lerpNum(0.010, 0.022, fitRng()),
+        freq: lerpNum(1.5, 2.8, fitRng()),
+        flare: lerpNum(-0.004, 0.018, fitRng()),
+        azDrift: signedOffset() * 0.16,
+      };
+    }
+    const sideStock = rng() < 0.5 ? 1 : -1;
+    const sideSign = fitted ? tendril.side : sideStock;
+    const azStock = clampNum(partOffsetAz + sideStock * lerpNum(1.18, PI, rng()), -PI, PI);
+    const az = fitted ? clampNum(partOffsetAz + sideSign * (tendril.a + signedOffset() * 0.05), -PI, PI) : azStock;
+    const ryU = Math.pow(rng(), 0.70);
+    const ry = fitted
+      ? lerpNum(fittedHairlineY(az) + 0.002, topY - 0.004, clampNum(tendril.yU + signedOffset() * 0.08, 0, 1))
+      : lerpNum(hairlineY(az) + 0.002, topY - 0.004, ryU);
     const p0 = env.placeRootOnHead(ry, az, lerpNum(0.0024, 0.0038, rng()));
-    const tipY = lerpNum(-0.140, -0.232, rng());
-    const len = clampNum(ry - tipY, 0.14, 0.36);
-    const phase = rng() * TWO_PI;
-    const phase2 = rng() * TWO_PI;
-    const amp = lerpNum(0.014, 0.026, rng());
-    const freq = lerpNum(1.7, 3.1, rng());
-    const extraFlare = lerpNum(0.010, 0.036, rng());
+    const tipYStock = lerpNum(-0.140, -0.232, rng());
+    const tipY = fitted ? tendril.tipY + signedOffset() * 0.012 : tipYStock;
+    const len = clampNum(ry - tipY, fitted ? 0.09 : 0.14, 0.36);
+    const phaseStock = rng() * TWO_PI;
+    const phase2Stock = rng() * TWO_PI;
+    const ampStock = lerpNum(0.014, 0.026, rng());
+    const freqStock = lerpNum(1.7, 3.1, rng());
+    const flareStock = lerpNum(0.010, 0.036, rng());
+    const phase = fitted ? tendril.phase + signedOffset() * 0.35 : phaseStock;
+    const phase2 = fitted ? tendril.phase2 + signedOffset() * 0.35 : phase2Stock;
+    const amp = fitted ? tendril.amp * lerpNum(0.85, 1.15, fitRng()) : ampStock;
+    const freq = fitted ? tendril.freq : freqStock;
+    const extraFlare = fitted ? tendril.flare : flareStock;
 
     const ctrl = [p0];
     for (let k = 1; k <= 5; k++) {
@@ -2244,7 +3395,9 @@ function generateGrimaHeadStrands(env, rng) {
       const shoulderMask = smoothstepNum(0.025, -0.155, py);
       const azNow = sideSign * clampNum(Math.max(Math.abs(az), 1.46) + 0.16 * f, 1.46, PI - 0.03);
       const skullR = env.sampleHeadRadius(clampNum(py, -0.09, topY - 0.002), azNow);
-      const floorR = lerpNum(0.070, 0.105 + extraFlare, shoulderMask);
+      const floorR = fitted
+        ? lerpNum(0.068, 0.090 + extraFlare, shoulderMask)
+        : lerpNum(0.070, 0.105 + extraFlare, shoulderMask);
       const r = Math.max(py < 0.02 ? floorR : 0.012, skullR)
         + 0.0028 + ringletMask * lerpNum(0.008, 0.022, f);
       const curlX = (Math.sin(f * freq * TWO_PI + phase) * 0.78 + Math.cos(f * freq * 1.8 * TWO_PI + phase2) * 0.35) * amp * ringletMask;
@@ -2254,6 +3407,7 @@ function generateGrimaHeadStrands(env, rng) {
         py,
         env.centerZ + Math.cos(azNow) * r + curlZ,
       ];
+      if (fitted) turnAboutHead(pt, sideSign * tendril.azDrift * smoothstepNum(0.0, -0.12, py));
       sweepBehindTemplesAndCheeks(pt, sideSign, randSigned(rng) * 0.004);
       env.pushOutPoint(pt, 0.0022, 0.0042, true);
       ctrl.push(pt);
@@ -2270,9 +3424,115 @@ function generateGrimaHeadStrands(env, rng) {
       refZ: env.centerZ,
       refY: 0.03,
     });
+    if (fitted && i % 8 === 7) bindLock(strands, 8);
   }
 
+  if (fitted) {
+    // Carry the combed temple into a bank of waves behind the ears. Leave
+    // the first four wisps loose and fill between them with deeper cores.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 20; i++) {
+        const phase = fitRng() * TWO_PI;
+        const origin = side * (1.05 + 0.67 * fitRng());
+        const y = lerpNum(0.077, 0.118, fitRng());
+        const len = lerpNum(0.147, 0.25, fitRng());
+        const arc = lerpNum(0.017, side < 0 ? 0.036 : 0.033, fitRng());
+        const turns = lerpNum(8.4, 12.4, fitRng());
+        const count = i < 4 ? 8 : 29;
+        for (let j = 0; j < count; j++) {
+          const p = env.placeRootOnHead(y + signedOffset() * 0.005, origin + signedOffset() * 0.04, 0.002);
+          const ctrl = [p];
+          const core = i >= 4 && j < 11;
+          const spread = signedOffset() * 0.005;
+          const length = len + signedOffset() * 0.015;
+          for (let k = 1; k <= 9; k++) {
+            const f = k / 9, release = smoothstepNum(0, 0.31, f);
+            const angle = phase + turns * f + spread * 55;
+            const curl = smoothstepNum(0, 0.48, f);
+            const x = 0.082 + spread + arc * Math.sin(f * PI) + (0.008 + 0.009 * curl) * Math.cos(angle);
+            const z = env.centerZ - 0.009 - 0.037 * f + (0.014 + 0.008 * curl) * Math.sin(angle);
+            const pt = [lerpNum(p[0], side * x, release), p[1] - length * f, lerpNum(p[2], z, release)];
+            sweepBehindTemplesAndCheeks(pt, side);
+            env.pushOutPoint(pt, 0.002, 0.003, true);
+            ctrl.push(pt);
+          }
+          strands.push({
+            ctrl, templeCurl: true, undercoat: core, width: core ? 0.00115 : 0.00045 + fitRng() * 0.00038,
+            depthAO: core ? 0.4 + fitRng() * 0.24 : 0.78 + fitRng() * 0.2, windFlex: 0.64, jawWeight: 0,
+            strandSeed: fitRng(), clumpPhase: phase, refZ: env.centerZ, refY: 0.03,
+          });
+        }
+        const path = i < 4 ? darkWisps[2 * (i % 2) + (side < 0 ? 1 : 0)] : undefined;
+        bindLock(strands, count, path);
+      }
+    }
+
+    // Temple fill: short flocks rooted ahead of and below the stock line
+    // (grimaTempleDrop), combed back over it into the side mass. They rise
+    // over the front corners and run level at the temple, so the central
+    // peak keeps its recess and the ends stay above the ear. Roots thin
+    // out over the first 6 mm, where fibres are finer, shorter and flatter,
+    // and the edge wanders a couple of millimetres. templeCurl exempts them
+    // from the ribbon pass's ear tuck, which drags temple hair back behind
+    // the helix. Own seed, so every other guide holds still.
+    const fill = createRng(0x621B7E4F);
+    const wobble = () => fill() * 2 - 1;
+    const edgeY = (a, side) => {
+      const drop = grimaTempleDrop(a);
+      return hairlineY(partOffsetAz + side * a) - drop
+        + drop * 0.12 * (0.6 * Math.sin(a * 19 + side * 1.3) + 0.4 * Math.sin(a * 43 + side * 0.4));
+    };
+    for (const side of [-1, 1]) {
+      const locks = 46;
+      for (let i = 0; i < locks; i++) {
+        const aF = lerpNum(0.38, 1.45, (i + 0.5 + 0.35 * wobble()) / locks);
+        const drop = grimaTempleDrop(aF);
+        const count = 6 + Math.round(drop / 0.0018);
+        const depth = (drop + 0.009) * fill() ** 1.55;
+        const sweep = lerpNum(0.48, 0.86, fill());
+        const rise = lerpNum(0.008, -0.007, smoothstepNum(0.55, 1.28, aF)) * lerpNum(0.6, 1.2, fill());
+        const crest = lerpNum(0.005, 0.014, fill());
+        const phase = fill() * TWO_PI;
+        const wave = lerpNum(0.0012, 0.0030, fill());
+        const kink = fill() < 0.25 ? wobble() * 0.003 : 0;
+        for (let j = 0; j < count; j++) {
+          const layer = fill();
+          const a = aF + wobble() * 0.032;
+          const inset = depth + 0.006 * fill();
+          const inner = smoothstepNum(0, 0.008, inset); // 0 at the edge
+          const y0 = edgeY(a, side) + inset - 0.005 * smoothstepNum(0.85, 1.18, a);
+          const len = lerpNum(0.55, 1, inner) * lerpNum(0.8, 1.1, fill());
+          const loft = crest * lerpNum(0.5, 1.2, layer) * lerpNum(0.45, 1, inner);
+          const ctrl = [];
+          for (let k = 0; k <= 5; k++) {
+            const f = k / 5;
+            const aNow = a + sweep * len * f ** 0.9;
+            // Above the ear the floor rises; near the crown the polar radius
+            // collapses, so stay below it and run back along the dome.
+            const y = clampNum(
+              y0 + rise * len * f + (wave * Math.sin(phase + f * 4.4) + kink * smoothstepNum(0.4, 0.7, f)) * f,
+              lerpNum(0.041, 0.058, smoothstepNum(1.28, 1.58, aNow)),
+              topY - 0.010,
+            );
+            const lift = 0.0010 + loft * Math.sin(f * PI * 0.85) + 0.0008 * f;
+            const pt = env.placeRootOnHead(y, partOffsetAz + side * aNow, lift);
+            env.pushOutPoint(pt, lift, 0.0030, true);
+            ctrl.push(pt);
+          }
+          strands.push({
+            ctrl, templeCurl: true, undercoat: inner > 0.6 && layer < 0.23,
+            width: lerpNum(0.00108, 0.00050, layer) * lerpNum(0.6, 1, inner),
+            depthAO: lerpNum(0.32, 0.72, layer) + 0.10 * (1 - inner),
+            windFlex: lerpNum(0.05, 0.12, layer), jawWeight: 0,
+            strandSeed: fill(), clumpPhase: phase, refZ: env.centerZ, refY: 0.03,
+          });
+        }
+        bindLock(strands, count);
+      }
+    }
+  }
   addParting(strands, env, rng, false);
+  addRootCover(strands, env, false, fittedHairlineY, partOffsetAz);
   return strands;
 }
 
@@ -2300,9 +3560,12 @@ function hairFresnelSchlick(cosTheta) {
 function buildStrandHairMaterial({
   isSaruman,
   isBeard = false,
+  fittedSilver = false,
+  fittedDark = false,
   timeU,
   sunDirU,
   nightU,
+  hairKey,
   windStrengthU,
   gravityDeltaU,
   headLagU,
@@ -2318,11 +3581,13 @@ function buildStrandHairMaterial({
 
   mat.metalness = 0.0;
   mat.side = THREE.DoubleSide;
-  // Blend the silver fringe in one double-sided pass. Keep depth writes
-  // for the dense core and the scene's depth-based focus pass.
-  mat.transparent = isSaruman;
-  if (isSaruman) mat.forceSinglePass = true;
-  mat.depthWrite = true;
+  // Only discard the faintest fringe. A translucent silver edge writing
+  // depth hides the undercoat and leaves dark pinholes against the sky.
+  // Keep the dark curls in the depth buffer for the portrait focus pass.
+  mat.transparent = true;
+  mat.forceSinglePass = true;
+  mat.alphaTest = fittedDark ? 0.17 : 0.045;
+  mat.depthWrite = !fittedSilver;
   mat.depthTest = true;
   // Luminous overcast sky IBL on Saruman's silver-white hair; subtle cool overcast sheen
   // (envMapIntensity ~0.12) on Gríma's wet charcoal-black waves so 3D curls read cleanly!
@@ -2335,7 +3600,8 @@ function buildStrandHairMaterial({
 
   const tParam = aStrandData.x;
   const sideAttr = aStrandData.y;
-  const widthAttr = aStrandData.z;
+  const widthAttr = abs(aStrandData.z);
+  const lockCore = float(aStrandData.z.lessThan(0));
   const seedAttr = aStrandData.w;
 
   const depthAOAttr = aStrandMeta.x;
@@ -2344,32 +3610,33 @@ function buildStrandHairMaterial({
   const clumpPhaseAttr = aStrandMeta.w;
 
   // -----------------------------------------------------------------
-  // 1. VERTEX STAGE: SKULL-LOCKED WIND SWAY, HARD HEAD-COLLISION PUSH-OUT,
+  // 1. VERTEX STAGE: SKULL-LOCKED WIND SWAY,
   //    GRAVITY DRAPE, JAW FOLLOW & CAMERA-FACING RIBBON EXPANSION
   // -----------------------------------------------------------------
   // Keep the crown and lip line anchored. Move long locks together from
   // the nape, with a stronger response at the free ends of outer strands.
-  const windMask = isSaruman
-    ? smoothstep(0.15, 0.95, tParam).mul(smoothstep(0.035, 0.20, positionLocal.y.negate()))
-    : smoothstep(0.35, 0.95, tParam);
+  // A short wisp on the part also ends at t=1. Use height to pin those
+  // ends, the moustache and the cheeks during both travel and gusts.
+  const free = smoothstep(isBeard ? 0.054 : 0.036, isSaruman ? 0.15 : 0.094, positionLocal.y.negate());
+  const windMask = smoothstep(isSaruman ? 0.15 : 0.32, 0.96, tParam).mul(free);
   // Keep lateral displacement increasing to the tip. A plateau at the
   // penultimate ring gave the longest locks a sharp downward kink.
   const drape = isSaruman && !isBeard
-    ? smoothstep(0.01, 0.13, positionLocal.y.negate()).mul(tParam).mul(tParam)
+    ? free.mul(tParam).mul(tParam)
     : windMask;
   const sweepCurve = isSaruman
     ? drape.mul(windFlexAttr.mul(0.64).add(0.36))
     : windMask.mul(windMask).mul(windFlexAttr.add(0.36));
   const flutterCurve = windMask.mul(windFlexAttr);
-  const gravCurve = smoothstep(float(0.28), float(0.95), tParam).mul(tParam).mul(windFlexAttr);
+  const gravCurve = windMask.mul(tParam).mul(windFlexAttr);
 
-  const strandPhase = seedAttr.mul(6.28318).add(clumpPhaseAttr.mul(0.65));
+  const strandPhase = seedAttr.mul(0.72).add(clumpPhaseAttr);
   // Propagate a gust down the lock. The broad motion shares a phase
   // across the head, while the shorter ripples follow individual locks.
   const gust1 = sin(timeU.mul(2.35).add(clumpPhaseAttr).sub(tParam.mul(4.8)));
-  const gust2 = cos(timeU.mul(4.95).add(strandPhase).sub(tParam.mul(7.2)));
+  const gust2 = cos(timeU.mul(4.15).add(strandPhase).sub(tParam.mul(5.6)));
   const gust3 = sin(timeU.mul(1.45).add(clumpPhaseAttr.mul(0.85)).sub(tParam.mul(3.2)));
-  const gustPulse = sin(timeU.mul(1.86).sub(tParam.mul(2.4)).add(gust1.mul(0.56))).mul(0.33).add(0.94);
+  const gustPulse = sin(timeU.mul(1.86).sub(tParam.mul(1.65)).add(gust1.mul(0.32))).mul(0.26).add(0.94);
   const balcCross = smoothstep(0.05, isSaruman ? 0.74 : 0.55, windStrengthU).mul(gustPulse);
   const isBackCascade = isSaruman && !isBeard
     ? float(1).sub(smoothstep(-0.03, 0.05, positionLocal.z))
@@ -2384,14 +3651,14 @@ function buildStrandHairMaterial({
   // the cloak on the same gust that carries them across the back.
   const crossSweepX = isSaruman
     ? balcCross.mul(isBeard
-      ? float(-0.052)
-      : float(-0.120).sub(wispStream.mul(0.067)).mul(isBackCascade))
+      ? float(-0.105)
+      : mix(float(-0.078), float(-0.120).sub(wispStream.mul(0.067)), isBackCascade))
     : balcCross.mul(float(-0.048));
   const crossLiftY = isSaruman
     ? balcCross.mul(isBeard ? float(0.014) : wispStream.mul(0.069))
     : float(0.0);
   const crossBillowZ = isSaruman
-    ? balcCross.mul(isBeard ? float(0.018) : float(-0.028).sub(wispStream.mul(0.022)).mul(isBackCascade))
+    ? balcCross.mul(isBeard ? float(0.024) : mix(float(0.034), float(-0.028).sub(wispStream.mul(0.022)), isBackCascade))
     : float(0.0);
   const sWaveX = sin(tParam.mul(4.6).add(clumpPhaseAttr)).mul(0.022).mul(wispStream).mul(balcCross);
   // Gusts catch loose locks near the nape. Carry them away from the
@@ -2399,7 +3666,7 @@ function buildStrandHairMaterial({
   const loose = isSaruman && !isBeard
     ? smoothstep(0.36, 0.70, windStrengthU)
       .mul(smoothstep(0.82, 0.96, windFlexAttr))
-      .mul(isBackCascade).mul(smoothstep(0.19, 1.0, tParam)).mul(tParam)
+      .mul(isBackCascade).mul(windMask).mul(tParam)
       .mul(gust1.mul(0.25).add(0.87))
     : float(0);
   const rawWindX = crossSweepX.add(sWaveX).mul(sweepCurve).add(gust1.mul(0.68).add(gust2.mul(0.42)).mul(windAmp).mul(flutterCurve));
@@ -2415,7 +3682,10 @@ function buildStrandHairMaterial({
 
   // Natural gravity counter-drape + damped head inertia (locked on crown/temples, active on lower lengths)
   const gravityAmp = float(isSaruman ? (isBeard ? 0.028 : 0.056) : 0.016);
-  const gravityDisp = gravityDeltaU.mul(gravCurve.mul(gravityAmp)).add(headLagU.mul(gravCurve));
+  // The heavier locks also lag the stride. Let them follow a larger arc
+  // than a flutter calculation based only on wind flexibility would allow.
+  const strideCurve = free.mul(tParam).mul(tParam).mul(windFlexAttr.mul(0.58).add(0.54));
+  const gravityDisp = gravityDeltaU.mul(gravCurve.mul(gravityAmp)).add(headLagU.mul(strideCurve));
 
   // Jaw-open articulation for Saruman's lower chin & beard strands ("TO WAR!!")
   // Only roots follow the jaw rigidly. Let the weight of the free
@@ -2427,25 +3697,7 @@ function buildStrandHairMaterial({
     ? vec3(0, -0.027, clamp(positionLocal.y.mul(0.36).sub(0.011), -0.052, -0.021)).mul(jawOpenU).mul(jawFollow)
     : vec3(float(0.0), float(0.0), float(0.0));
 
-  const rawSpineLocal = positionLocal.add(windDisp).add(gravityDisp).add(jawDisp);
-
-  // HARD ANALYTICAL HEAD-COLLISION PUSH-OUT AFTER WIND:
-  // Mathematically guarantees 0.0% wind-into-head clipping from ANY angle or wind speed!
-  // Pushes any head-hair vertex entering the trimmed cranium ellipsoid cleanly OUTSIDE by +3mm.
-  let spineLocal = rawSpineLocal;
-  if (!isBeard) {
-    const headCenter = isSaruman ? vec3(0.0, 0.054, 0.023) : vec3(0.0, 0.042, 0.036);
-    const headRadiiOut = isSaruman
-      ? vec3(0.072 + 0.003, 0.104 + 0.003, 0.092 + 0.003)
-      : vec3(0.072 + 0.003, 0.101 + 0.003, 0.092 + 0.003);
-    const relHead = rawSpineLocal.sub(headCenter);
-    const ellipDist = max(length(relHead.div(headRadiiOut)), float(0.0001));
-    const pushScale = max(float(1.0), float(1.0).div(ellipDist));
-    // Active across entire cranium/temples/occiput, smoothly releasing below jaw/neck base
-    const craniumMask = smoothstep(float(isSaruman ? -0.075 : -0.065), float(-0.025), rawSpineLocal.y);
-    const finalScale = mix(float(1.0), pushScale, craniumMask);
-    spineLocal = headCenter.add(relHead.mul(finalScale));
-  }
+  const spineLocal = positionLocal.add(windDisp).add(gravityDisp).add(jawDisp);
 
   // Bend curve tangent slightly with wind/gravity for accurate animated Marschner highlights
   const bendTangentLocal = normalize(
@@ -2468,14 +3720,20 @@ function buildStrandHairMaterial({
   const projectedHeight = THREE.TSL.viewportSize.y.mul(THREE.TSL.cameraProjectionMatrix.element(1).y);
   const pixelHalfW = camDistLocal.div(max(projectedHeight, 1));
   const outer = smoothstep(0.30, 0.90, depthAOAttr);
-  const root = mix(float(isBeard ? 0.28 : 0.0), float(1), smoothstep(0.0, isSaruman ? 0.20 : 0.14, tParam));
+  const root = smoothstep(0.0, isBeard ? 0.18 : 0.20, tParam);
   const tip = float(1).sub(pow(clamp(tParam, 0.0001, 1.0), float(isSaruman ? 1.85 : 2.4)).mul(0.94));
   const taper = root.mul(tip);
-  const physicalHalfW = widthAttr.mul(mix(float(0.42), float(0.23), outer)).mul(taper);
-  const closeLimit = pixelHalfW.mul(mix(float(isSaruman ? 2.05 : 2.45), float(isSaruman ? 1.12 : 1.30), outer)).mul(taper);
-  const farFloor = min(pixelHalfW.mul(0.96), 0.0015).mul(root).mul(mix(float(0.09), float(1), tip));
-  const effectiveHalfW = max(min(physicalHalfW, closeLimit), farFloor);
-  const coverageFade = clamp(physicalHalfW.div(max(effectiveHalfW, float(0.00001))), 0.35, 1.0);
+  const fullness = lockCore.mul(smoothstep(0.04, 0.29, tParam)).mul(float(1).sub(smoothstep(0.60, 0.97, tParam)));
+  const physicalHalfW = widthAttr.mul(mix(float(0.42), float(0.23), outer)).add(fullness.mul(isBeard ? 0.00165 : 0.00225)).mul(taper);
+  const closeLimit = pixelHalfW.mul(mix(float(isSaruman ? 1.66 : 1.92), float(isSaruman ? 1.08 : 1.20), outer).add(fullness.mul(6))).mul(taper);
+  // Allow half a pixel either side of the core for filtering. A ribbon
+  // narrower than a pixel can miss adjacent pixel centres entirely, so
+  // fading its alpha alone still leaves a dotted line. Bound the extra
+  // footprint in model space to keep the silhouette tight on wide shots.
+  const footprint = min(pixelHalfW, 0.00125).mul(root).mul(sqrt(tip));
+  const core = max(min(physicalHalfW, closeLimit), footprint.mul(0.84));
+  const effectiveHalfW = core.add(footprint);
+  const coverageFade = clamp(physicalHalfW.div(max(core, float(0.00001))), 0.24, 1.0);
 
   const expandedLocalPos = spineLocal.add(localSideDir.mul(sideAttr.mul(effectiveHalfW)));
   mat.positionNode = expandedLocalPos;
@@ -2484,10 +3742,20 @@ function buildStrandHairMaterial({
   const vTangentW = varying(normalize(modelNormalMatrix.mul(bendTangentLocal).add(vec3(0.0, -0.0001, 0.0))));
   const vMacroNormalW = varying(normalize(modelNormalMatrix.mul(normalLocal).add(vec3(0.0, 0.0001, 0.0))));
   const vSideDirW = varying(normalize(modelNormalMatrix.mul(localSideDir).add(vec3(0.0001, 0.0, 0.0))));
-  const vStrandData = varying(aStrandData);
-  const vDepthAO = varying(depthAOAttr);
-  const vCoverage = varying(coverageFade);
-  const vClumpPhase = varying(clumpPhaseAttr);
+  // Width has already been applied. Reuse its channel for core coverage
+  // to stay within the WebGPU inter-stage variable limit.
+  const resolvedCore = fullness.mul(smoothstep(1.5, 4.0, core.div(pixelHalfW)));
+  const vStrandData = varying(vec4(tParam, sideAttr, resolvedCore, seedAttr));
+  // Integrate scattered light through the pale undercoat. Keep dark
+  // roots, but suppress pinprick changes in occlusion below pixel scale.
+  const vDepthAO = varying(isSaruman
+    ? mix(float(0.64), depthAOAttr, mix(float(0.47), float(0.78), coverageFade))
+    : depthAOAttr);
+  const vProfile = varying(vec2(coverageFade, core.div(max(footprint, 0.000001))));
+  const vCoverage = vProfile.x;
+  // Share a varying with the pigment gradient on the long beard.
+  const vLock = fittedSilver && isBeard ? varying(vec2(clumpPhaseAttr, attribute('aBeardSilver', 'float'))) : null;
+  const vClumpPhase = vLock ? vLock.x : varying(clumpPhaseAttr);
 
   // -----------------------------------------------------------------
   // 2. FRAGMENT STAGE: CYLINDRICAL FIBER NORMAL + PHYSICAL MARSCHNER/CHIANG
@@ -2537,7 +3805,9 @@ function buildStrandHairMaterial({
   const cylContrast = mix(cylMin, float(1.05), radialDepth);
   // Subtle lock-to-lock tonal phase for realistic adjacent strand & clump separation
   const clumpTone = sin(vClumpPhase.mul(3.7)).mul(0.5).add(0.5);
-  const strandTone = clamp(vSeed.mul(0.36).add(clumpTone.mul(0.64)), 0.0, 1.0);
+  const strandTone = isSaruman
+    ? vSeed.mul(0.08).add(clumpTone.mul(0.39)).add(0.30)
+    : vSeed.mul(0.17).add(clumpTone.mul(0.57)).add(0.13);
   // Per-strand tangent jitter breaks specular bands into shimmering individual hairs
   const strandJitter = vSeed.sub(0.5).mul(isSaruman ? 0.045 : 0.09);
 
@@ -2550,40 +3820,69 @@ function buildStrandHairMaterial({
   const backDotSun = max(dot(V.negate(), L), float(0.0001));
   const backDotRim = max(dot(V.negate(), L_rim), float(0.0001));
 
+  // A continuous cross-section on both light and dark fibres. Attenuate
+  // the translucent halo and tips independently of the dense core.
+  // Integrate Humanoit's parabolic coverage kernel over the projected
+  // strand. A thin strand keeps its weight as the camera crosses a pixel.
+  // Blend back to the soft round profile on the wider undercoat.
+  const radius = vProfile.y;
+  const offset = vSide.mul(radius.add(1));
+  const integral = smoothstep(-1, 1, offset.add(radius)).sub(smoothstep(-1, 1, offset.sub(radius)));
+  const round = float(1).sub(smoothstep(0.08, 1.0, abs(vSide)));
+  const edge = mix(integral, round, smoothstep(1, 4, radius).mul(0.86));
+  const ends = smoothstep(0.0, 0.16, vT).mul(float(1).sub(smoothstep(0.68, 1.0, vT)));
+  const coverage = mix(float(0.72), float(1), vCoverage);
+  // Break up the soft base along the flow. Fade the fine pattern out as
+  // the lock becomes subpixel to avoid sparkling during camera travel.
+  const density = vStrandData.z;
+  const fibres = sin(vSide.mul(12).add(sin(vT.mul(8).add(vClumpPhase))).add(vSeed.mul(64)));
+  const transmission = mix(float(1), fibres.mul(0.16).add(0.76), density);
+  const opacity = edge.mul(mix(float(0.34), float(1), ends)).mul(coverage).mul(transmission);
+  mat.opacityNode = fittedSilver && !isBeard
+    ? opacity.mul(float(1.65).sub(opacity.mul(0.65))) : opacity;
+
   if (isSaruman) {
-    // Subpixel ribbons are widened for stability. Fade the added coverage
-    // and soften their edges without a noisy alpha test or a second pass.
-    const edge = smoothstep(0.20, 0.80, radialDepth);
-    const ends = smoothstep(0.0, 0.16, vT).mul(float(1).sub(smoothstep(0.66, 1.0, vT)));
-    const coverage = mix(float(0.46), float(1), vCoverage);
-    mat.opacityNode = mix(float(0.48), float(1), edge).mul(mix(float(0.40), float(1), ends)).mul(coverage);
     const rootMask = float(1.0).sub(smoothstep(float(0.0), float(isBeard ? 0.36 : 0.32), vT));
     const outerLayerMask = smoothstep(float(0.58), float(0.95), vDepthAO);
-    const silverVar = isBeard
-      ? mix(color(0x7c8180), color(0xb9bcb8), strandTone)
-      : mix(color(0x7b8182), color(0xb4bab9), strandTone);
+    let silverVar;
+    if (vLock) {
+      const chinGrey = mix(color(0x757774), color(0xb8b9b5), strandTone);
+      const tipWhite = mix(color(0xa4a8a7), color(0xdadbd4), strandTone);
+      // Interpolate optical density across the greying length.
+      silverVar = exp(mix(THREE.TSL.log(chinGrey), THREE.TSL.log(tipWhite), vLock.y));
+    } else {
+      silverVar = isBeard
+        ? mix(color(0x7c8180), color(0xb9bcb8), strandTone)
+        : mix(color(fittedSilver ? 0x747574 : 0x7b8182), color(fittedSilver ? 0xbcbeb5 : 0xb4bab9), strandTone);
+    }
     // Give the back its own depth under the loose, sky-lit locks.
     const separation = isBeard ? float(1) : varying(
-      mix(float(1), float(0.64).add(loose.mul(0.85)), isBackCascade.mul(smoothstep(0.05, 0.51, tParam))),
+      mix(float(1), float(fittedSilver ? 1.06 : 0.82).add(loose.mul(0.52)), isBackCascade.mul(smoothstep(0.05, 0.51, tParam))),
     );
-    const strandDepthScale = mix(float(0.86), float(1.0), strandTone).mul(separation);
+    const strandDepthScale = fittedSilver && !isBeard
+      ? mix(float(0.46), float(1.06), clumpTone).mul(separation)
+      : mix(float(0.86), float(1.0), strandTone).mul(separation);
     const tipLift = mix(float(0.88), float(0.90), smoothstep(float(0.0), float(0.68), vT));
-    const deepRootCol = isBeard ? color(0x545c5e) : color(0x545f61);
+    const deepRootCol = isBeard ? color(fittedSilver ? 0x555859 : 0x545c5e) : color(fittedSilver ? 0x585754 : 0x545f61);
     // Preserve authentic ash-silver root-to-tip shading even on outer close-up strands
     const rawRootBlend = clamp(rootMask.mul(isBeard ? 0.54 : 0.44).add(float(1.0).sub(vDepthAO).mul(0.42)), 0.0, 0.80);
     const rootBlend = rawRootBlend.mul(mix(float(1.0), float(0.50), outerLayerMask));
     const baseFiberCol = mix(silverVar, deepRootCol, rootBlend).mul(strandDepthScale).mul(tipLift);
 
     // Volumetric Beer-Lambert optical-depth self-occlusion across inner & mid-depth strands
-    const sigmaADepth = isBeard ? vec3(0.48, 0.52, 0.60) : vec3(0.44, 0.48, 0.56);
+    const sigmaADepth = fittedSilver ? vec3(0.56, 0.52, 0.49)
+      : isBeard ? vec3(0.48, 0.52, 0.60) : vec3(0.44, 0.48, 0.56);
     const innerOcclusion = float(1.0).sub(smoothstep(float(0.16), float(0.88), vDepthAO));
-    const opticalDepth = innerOcclusion.mul(1.18).add(
+    const opticalDepth = innerOcclusion.mul(0.86).add(
       rootMask.mul(float(1.0).sub(outerLayerMask.mul(0.58))).mul(isBeard ? 0.36 : 0.24),
     );
     const beerAO = exp(sigmaADepth.mul(opticalDepth).negate());
 
     const albedoRgb = baseFiberCol.mul(beerAO).mul(cylContrast);
-    mat.colorNode = albedoRgb;
+    // The chamber key and camera grade already tint the fibres blue.
+    // Keep the silver response close to neutral as the actor walks out.
+    const indoor = fittedSilver && hairKey ? mix(vec3(1), vec3(0.78, 0.82, 0.80), hairKey.w) : vec3(1);
+    mat.colorNode = albedoRgb.mul(indoor);
 
     // Silky-matte natural aged white hair roughness (0.60..0.78 head, 0.68..0.84 beard — soft sheen, zero plastic glare!)
     mat.roughnessNode = isBeard
@@ -2598,7 +3897,7 @@ function buildStrandHairMaterial({
     const rSun = strandSpecular(T_R, V, L, 22.0);
     const rSky = strandSpecular(T_R, V, L_sky, 16.0).mul(0.55);
     const rRim = strandSpecular(T_R, V, L_rim, 18.0).mul(0.68);
-    const rLobe = color(0xf0ede4)
+    const rLobe = color(fittedSilver ? 0xe2edf0 : 0xf0ede4)
       .mul(rSun.add(rSky).add(rRim))
       .mul(fresGainR)
       .mul(mix(float(0.45), float(1.0), overheadSky))
@@ -2610,7 +3909,7 @@ function buildStrandHairMaterial({
     const trtSun = strandSpecular(T_TRT, V, L, 12.0);
     const trtSky = strandSpecular(T_TRT, V, L_sky, 10.0).mul(0.48);
     const trtRim = strandSpecular(T_TRT, V, L_rim, 12.0).mul(0.45);
-    const trtCol = mix(albedoRgb, color(0xedeae2), float(0.46)).mul(T_fiber).mul(T_fiber);
+    const trtCol = mix(albedoRgb, color(fittedSilver ? 0xdfe9ed : 0xedeae2), float(0.46)).mul(T_fiber).mul(T_fiber);
     const trtLobe = trtCol
       .mul(trtSun.add(trtSky).add(trtRim))
       .mul(fresGainTRT)
@@ -2627,7 +3926,8 @@ function buildStrandHairMaterial({
     const skyHaloFloor = pow(fiberEdgeFres, float(1.9)).mul(mix(float(0.36), float(1.0), overheadSky)).mul(0.40);
     // Warm golden-silver champagne edge backlight on sun-grazing silhouette locks
     const warmEdgeMask = clamp(pow(backDotSun, float(1.6)).mul(0.70).add(pow(fiberEdgeFres, float(1.8)).mul(0.42)), 0.0, 1.0);
-    const ttTint = mix(color(0xf5f2ea), color(0xfff0d0), warmEdgeMask);
+    const ttTint = fittedSilver ? mix(color(0xe0ecee), color(0xf0f3f2), warmEdgeMask)
+      : mix(color(0xf5f2ea), color(0xfff0d0), warmEdgeMask);
 
     const ttRaw = ttTint
       .mul(T_fiber)
@@ -2641,7 +3941,19 @@ function buildStrandHairMaterial({
       smoothstep(0.18, 0.92, normalLocal.x).mul(isBackCascade)
         .mul(smoothstep(0.32, 0.65, windStrengthU)).mul(depthAOAttr),
     );
-    mat.emissiveNode = totalLobes.mul(separation).add(color(0xc8d9d6).mul(rim).mul(0.11)).mul(dayGain).mul(coverage);
+    // A broad doorway supplies the fill lost between fibres. Estimate
+    // scattering across a lock from the orientation of the bundle and the
+    // same moving key as the actors. Do not brighten the unlit roots.
+    let glow = totalLobes.mul(separation).add(color(0xc8d9d6).mul(rim).mul(0.11)).mul(dayGain);
+    if (hairKey) {
+      const incoming = normalize(hairKey.xyz.sub(positionWorld));
+      const wrap = smoothstep(-0.92, 0.8, dot(Nmacro, incoming));
+      const along = dot(T, incoming);
+      const scatter = float(1).sub(along.mul(along).mul(0.65));
+      const bounce = mix(float(.20), float(.55), wrap).mul(scatter).mul(hairKey.w);
+      glow = glow.add(baseFiberCol.mul(beerAO).mul(bounce).mul(isBeard ? .64 : 1));
+    }
+    mat.emissiveNode = glow.mul(coverage).mul(indoor).mul(fittedSilver && isBeard ? 0.78 : 1);
   } else {
     // =================================================================
     // GRÍMA: Dark Wet Charcoal-Black (#0b0d10..#1a1e22) with Soft Cool
@@ -2677,7 +3989,7 @@ function buildStrandHairMaterial({
     const oilLengthMask = smoothstep(float(0.05), float(0.30), vT);
     const outerCurlMask = smoothstep(float(0.35), float(0.95), vDepthAO);
 
-    const rCool = vec3(0.40, 0.58, 0.66).mul(rSun.add(rSky).add(rRim));
+    const rCool = vec3(0.50, 0.68, 0.75).mul(rSun.add(rSky).add(rRim));
     const rWarm = vec3(0.84, 0.58, 0.32).mul(rCandle);
     const rLobe = rCool.add(rWarm)
       .mul(fresGainR)
@@ -2705,13 +4017,26 @@ function buildStrandHairMaterial({
       .mul(float(0.052));
     const ttLobe = min(ttRaw, vec3(0.048, 0.064, 0.074));
 
-    const totalLobes = min(rLobe.add(trtLobe).add(ttLobe), vec3(0.105, 0.130, 0.148));
-    mat.emissiveNode = totalLobes.mul(dayGain);
+    // Broader reflection on the swept sections. The normal turns with
+    // each lock while the finer highlights still track individual fibres.
+    const crest = smoothstep(-0.18, 0.84, dot(Nmacro, L_rim));
+    const sheen = vec3(0.024, 0.041, 0.049).mul(crest).mul(M_TT_rim)
+      .mul(mix(float(0.24), float(1), outerCurlMask)).mul(clumpTone.mul(0.45).add(0.55));
+    // A soft camera-right catchlight stays visible in the night shots.
+    const key = normalize(V.mul(0.32).add(vec3(0, 0.70, 0)).add(cross(vec3(0, 1, 0), V).mul(0.65)));
+    const glint = fittedDark
+      ? vec3(0.105, 0.140, 0.155)
+        .mul(strandSpecular(T_R, V, key, 12.0).mul(0.75).add(0.25))
+        .mul(smoothstep(-0.05, 0.82, dot(Nmacro, key)))
+        .mul(smoothstep(0.25, 0.72, vDepthAO)).mul(smoothstep(0.01, 0.15, vT)).mul(clumpTone.mul(0.8).add(0.2))
+      : vec3(0);
+    const totalLobes = min(rLobe.add(trtLobe).add(ttLobe).add(sheen), vec3(0.105, 0.130, 0.148));
+    mat.emissiveNode = totalLobes.mul(dayGain).add(glint);
     // Keep the soaked dark locks dark under a grazing stage light.
     // Roll off only bright reflections, preserving detail in the shadows.
     const lit = THREE.TSL.output.rgb;
     const peak = max(lit.r, max(lit.g, lit.b));
-    mat.outputNode = vec4(lit.div(peak.mul(9).add(1)), 1);
+    mat.outputNode = vec4(lit.div(peak.mul(7).add(1)), THREE.TSL.output.a);
   }
 
   return mat;
@@ -2722,6 +4047,21 @@ function buildStrandHairMaterial({
 // =====================================================================
 export function buildHeroStrandHair(heroRoot, options = {}) {
   const isSaruman = !!options.isSaruman;
+  // An offline Humanoit fit may replace individual guide families. Require
+  // whole, side-matched sets in head-local mm so a bad fit never drops a lock.
+  const paths = {};
+  for (const [key, defaults] of Object.entries(defaultGuides)) {
+    const edit = options.guidePaths?.[key];
+    const valid = Array.isArray(edit) && edit.length === defaults.length &&
+      defaults.every((base, i) => {
+        const row = edit[i];
+        if (!(Array.isArray(row) || row instanceof Float32Array) ||
+            row.length !== 24 * 3 || Math.sign(row[0]) !== Math.sign(base[0])) return false;
+        for (const x of row) if (!Number.isFinite(x) || Math.abs(x) >= 1000) return false;
+        return true;
+      });
+    paths[key] = valid ? edit : defaults;
+  }
   const sunDirU = options.sunDirU || uniform(new THREE.Vector3(-0.34, 0.16, -0.92).normalize());
   const nightU = options.nightU || null;
   const externalClock = options.clock || null;
@@ -2784,16 +4124,20 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
     drawCalls: 0,
   };
 
+  let orderRearHair;
   if (isSaruman) {
     const headRng = createRng(0x5A209A11);
-    const headStrands = generateSarumanHeadStrands(env, headRng);
-    const headBuilt = buildRibbonGeometry(headStrands, 'silver');
+    const headStrands = generateSarumanHeadStrands(env, headRng, paths);
+    const headBuilt = buildRibbonGeometry(headStrands, 'silver', env);
+    if (env.lipFit) orderRearHair = rearHairOrder(headBuilt.geometry);
     const headMat = buildStrandHairMaterial({
       isSaruman: true,
       isBeard: false,
+      fittedSilver: !!env.lipFit,
       timeU,
       sunDirU,
       nightU,
+      hairKey: options.hairKey,
       windStrengthU,
       gravityDeltaU,
       headLagU,
@@ -2806,10 +4150,12 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
 
     const beardRng = createRng(0x5A20BEAD);
     const beardStrands = generateSarumanBeardStrands(env, beardRng);
-    const beardBuilt = buildRibbonGeometry(beardStrands, 'beard');
+    const beardBuilt = buildRibbonGeometry(beardStrands, 'beard', env);
     const beardMat = buildStrandHairMaterial({
       isSaruman: true,
       isBeard: true,
+      fittedSilver: !!env.lipFit,
+      hairKey: options.hairKey,
       timeU,
       sunDirU,
       nightU,
@@ -2818,6 +4164,24 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
       headLagU,
       jawOpenU,
     });
+    // Use the negative half of the floating-point target's alpha for
+    // overlapping silver fibres. RGB stays source-over. A' + 1 =
+    // (A + 1) * (1 - opacity). Ordinary coverage (e.g. army cards) stays
+    // in [0,1] and cannot cut holes in the doorway light.
+    if (options.writeHairTransmittance && env.lipFit) {
+      // Composite after the backlit mist and sky layers (orders 1–3).
+      // They only see the opaque head's depth, so drawing them later
+      // would erase the hair just outside the silhouette of each ear.
+      group.renderOrder = 5;
+      for (const mat of [headMat, beardMat]) {
+        mat.blending = THREE.CustomBlending;
+        mat.blendSrc = THREE.SrcAlphaFactor;
+        mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+        mat.blendEquationAlpha = THREE.ReverseSubtractEquation;
+        mat.blendSrcAlpha = THREE.OneFactor;
+        mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+      }
+    }
     const beardHairMesh = new THREE.Mesh(beardBuilt.geometry, beardMat);
     beardHairMesh.name = 'Saruman_StrandBeard';
     beardHairMesh.castShadow = false;
@@ -2835,11 +4199,12 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
     stats.drawCalls = 2;
   } else {
     const grimaRng = createRng(0x621BA705);
-    const grimaStrands = generateGrimaHeadStrands(env, grimaRng);
-    const grimaBuilt = buildRibbonGeometry(grimaStrands, 'dark');
+    const grimaStrands = generateGrimaHeadStrands(env, grimaRng, paths);
+    const grimaBuilt = buildRibbonGeometry(grimaStrands, 'dark', env);
     const grimaMat = buildStrandHairMaterial({
       isSaruman: false,
       isBeard: false,
+      fittedDark: !!env.lipFit,
       timeU,
       sunDirU,
       nightU,
@@ -2928,6 +4293,8 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
         const lagLen = vLagLocal.length();
         if (lagLen > 0.032) vLagLocal.multiplyScalar(0.032 / lagLen);
         headLagU.value.copy(vLagLocal);
+      } else {
+        headLagU.value.set(0, 0, 0);
       }
 
       // Use projected head height as a fraction of frame height. Only adjust
@@ -2936,19 +4303,26 @@ export function buildHeroStrandHair(heroRoot, options = {}) {
         headBone.getWorldPosition(vHeadPos);
         const distance = Math.max(0.05, camera.position.distanceTo(vHeadPos));
         const fraction = 0.11 * camera.projectionMatrix.elements[5] / distance;
+        // Keep every silver lock through medium shots as well as portraits.
+        // A slowly changing prefix made the back thin out during the walk.
+        const fullAt = isSaruman && env.lipFit ? 0.065 : 0.125;
         const density = smoothstepNum(0.002, 0.025, fraction)
-          * (0.16 + 0.84 * smoothstepNum(0.025, 0.125, fraction));
+          * (0.16 + 0.84 * smoothstepNum(0.025, fullAt, fraction));
         for (const geo of geometries) {
           const perStrand = geo.userData.indicesPerStrand;
           const draw = Math.ceil(geo.index.count / perStrand * density);
           geo.setDrawRange(0, draw * perStrand);
         }
+        orderRearHair?.(camera, vHeadPos, qHeadInv);
         group.visible = density > 0;
       }
     }
   }
 
+  const releaseShade = bindRootShade(headMesh, headBone, env, isSaruman);
   function dispose() {
+    orderRearHair = null;
+    releaseShade?.();
     if (group.parent) {
       group.parent.remove(group);
     }

@@ -22,3 +22,6 @@ public/crossing/lotr-compare-hd.mp4
 *.bak
 *.log
 tmp/
+
+# Local fitting and motion previews
+.muster-private/

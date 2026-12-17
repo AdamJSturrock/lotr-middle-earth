@@ -21,7 +21,9 @@
 //   - 100% deterministic PRNG (zero Math.random).
 //   - The tree lab's recipe ladders in camera-relative instanced buckets.
 
+import { forestCardBatch } from './forestImpostors.mjs';
 import { fangornTemplates } from './fangornTemplates.mjs';
+import { FANGORN_REACH_M, FANGORN_SPECIES, FANGORN_BELTS } from './forestSpecies.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { bindSierraMaterial, createSierraWaterMaterial } from './sierraWater.mjs';
 
@@ -49,7 +51,7 @@ const DEFAULT_SUN_DIR = new THREE.Vector3(-0.34, 0.16, -0.92).normalize();
 const WIND_WORLD_X = 0.78;
 const WIND_WORLD_Z = 0.62;
 
-const DEFAULT_RIVER_ISEN_CURVE = new THREE.CatmullRomCurve3([
+export const DEFAULT_RIVER_ISEN_CURVE = new THREE.CatmullRomCurve3([
   new THREE.Vector3(622, 0, -495),
   new THREE.Vector3(646, 0, -305),
   new THREE.Vector3(668, 0, -65),
@@ -107,7 +109,7 @@ function ramp(v, a, b) {
  * Shared 1:1 monotonic River Isen water elevation profile (matches muster.mjs mountainHeightAt()):
  * y = 54.0m at Dam plunge pool exit -> smooth rocky gorge cascade -> y = -0.35m across valley plain & Fangorn!
  */
-function riverWaterYAtDist(dist) {
+export function riverWaterYAtDist(dist) {
   const PLUNGE_Y = 54.0;
   const VALLEY_Y = -0.35;
   if (dist <= 16.0) return PLUNGE_Y;
@@ -179,6 +181,37 @@ function damToWorld(lx, ly, lz) {
     DAM_ORIGIN.y + ly,
     DAM_ORIGIN.z - lx * DAM_SIN + lz * DAM_COS,
   );
+}
+
+export function damFrame(x, z) {
+  const dx = x - DAM_ORIGIN.x, dz = z - DAM_ORIGIN.z;
+  return { along: dx * DAM_SIN + dz * DAM_COS, across: dx * DAM_COS - dz * DAM_SIN };
+}
+
+export function isenFromPlungePool(curve = DEFAULT_RIVER_ISEN_CURVE) {
+  return new THREE.CatmullRomCurve3([
+    damToWorld(0, -DAM_ORIGIN.y, 18),
+    damToWorld(0, -DAM_ORIGIN.y, 52),
+    damToWorld(-0.6, -DAM_ORIGIN.y, 90),
+    ...curve.getPoints(42),
+  ]);
+}
+
+const LAKE_LENGTH_M = 1550;
+export const HEADWATER_M = 4200;
+
+// d is metres along dam-local -Z. The upper bends turn north into the
+// mountain saddle, well inside the detailed terrain's ±5200 m square.
+export function upstreamProfile(d) {
+  const center = -28 * ramp(d, 0, 210) + 58 * ramp(d, 210, 850)
+    + 110 * ramp(d, 1140, 1660) - 250 * ramp(d, 1660, 2200)
+    + 145 * ramp(d, 2200, 2670) - 640 * ramp(d, 2670, 3500)
+    - 175 * ramp(d, 3500, 4150) + 46 * Math.sin((d - 3500) / 115) * ramp(d, 3500, 3670);
+  const inlet = ramp(d, 850, LAKE_LENGTH_M);
+  const halfWidth = 70 + 146 * ramp(d, 100, 570) - 118 * inlet
+    - 22 * ramp(d, LAKE_LENGTH_M, 3900) + 7 * Math.sin(d / 105);
+  const waterY = RESERVOIR_WORLD_Y + 0.000016 * Math.max(0, d - LAKE_LENGTH_M) ** 2;
+  return { center, halfWidth, waterY };
 }
 
 /** Arch centerline Z in dam-local space as a function of lateral x (bows upstream -Z against hydraulic load). */
@@ -597,7 +630,7 @@ let _cachedBroadleafTex = null;
  * High-res 512x512 procedural alpha-cutout Fangorn Oak / Beech multi-leaf frond cluster texture.
  * Crisp lobed leaves radiating from organic dark twigs with real air gaps and zero neon green!
  */
-function buildBroadleafFoliageTexture() {
+export function buildBroadleafFoliageTexture() {
   if (_cachedBroadleafTex) return _cachedBroadleafTex;
   if (typeof document === 'undefined') return null;
 
@@ -731,7 +764,7 @@ let _cachedConiferTex = null;
  * High-res 512x512 procedural alpha-cutout Methedras Spruce / Fir drooping pine-needle bough spray.
  * Crisp feathery needle fans radiating from lateral conifer twigs for authentic jagged alpine silhouettes!
  */
-function buildConiferNeedleTexture() {
+export function buildConiferNeedleTexture() {
   if (_cachedConiferTex) return _cachedConiferTex;
   if (typeof document === 'undefined') return null;
 
@@ -876,6 +909,9 @@ function buildAlpineWaterMaterial({
 
   // Vertex Gerstner swell on reservoir lake (attenuated cleanly to zero at shoreline)
   if (!isRiver) {
+    // The sheet overlaps the banks so neighbouring wet triangles meet.
+    // Dry cells beyond the spring must write neither colour nor depth.
+    mat.maskNode = wMeta.x.greaterThan(.015);
     const lp = positionLocal;
     const swellMask = smoothstep(float(0.0), float(4.5), depth);
     // Long-fetch alpine fjord wind swell rolling down the 1,550m valley + layered cross-swells
@@ -952,9 +988,13 @@ function buildAlpineWaterMaterial({
   const bumpStrength = isRiver
     ? mix(float(0.58), float(0.98), edgeOrRapids)
     : float(0.76);
-  const dHdx = hX.sub(hC).mul(bumpStrength);
-  const dHdz = hZ.sub(hC).mul(bumpStrength);
-  const waterWorldN = normalize(vec3(dHdx.negate(), float(1.0), dHdz.negate()));
+  // Average out subpixel waves and glints at aerial viewing distances.
+  const footprint = length(wXZ.fwidth());
+  const waveDetail = smoothstep(.4, 4, footprint).oneMinus();
+  const dHdx = hX.sub(hC).mul(bumpStrength).mul(waveDetail);
+  const dHdz = hZ.sub(hC).mul(bumpStrength).mul(waveDetail);
+  const surfaceN = isRiver ? vec3(0, 1, 0) : normalWorldGeometry;
+  const waterWorldN = normalize(surfaceN.add(vec3(dHdx.negate(), 0, dHdz.negate())));
 
   // Inject perturbed view-space water normals into MeshStandardNodeMaterial lighting!
   mat.normalNode = transformNormalByViewMatrix(waterWorldN, cameraViewMatrix);
@@ -972,7 +1012,7 @@ function buildAlpineWaterMaterial({
   const beerT = vec3(absR, absG, absB);
   const deepMix = mix(deepGlacialCol, midAlpineCol, smoothstep(float(16.0), float(2.2), depth));
   // Subtle trough-darkening / crest-catching modulation so wave relief reads clearly even in diffuse overcast light
-  const waveShade = mix(float(0.74), float(1.30), clamp(hC.mul(0.50).add(0.5), float(0.0), float(1.0)));
+  const waveShade = mix(float(1), mix(float(0.74), float(1.30), clamp(hC.mul(0.50).add(0.5), float(0.0), float(1.0))), waveDetail);
   let waterBody = mix(deepMix, shallowBedCol, beerT.mul(0.70)).mul(waveShade);
   if (isRiver) {
     // Restrained aerated glacial teal infusion in turbulent gorge rapids so deep indigo-teal water stays dramatic!
@@ -1102,7 +1142,7 @@ function buildAlpineWaterMaterial({
     ).mul(outerTuckFade);
   } else {
     // Lapping alpine shoreline foam along BOTH rocky mountain flanks + curved dam masonry face + wind-driven crest foam
-    const shoreZone = smoothstep(float(5.2), float(0.08), depth);
+    const shoreZone = smoothstep(.08, 5.2, depth).oneMinus();
     const lapWave = sin(depth.mul(3.4).sub(timeU.mul(2.1)).add(foamNoise.mul(4.2))).mul(0.5).add(0.5);
     const shoreFoam = shoreZone.mul(smoothstep(float(0.42), float(0.82), lapWave.mul(0.64).add(foamNoise.mul(0.46)))).mul(0.66);
     const damLap = edgeOrRapids.mul(smoothstep(float(0.30), float(0.74), foamNoise.add(sin(timeU.mul(2.0).add(wXZ.x.mul(0.18))).mul(0.20)))).mul(0.68);
@@ -1120,14 +1160,7 @@ function buildAlpineWaterMaterial({
       .mul(0.40);
 
     foamMask = clamp(shoreFoam.add(damLap).add(crestFoam), float(0.0), float(0.88));
-    // Keep solid shoreline alpha right up to the rocky canyon walls so coarse mountain triangles never reveal a gap!
-    edgeAlpha = clamp(
-      smoothstep(float(0.0), float(0.35), depth).mul(0.97)
-        .add(foamMask.mul(0.38))
-        .add(float(0.86).mul(smoothstep(float(6.0), float(0.0), depth))),
-      float(0.0),
-      float(0.99),
-    );
+    edgeAlpha = smoothstep(.015, .36, depth).mul(.98);
   }
 
   const foamCol = mix(
@@ -1139,9 +1172,9 @@ function buildAlpineWaterMaterial({
   // Combine Beer-Lambert dark glacial body, clamped Fresnel reflection (<= 0.46), cloud shadow, glint, and foam
   const litWater = mix(waterBody.mul(mix(float(1.0), float(0.32), nightU)), skyRefl, fresnelMix)
     .mul(mix(float(0.72), float(1.0), cShad))
-    .add(sunGlint);
+    .add(sunGlint.mul(waveDetail));
 
-  let finalCol = mix(litWater, foamCol, foamMask);
+  let finalCol = mix(litWater, foamCol, foamMask.mul(waveDetail.mul(.82).add(.18)));
 
   // For River Isen, blend damp dark muddy/shingle bank-contact tint right where water meets incised earth slopes
   if (isRiver) {
@@ -1153,7 +1186,7 @@ function buildAlpineWaterMaterial({
   }
 
   mat.colorNode = vec4(finalCol, edgeAlpha);
-  const waterRough = mix(float(isRiver ? 0.22 : 0.18), float(0.66), foamMask);
+  const waterRough = mix(float(.59), mix(float(isRiver ? 0.22 : 0.18), float(0.66), foamMask), waveDetail);
   mat.roughnessNode = isRiver ? mix(waterRough, float(0.46), bankMask) : waterRough;
   return mat;
 }
@@ -1171,7 +1204,7 @@ export function buildIsengardDamAndWater({
   sunDirU = null,
   nightU = null,
   cloudShadowNode = null,
-  getTerrainHeight = null,
+  getTerrainHeight = /** @type {null | ((x: number, z: number) => number)} */ (null),
   riverCurve = null,
   water = null,
   env = null,
@@ -1764,16 +1797,14 @@ export function buildIsengardDamAndWater({
   damGroup.add(damTimberMesh);
 
   // -----------------------------------------------------------------
-  // D. MASSIVE EXPANSIVE ALPINE RESERVOIR LAKE & WINDING MOUNTAIN FJORD
-  //    (1,550m-long x 640m-wide, 84x112 grid, exact curved dam fit + Beer-Lambert depth + TSL normals, 1 draw call)
-  // -----------------------------------------------------------------
+  // D. One indexed surface from the arched dam to the mountain spring.
+  // Keep the original lake grid density and share the inlet row with the river.
   const LAKE_NX = 84;
-  const LAKE_NZ = 112;
-  const LAKE_LENGTH_M = 1550.0;
-  const LAKE_MAX_HALF_W = 320.0; // 640m wide across expansive central alpine fjord bowl (x = -320..+320m)
+  const basinRows = 112;
+  const LAKE_NZ = basinRows + Math.ceil((HEADWATER_M - LAKE_LENGTH_M) / 18);
+  const LAKE_MAX_HALF_W = 320;
   const lakeVertCount = (LAKE_NX + 1) * (LAKE_NZ + 1);
   const lakePos = new Float32Array(lakeVertCount * 3);
-  const lakeNrm = new Float32Array(lakeVertCount * 3);
   const lakeUv = new Float32Array(lakeVertCount * 2);
   const lakeMeta = new Float32Array(lakeVertCount * 2); // (depthMeters, damContactWeight)
   const lakeIdx = lakeVertCount > 65535
@@ -1781,43 +1812,30 @@ export function buildIsengardDamAndWater({
     : new Uint16Array(LAKE_NX * LAKE_NZ * 6);
 
   for (let iz = 0; iz <= LAKE_NZ; iz++) {
-    const vz = iz / LAKE_NZ; // 0 = flush against curved upstream dam face, 1 = -1,550m deep into Misty Mountains valley
-    // Smooth mildly non-linear longitudinal spacing (~8m near dam, ~14m mid-fjord, ~19m far upstream river mouth)
-    const zCurve = 0.58 * vz + 0.42 * vz * vz;
-
-    // Fjord width envelope matching the carved NE upstream canyon bowl:
-    //  - Starts at ±154m flush behind curved dam wall & cliff abutments (zero water leak around dam flanks)
-    //  - Opens swiftly into the colossal 640m-wide (±320m) central alpine reservoir lake
-    //  - Tapers gently into a wide ~380m (±190m) upstream glacial river mouth at the far Misty Mountains head
-    const widenIn = smooth(clamp01(vz / 0.24));
-    const taperOut = smooth(clamp01((vz - 0.58) / 0.42));
-    // Graceful mountain-fjord curve winding gently into the upstream valley (zero offset at dam face & wide center!)
-    const fjordCenterX = Math.sin((vz - 0.42) * Math.PI * 1.45) * 32.0
-      * smooth(clamp01(vz / 0.16))
-      * (1.0 - 0.35 * smooth(clamp01((vz - 0.85) / 0.15)));
-    const halfW = Math.min(
-      lerp(lerp(154.0, LAKE_MAX_HALF_W, widenIn), 190.0, taperOut),
-      LAKE_MAX_HALF_W - Math.abs(fjordCenterX),
-    );
+    const vz = Math.min(1, iz / basinRows);
+    const d = LAKE_LENGTH_M * (0.58 * vz + 0.42 * vz * vz)
+      + (HEADWATER_M - LAKE_LENGTH_M) * (Math.max(0, iz - basinRows) / (LAKE_NZ - basinRows));
+    const { center, halfWidth, waterY } = upstreamProfile(d);
+    // Cover the interpolated shoreline even on the coarse outer mountain grid.
+    const halfW = Math.min(LAKE_MAX_HALF_W, halfWidth + 84 + 26 * ramp(d, 170, 560));
 
     for (let ix = 0; ix <= LAKE_NX; ix++) {
       const ux = ix / LAKE_NX; // 0..1 across fjord width
       const sx = ux * 2.0 - 1.0; // -1..+1
-      const lx = fjordCenterX + sx * halfW;
+      const lx = center + sx * halfW;
 
       // Conform front edge tightly into the dam's arched upstream masonry face!
       const zFront = damArchCenterZ(lx) - 6.5;
-      const zBack = -LAKE_LENGTH_M;
-      const lz = lerp(zFront, zBack, zCurve);
+      const lz = -d + zFront * (1 - ramp(d, 0, 160));
       const distFromDam = Math.max(0.0, zFront - lz);
 
-      const wPos = damToWorld(lx, RESERVOIR_LOCAL_Y, lz);
+      const wPos = damToWorld(lx, waterY - DAM_ORIGIN.y, lz);
       const bedY = sampleRawTerrain(wPos.x, wPos.z);
 
-      // Compute true water depth from carved canyon floor (y=48..72m vs waterline y=104m); fallback cleanly if terrain callback absent
+      // Depth controls shoreline foam and damps the swell over shallow banks.
       const fjordRelX = sx / 0.78;
       let depth = typeof getTerrainHeight === 'function'
-        ? Math.max(0.0, RESERVOIR_WORLD_Y - bedY)
+        ? Math.max(0.0, waterY - bedY)
         : Math.max(
             0.0,
             32.0 * Math.exp(-(fjordRelX * fjordRelX) * 1.45) * (0.24 + 0.76 * Math.sin(clamp01(vz) * Math.PI * 0.92 + 0.08)),
@@ -1833,11 +1851,8 @@ export function buildIsengardDamAndWater({
 
       const vi = iz * (LAKE_NX + 1) + ix;
       lakePos[vi * 3 + 0] = lx;
-      lakePos[vi * 3 + 1] = RESERVOIR_LOCAL_Y;
+      lakePos[vi * 3 + 1] = waterY - DAM_ORIGIN.y;
       lakePos[vi * 3 + 2] = lz;
-      lakeNrm[vi * 3 + 0] = 0;
-      lakeNrm[vi * 3 + 1] = 1;
-      lakeNrm[vi * 3 + 2] = 0;
       // Uniform physical-meter UVs so wave ripples never stretch across the 1,550m x 640m fjord
       lakeUv[vi * 2 + 0] = lx * 0.045;
       lakeUv[vi * 2 + 1] = lz * 0.045;
@@ -1859,10 +1874,10 @@ export function buildIsengardDamAndWater({
   }
   const lakeGeo = new THREE.BufferGeometry();
   lakeGeo.setAttribute('position', new THREE.BufferAttribute(lakePos, 3));
-  lakeGeo.setAttribute('normal', new THREE.BufferAttribute(lakeNrm, 3));
   lakeGeo.setAttribute('uv', new THREE.BufferAttribute(lakeUv, 2));
   lakeGeo.setAttribute('aWaterMeta', new THREE.BufferAttribute(lakeMeta, 2));
   lakeGeo.setIndex(new THREE.BufferAttribute(lakeIdx, 1));
+  lakeGeo.computeVertexNormals();
 
   const lakeMat = buildAlpineWaterMaterial({
     timeU,
@@ -2107,16 +2122,7 @@ export function buildIsengardDamAndWater({
   // -----------------------------------------------------------------
   // G. SEAMLESS CONTINUOUS GORGE CASCADE + INCISED RIVER ISEN SEATED 1:1 IN TERRAIN CHANNEL (1 draw call)
   // -----------------------------------------------------------------
-  const activeCurve = riverCurve || DEFAULT_RIVER_ISEN_CURVE;
-  const curveBasePts = activeCurve.getPoints(42);
-  // Prepend 3 planform (y=0) gorge centerline control points matching muster.mjs 1:1 so arc-length distance
-  // & riverWaterYAtDist() align to the millimeter from the Dam plunge pool all the way to Fangorn!
-  const gorgeStartPts = [
-    damToWorld(0.0, -DAM_ORIGIN.y, 18.0),
-    damToWorld(0.0, -DAM_ORIGIN.y, 52.0),
-    damToWorld(-0.6, -DAM_ORIGIN.y, 90.0),
-  ];
-  const fullRiverCurve = new THREE.CatmullRomCurve3([...gorgeStartPts, ...curveBasePts]);
+  const fullRiverCurve = isenFromPlungePool(riverCurve || DEFAULT_RIVER_ISEN_CURVE);
 
   const R_SEGS = 200;
   const R_COLS = 14; // 14 cross-section vertices: deep glacial channel + shallow shingle banks tucked solidly into incised terrain!
@@ -2380,6 +2386,7 @@ export function buildIsengardDamAndWater({
     riverSegments: R_SEGS,
     riverChannelWidthRangeMeters: [Math.round(minChannelW * 10) / 10, Math.round(maxChannelW * 10) / 10],
     reservoirLengthMeters: LAKE_LENGTH_M,
+    headwaterDistanceMeters: HEADWATER_M,
     reservoirWidthMeters: LAKE_MAX_HALF_W * 2.0,
     reservoirSubdivisions: `${LAKE_NX}x${LAKE_NZ}`,
     reservoirVertexCount: lakeVertCount,
@@ -2397,7 +2404,7 @@ export function buildIsengardDamAndWater({
 // The game recipes store Z-up world pixels. The exported ladders have already
 // been rotated into valley space and normalised to one tree-height. All rungs
 // of one variant use the same dimensions, root, yaw and grove tint.
-function recipeGeometry(rung, height, spread, conifer) {
+export function recipeGeometry(rung, height, spread, conifer) {
   const bytes = Uint8Array.from(atob(rung.vertices), (c) => c.charCodeAt(0));
   const data = new DataView(bytes.buffer);
   const count = bytes.length / 12;
@@ -2541,7 +2548,7 @@ function addSpruceTier(woodParts, leafParts, rand, tier, tIdx, middle, base) {
 // ProcTree gives foliage at one branch tip a common gust phase. Use those
 // groups to place botanical fronds in place of the solid crown shells.
 // Only the distant rung keeps the baked silhouette.
-function buildLeafyTree(tree, barkEnd, seed, height, conifer, middle) {
+export function buildLeafyTree(tree, barkEnd, seed, height, conifer, middle) {
   const { position, aFoliageMeta } = tree.attributes;
   const rand = makeRng(seed);
   const point = new THREE.Vector3();
@@ -2752,7 +2759,7 @@ function buildCohesiveTreeWindPositionNode(timeU, gustStrengthU, aMeta, aWind) {
  * - Synchronized cohesive world-space wind gust sway
  */
 function buildBotanicalFoliageMaterial({
-  leafTex,
+  regional, haze, leafTex,
   isConifer,
   timeU,
   gustStrengthU,
@@ -2783,6 +2790,19 @@ function buildBotanicalFoliageMaterial({
     const softAlpha = clamp(texSample.a.mul(cardSoftFeather), float(0.0), float(1.0));
     mat.opacityNode = smoothstep(float(0.14), float(0.62), softAlpha);
     mat.maskNode = softAlpha.greaterThan(0.14);
+  }
+
+  if (regional) {
+    // The atlas is baked with neutral leaves, per-branch occlusion and
+    // one regional tint. Preserve that response on the live branches.
+    // Individual leaf cards face in every direction, but the whole crown
+    // still gathers skylight when seen from above.
+    const sky = normalize(normalWorldGeometry.mul(.27).add(vec3(.08, 1, .12)));
+    mat.normalNode = transformNormalByViewMatrix(sky, cameraViewMatrix);
+    const exposure = aMeta.x.mul(.67).add(.53);
+    mat.colorNode = texSample.rgb.mul(aTint.rgb).mul(exposure).mul(cShad);
+    if (haze) mat.emissiveNode = haze;
+    return mat;
   }
 
   // 1. Vertical canopy height gradient & cool overcast sky-dome crown exposure
@@ -2906,25 +2926,27 @@ function buildLivingBarkMaterial({ barkTex, timeU, gustStrengthU, cShad, aWind }
 // The tree lab's projected-height sweep adapted to this standalone Y-up
 // camera. Each visible tree occupies one rung. Packed draw buffers change
 // only when a tree enters or leaves a bucket, never just because it sways.
-function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex }) {
+export function buildRecipeForest(species, { sheets, haze, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex }) {
   const root = new THREE.Group();
   root.name = 'FangornProcTrees';
   const trees = [];
   const buckets = [];
+  const planters = [];
   const aWind = attribute('aTreeWind', 'vec4');
   const aTint = attribute('aTreeTint', 'vec4');
   const close = buildLivingBarkMaterial({ barkTex, timeU, gustStrengthU, cShad, aWind });
   const far = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
   far.colorNode = aTint.rgb.mul(cShad);
 
-  for (const { name, matrices, windData, tintData, height, widths, leafTex, conifer } of species) {
+  for (const { name, matrices, windData, tintData, height, widths, leafTex, conifer, stands } of species) {
     const variants = conifer ? fangornTemplates.spruce : fangornTemplates.broadleaf;
     const sprays = buildBotanicalFoliageMaterial({
-      leafTex, isConifer: conifer, timeU, gustStrengthU, sunDirU: sunU,
+      regional: !!stands, haze, leafTex, isConifer: conifer, timeU, gustStrengthU, sunDirU: sunU,
       nightU: nightUniform, cShad, aTint, aWind,
     });
     variants.forEach((ladder, variant) => {
-      const capacity = Math.ceil(matrices.length / variants.length);
+      const stand = stands?.[variant];
+      const capacity = stand ? stand.capacity : Math.ceil(matrices.length / variants.length);
       if (!capacity) return;
       const box = new THREE.Box3();
       const rungs = ladder.map((rung, level) => {
@@ -2938,6 +2960,7 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
           geo.setAttribute('aTreeTint', tint);
           if (wind) geo.setAttribute('aTreeWind', wind);
           const mesh = new THREE.InstancedMesh(geo, material, capacity);
+          if (meshes.length) mesh.instanceMatrix = meshes[0].instanceMatrix;
           mesh.name = name + variant + 'LOD' + level + suffix;
           mesh.frustumCulled = false;
           mesh.visible = false;
@@ -2956,16 +2979,35 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
         buckets.push(bucket);
         return bucket;
       });
+      const sheet = sheets?.entries[name + variant];
+      const cards = sheet ? [false, true].map(horizon => {
+        const card = forestCardBatch(root, sheet, capacity, horizon, { shade: cShad, clock: timeU, haze });
+        const bucket = { card, tint: card.tint, wind: null, meshes: [], ids: new Int32Array(capacity).fill(-1), count: 0, dirty: false };
+        buckets.push(bucket);
+        return bucket;
+      }) : null;
       const bound = box.getBoundingSphere(new THREE.Sphere());
       bound.radius += 1.5;
-      for (let id = variant; id < matrices.length; id += variants.length) {
-        const matrix = matrices[id];
-        trees.push({
-          id, matrix, tintData, windData, ladder, rungs, previous: -1,
-          bound: bound.clone().applyMatrix4(matrix),
-          height: height * new THREE.Vector3().setFromMatrixColumn(matrix, 1).length(),
-        });
-      }
+      const scratch = new THREE.Vector3();
+      const pool = [];
+      // Streaming replaces the sites without rebuilding any geometry or
+      // materials. The valley provides a fixed interleaved list instead.
+      planters.push(() => {
+        const poses = stand ? stand.matrices : matrices;
+        const tints = stand ? stand.tintData : tintData;
+        const winds = stand ? stand.windData : windData;
+        const count = stand ? stand.count : poses.length;
+        for (let id = stand ? 0 : variant; id < count; id += stand ? 1 : variants.length) {
+          const matrix = poses[id];
+          const tree = pool[id] ??= { id, matrix, tintData: tints, windData: winds,
+            ladder, rungs, sheet, cards, bound: new THREE.Sphere() };
+          tree.previous = -1;
+          tree.stagger = .91 + tints[id * 4 + 3] * .18;
+          tree.bound.copy(bound).applyMatrix4(matrix);
+          tree.height = height * scratch.setFromMatrixColumn(matrix, 1).length();
+          trees.push(tree);
+        }
+      });
     });
   }
 
@@ -2973,11 +3015,21 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
   const clip = new THREE.Matrix4();
   const previous = new THREE.Matrix4();
   let lastHeight = 0;
-  const counts = [0, 0, 0];
+  let revision = -1;
+  // Detailed branches, reduced branches, blended view, distant silhouette.
+  const counts = sheets ? [0, 0, 0, 0] : [0, 0, 0];
+  function replant() {
+    lastHeight = -1;
+    trees.length = 0;
+    for (const b of buckets) b.ids.fill(-1);
+    for (const plant of planters) plant();
+  }
+  replant();
   function update(camera, height) {
     const view = camera.matrixWorldInverse;
     clip.multiplyMatrices(camera.projectionMatrix, view);
-    if (height === lastHeight && previous.equals(clip)) return;
+    if (height === lastHeight && previous.equals(clip) && revision === sheets?.revision) return;
+    revision = sheets?.revision;
     previous.copy(clip);
     lastHeight = height;
     frustum.setFromProjectionMatrix(clip, camera.coordinateSystem);
@@ -2995,20 +3047,28 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
       const px = tree.height * focal / Math.max(0.1, depth);
       let level = 0;
       // Refine immediately. Coarsen only once clear of the measured boundary.
-      for (let i = 1; i < tree.rungs.length; i++) {
+      const baked = tree.sheet?.ready;
+      const levels = baked ? 4 : tree.rungs.length;
+      for (let i = 1; i < levels; i++) {
         const coarsening = tree.previous >= 0 && tree.previous < i;
         const factor = coarsening ? 1 - fangornTemplates.hysteresis : 1;
-        if (px > tree.ladder[i].maxPx * factor) break;
+        const boundary = baked ? (i === 1 ? 150 : i === 2 ? 79 : 14) * tree.stagger : tree.ladder[i].maxPx;
+        if (px > boundary * factor) break;
         level = i;
       }
       tree.previous = level;
       counts[level]++;
-      const b = tree.rungs[level];
+      const b = baked && level >= 2 ? tree.cards[level - 2] : tree.rungs[level];
       const slot = b.count++;
       if (b.ids[slot] === tree.id) continue;
       b.ids[slot] = tree.id;
       b.dirty = true;
-      for (const mesh of b.meshes) mesh.setMatrixAt(slot, tree.matrix);
+      if (b.card) {
+        const m = tree.matrix.elements;
+        const horizontal = Math.hypot(m[0], m[2]);
+        b.card.write(slot, m[12], m[13], m[14], m[0] / horizontal, -m[2] / horizontal,
+          .5 * (horizontal + Math.hypot(m[8], m[10])), Math.hypot(m[4], m[5], m[6]));
+      } else b.meshes[0].setMatrixAt(slot, tree.matrix);
       const k = tree.id * 4;
       for (let i = 0; i < 4; i++) {
         b.tint.array[slot * 4 + i] = tree.tintData[k + i];
@@ -3016,10 +3076,11 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
       }
     }
     for (const b of buckets) {
+      b.card?.finish(b.count, b.dirty);
       for (const mesh of b.meshes) {
         mesh.count = b.count;
         mesh.visible = b.count > 0;
-        if (b.dirty) mesh.instanceMatrix.needsUpdate = true;
+        if (b.dirty && mesh === b.meshes[0]) mesh.instanceMatrix.needsUpdate = true;
       }
       if (b.dirty) {
         b.tint.needsUpdate = true;
@@ -3028,7 +3089,7 @@ function buildRecipeForest(species, { timeU, gustStrengthU, sunU, nightUniform, 
       }
     }
   }
-  return { root, counts, update };
+  return { root, counts, update, replant };
 }
 
 // The film sees the logging front from across the valley. Keep the exact
@@ -3075,47 +3136,8 @@ function buildDistantLoggingFront(stumps, logs, snags, cloudShadow) {
   return distant;
 }
 
-// Match muster.mjs isengardMountains. The analytic height between vertices
-// can miss the rendered face by several metres on the high ridges. Cache
-// only the vertices touched during placement, then use PlaneGeometry's split.
-function forestGroundSampler(groundYAt) {
-  const segments = 224;
-  const axis = Array.from({ length: segments + 1 }, (_, i) => {
-    const u = Math.fround(2 * i / segments - 1);
-    return Math.sign(u) * (Math.abs(u) * 0.45 + Math.abs(u) ** 2.6 * 3.5) / 3.95 * 5200;
-  });
-  const heights = new Float32Array(axis.length ** 2).fill(NaN);
-  function vertex(i, j) {
-    const k = i + j * axis.length;
-    if (Number.isNaN(heights[k])) heights[k] = groundYAt(axis[i], axis[j]);
-    return heights[k];
-  }
-  function cell(v) {
-    let lo = 0, hi = segments;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (axis[mid] <= v) lo = mid;
-      else hi = mid;
-    }
-    return lo;
-  }
-  return (x, z) => {
-    const i = cell(x), j = cell(z);
-    const dx = axis[i + 1] - axis[i], dz = axis[j + 1] - axis[j];
-    const u = (x - axis[i]) / dx, v = (z - axis[j]) / dz;
-    const east = vertex(i + 1, j), south = vertex(i, j + 1);
-    const lower = u + v <= 1;
-    const h = lower ? vertex(i, j) : vertex(i + 1, j + 1);
-    const riseX = lower ? east - h : h - south;
-    const riseZ = lower ? south - h : h - east;
-    return {
-      y: h + (lower ? u : u - 1) * riseX + (lower ? v : v - 1) * riseZ,
-      slope: Math.hypot(riseX / dx, riseZ / dz),
-    };
-  };
-}
-
 export function buildFangornForestAndStumps({
+  sheets = null,
   barkAlb = null,
   timberAlb = null,
   foliageTex = null,
@@ -3126,6 +3148,7 @@ export function buildFangornForestAndStumps({
   cloudShadowNode = null,
   getTerrainHeight = null,
   riverIsenDist = null,
+  roadX = () => 0,
 } = {}) {
   const group = new THREE.Group();
   group.name = 'FangornForestAndStumps';
@@ -3142,7 +3165,9 @@ export function buildFangornForestAndStumps({
   const activeConiferTex = buildConiferNeedleTexture();
   const activeMistTex = smokeTex || getFallbackMistTexture();
 
-  const groundYAt = (x, z) => Math.max(0.0, typeof getTerrainHeight === 'function' ? getTerrainHeight(x, z) : 0.0);
+  // The supplied sampler already includes the stretched valley triangles and
+  // the continental apron. Dry land on that apron can be below local zero.
+  const groundYAt = getTerrainHeight || (() => 0);
   const riverDistAt = (x, z) => (typeof riverIsenDist === 'function' ? riverIsenDist(x, z) : defaultRiverIsenDist(x, z));
 
   let rand = makeRng(31337);
@@ -3153,7 +3178,8 @@ export function buildFangornForestAndStumps({
   const eTmp = new THREE.Euler();
 
   // Helper to pack per-instance matrix, normalized ancient-forest tint RGB multipliers, and world-to-local wind vectors
-  const createLivingSpeciesInst = (name, height, widths, leafTex, conifer, capacity, tintPalette, flexScale) => {
+  const createLivingSpeciesInst = ({ name, height, widths, conifer }, capacity, tintPalette, flexScale) => {
+    const leafTex = conifer ? activeConiferTex : activeBroadleafTex;
     const matrices = [];
     const tintData = new Float32Array(capacity * 4);
     const windData = new Float32Array(capacity * 4);
@@ -3190,7 +3216,7 @@ export function buildFangornForestAndStumps({
     };
 
     return { addInstance, name, height, widths, leafTex, conifer, matrices, tintData, windData,
-      get count() { return matrices.length; } };
+      get count() { return matrices.length; }, get full() { return matrices.length >= capacity; } };
   };
 
   // Normalized linear RGB hue-shift multipliers (warm NZ russet-olive & ochre highland foothills on East/SE slope, dark pine on Methedras!)
@@ -3219,14 +3245,12 @@ export function buildFangornForestAndStumps({
     [1.02, 0.96, 0.68], // warm weathered russet beech
   ];
 
-  const OAK_CAP = 2660;
-  const SPRUCE_CAP = 2180;
-  const BEECH_CAP = 1960;
-  const oakBuilder = createLivingSpeciesInst('FangornOak', 17.5, [1.92, 1.82], activeBroadleafTex, false, OAK_CAP, OAK_PALETTE, 0.85);
-  const spruceBuilder = createLivingSpeciesInst('MethedrasSpruce', 23, [1.25, 1.05], activeConiferTex, true, SPRUCE_CAP, SPRUCE_PALETTE, 0.72);
-  const beechBuilder = createLivingSpeciesInst('FangornBeech', 19, [1.60, 1.49], activeBroadleafTex, false, BEECH_CAP, BEECH_PALETTE, 0.92);
-
-  const forestGround = forestGroundSampler(groundYAt);
+  // Leave some room per species. The exposure of the terrain should
+  // determine the mix, including in the last groves placed.
+  const [oak, spruce, beech] = FANGORN_SPECIES;
+  const oakBuilder = createLivingSpeciesInst(oak, 5300, OAK_PALETTE, 0.85);
+  const spruceBuilder = createLivingSpeciesInst(spruce, 4300, SPRUCE_PALETTE, 0.72);
+  const beechBuilder = createLivingSpeciesInst(beech, 4200, BEECH_PALETTE, 0.92);
 
   // Follow the Isen around the logging front. The long bends leave bays
   // of open ground, with smaller scallops where the last groves break up.
@@ -3251,103 +3275,77 @@ export function buildFangornForestAndStumps({
     return false;
   };
 
-  // Keep Great Dam masonry, full 1.55km Alpine Reservoir lake basin, and the steep misty
-  // NE Dam canyon gorge & dark rocky flank slopes 100% clear of stray/clipping trees!
+  // Exclude trees and stumps from the full watercourse, including the upper bends.
   const isInDamOrReservoir = (x, z, ty, slope = 0.0) => {
-    const dx = x - DAM_ORIGIN.x;
-    const dz = z - DAM_ORIGIN.z;
-    const along = dx * DAM_SIN + dz * DAM_COS;
-    const across = dx * DAM_COS - dz * DAM_SIN;
-    if (along > -1660.0 && along < 115.0 && Math.abs(across) < 380.0) {
-      if (along < 25.0 && ty < RESERVOIR_WORLD_Y + 5.0) return true;
-      if (Math.abs(across) < 118.0 && along > -40.0 && along < 95.0) return true;
+    const { along, across } = damFrame(x, z);
+    if (along < 25 && along >= -HEADWATER_M) {
+      const { center, halfWidth, waterY } = upstreamProfile(-along);
+      const bank = Math.abs(across - center) - halfWidth;
+      if (bank < 12 || (bank < 75 && ty < waterY + 5)) return true;
     }
     // Keep the entire NE Dam canyon gorge & immediate rocky flanks (x ~ 350..850, z ~ -800..-120) barren basalt cliff
     if (along > -260.0 && along < 460.0 && Math.abs(across) < 250.0) return true;
     // Keep high/steep misty NE mountain flanks surrounding the Dam clear of stray clumps
-    if (Math.hypot(dx, dz) < 560.0 && (ty > 55.0 || slope > 0.30)) return true;
+    if (Math.hypot(along, across) < 560.0 && (ty > 55.0 || slope > 0.30)) return true;
     return false;
   };
 
   const livingCount = () => oakBuilder.count + spruceBuilder.count + beechBuilder.count;
-  const TOTAL_LIVING = OAK_CAP + SPRUCE_CAP + BEECH_CAP; // 6,800 living trees
+  const INNER_LIVING = 6800;
 
-  // Allow crowns to overlap, but leave room between root flares.
+  // Allow crowns to overlap but separate trunk bases, even across neighbouring
+  // groves and at the edge where old stumps and slash meet standing timber.
   const spacing = 4;
   const roots = new Map();
+  const rootCell = (x, z) => Math.floor(x / spacing) + 2048 * Math.floor(z / spacing);
+  function nearRoot(x, z, radius) {
+    const cell = rootCell(x, z);
+    for (let row = -1; row <= 1; row++) {
+      for (let col = -1; col <= 1; col++) {
+        const nearby = roots.get(cell + row * 2048 + col);
+        if (nearby?.some(([px, pz]) => (x - px) ** 2 + (z - pz) ** 2 < radius ** 2)) return true;
+      }
+    }
+    return false;
+  }
   const tryPlaceLivingTree = (x, z, groveBias = null) => {
     const inEastFangorn = x > 580;
     const edge = inEastFangorn ? forestEdge(z) : 0;
     const rad = Math.hypot(x, z);
     const fringe = noise2(x / 170, z / 170) + 0.4 * noise2(x / 52, z / 52);
-    if (rad > 2220 + 85 * fringe || isInFangornCameraWindow(x, z)) return false;
+    if (rad >= FANGORN_REACH_M || isInFangornCameraWindow(x, z)) return false;
     if (inEastFangorn) {
       if (x < edge || rad < 777 + 36 * fringe) return false;
       if (z > 360 && x < 625 && rad < 1120) return false;
     } else if (z > 0 || rad < 960) return false;
-    if (z > 570 && Math.abs(x) < 28) return false;
-    const cell = Math.floor(x / spacing) + 2048 * Math.floor(z / spacing);
-    for (let row = -1; row <= 1; row++) {
-      for (let col = -1; col <= 1; col++) {
-        const nearby = roots.get(cell + row * 2048 + col);
-        if (nearby?.some(([px, pz]) => (x - px) ** 2 + (z - pz) ** 2 < spacing ** 2)) return false;
-      }
-    }
-    if (riverDistAt(x, z) < 70) return false;
+    if (z > 565 && Math.abs(x - roadX(z)) < 28) return false;
+    if (nearRoot(x, z, spacing) || riverDistAt(x, z) < 70) return false;
 
-    const { y: ty, slope } = forestGround(x, z);
+    const ty = groundYAt(x, z);
     const treeLine = inEastFangorn ? 390 + 49 * fringe : 148;
-    if (ty >= treeLine || slope > 0.58 || isInDamOrReservoir(x, z, ty, slope)) return false;
-    // Thin out across exposed rock without tracing a single contour.
+    if (!Number.isFinite(ty) || ty >= treeLine) return false;
+    // Across a root plate, reject exposed rock without following a single
+    // contour. Use the actual surface for the anchor, even at a mesh seam.
+    const slope = Math.hypot(
+      groundYAt(x + 4, z) - groundYAt(x - 4, z),
+      groundYAt(x, z + 4) - groundYAt(x, z - 4),
+    ) / 8;
+    if (slope > 0.58 || isInDamOrReservoir(x, z, ty, slope)) return false;
     if (rand() < 0.8 * ramp(ty, treeLine - 70, treeLine) + 0.55 * ramp(slope, 0.38, 0.58)) return false;
 
-    // Keep the original local cliff veto as well as the rendered face test.
-    const localSlope = Math.hypot(
-      groundYAt(x + 10, z) - groundYAt(x - 10, z),
-      groundYAt(x, z + 10) - groundYAt(x, z - 10),
-    ) / 20;
-    if (localSlope > 0.58) return false;
-
-    // Exclude ALL living broadleaf deciduous trees (oak/beech) from the NE Dam canyon gorge,
-    // dark misty northern/NE rocky mountain flanks (z < -120 && x < 860), and steep/high slopes near the Dam!
-    const distToDam = Math.hypot(x - DAM_ORIGIN.x, z - DAM_ORIGIN.z);
-    const forbidBroadleaf = ty > 245 || (z < -120.0 && x < 860.0)
-      || (distToDam < 720.0 && (ty > 55.0 || slope > 0.30))
-      || (z < 0.0 && ty > 55.0)
-      || (slope > 0.42 && ty > 48.0);
-
-    // Natural ecological elevation zoning blended with ancient grove species cohesion:
-    // Higher rocky foothills (ty > 40m) & northern/NW mountain slopes favor Methedras Spruce;
-    // East/SE Fangorn woodland & foothills favor Ancient Oak & Twisted Beech with mountain spruce higher up!
-    const coniferAffinity = clamp01(
-      (ty - 50.0) / 175.0
-      + (z < 0 || !inEastFangorn ? 0.28 : 0.0)
-      + (groveBias === 'spruce' ? 0.42 : (groveBias === 'oak' || groveBias === 'beech' ? -0.24 : 0.0))
-      + noise2(x * 0.0025, z * 0.0025) * 0.30,
-    );
-    const roll = rand();
-    let target = null;
-    if (forbidBroadleaf) {
-      // Strictly dark alpine spruce on misty northern/steep/high flanks — NEVER bright-green oak/beech clumps!
-      if (spruceBuilder.count < SPRUCE_CAP) {
-        target = 'spruce';
-      } else {
-        return false;
-      }
-    } else if (roll < coniferAffinity * 0.80 && spruceBuilder.count < SPRUCE_CAP) {
-      target = 'spruce';
-    } else if (groveBias === 'beech' && roll < 0.72 && beechBuilder.count < BEECH_CAP) {
-      target = 'beech';
-    } else if (roll < 0.62 && oakBuilder.count < OAK_CAP) {
-      target = 'oak';
-    } else if (beechBuilder.count < BEECH_CAP) {
-      target = 'beech';
-    } else if (oakBuilder.count < OAK_CAP) {
-      target = 'oak';
-    } else if (spruceBuilder.count < SPRUCE_CAP) {
-      target = 'spruce';
-    }
-    if (!target) return false;
+    // Rocky shelves above the dam carry firs. Away from the gorge, oak and
+    // beech follow the low saddles north as well as south of the tower.
+    const damDistance = Math.hypot(x - DAM_ORIGIN.x, z - DAM_ORIGIN.z);
+    const exposure = 0.75 * ramp(ty, 85, 245) + 0.42 * ramp(slope, 0.24, 0.45)
+      + 0.5 * (1 - ramp(damDistance, 580, 1020));
+    const coniferAffinity = clamp01(0.08 + exposure + 0.24 * noise2(x / 370, z / 370)
+      + (groveBias === 'spruce' ? 0.36 : -0.11));
+    const alpine = !inEastFangorn || ty > 245 + 20 * fringe
+      || (damDistance < 720 && (ty > 55 || slope > 0.30));
+    const species = alpine || rand() < coniferAffinity ? spruceBuilder
+      : rand() < (groveBias === 'beech' ? 0.69 : 0.19) ? beechBuilder : oakBuilder;
+    if (species.full) return false;
+    const cell = rootCell(x, z);
     if (!roots.has(cell)) roots.set(cell, []);
     roots.get(cell).push([x, z]);
 
@@ -3363,11 +3361,11 @@ export function buildFangornForestAndStumps({
       ? lerp(0.90, 1.14, smooth((x - edge) / 240.0))
       : 1.04;
 
-    if (target === 'spruce') {
+    if (species === spruceBuilder) {
       const sc = (0.94 + rand() * 0.90) * edgeFactor; // ~20m..40m tall dark Methedras spruces
       return spruceBuilder.addInstance(x, seatY, z, sc * (0.88 + rand() * 0.28), sc * (0.92 + rand() * 0.32), sc * (0.88 + rand() * 0.28), yaw, pitch, rollAng, tintIdx);
     }
-    if (target === 'oak') {
+    if (species === oakBuilder) {
       const sc = (0.98 + rand() * 0.92) * edgeFactor; // ~17m..34m tall ancient gnarled Fangorn oaks
       return oakBuilder.addInstance(x, seatY, z, sc * (0.94 + rand() * 0.32), sc * (0.86 + rand() * 0.34), sc * (0.94 + rand() * 0.32), yaw, pitch, rollAng, tintIdx);
     }
@@ -3380,22 +3378,10 @@ export function buildFangornForestAndStumps({
   const belt = (points) => new THREE.CatmullRomCurve3(
     points.map(([x, z, width]) => new THREE.Vector3(x, width, z)),
   );
-  const northeast = belt([
-    [935, 240, 120], [1140, 8, 155], [1370, -245, 170],
-    [1530, -485, 130], [1830, -610, 85],
-  ]);
-  const eastPass = belt([
-    [905, 730, 140], [1150, 540, 210], [1370, 270, 235],
-    [1620, 160, 210], [1820, 320, 105], [1950, 535, 55],
-  ]);
-  const southSpur = belt([
-    [825, 1010, 155], [965, 1270, 155], [1120, 1490, 175],
-    [1360, 1570, 130], [1500, 1450, 75],
-  ]);
-  const valley = belt([
-    [815, 1920, 110], [800, 1530, 155], [835, 1130, 175],
-    [1040, 885, 225], [1340, 920, 200], [1650, 960, 140], [1960, 850, 65],
-  ]);
+  const northeast = belt(FANGORN_BELTS.northeast);
+  const eastPass = belt(FANGORN_BELTS.eastPass);
+  const southSpur = belt(FANGORN_BELTS.southSpur);
+  const valley = belt(FANGORN_BELTS.valley);
 
   function plantGroves(path, target, bias) {
     const center = new THREE.Vector3(), tangent = new THREE.Vector3();
@@ -3404,6 +3390,10 @@ export function buildFangornForestAndStumps({
       const t = path === northeast ? rand() ** 0.75 : rand();
       path.getPoint(t, center);
       path.getTangent(t, tangent);
+      // Width lives in the unused Y coordinate, so only XZ contributes
+      // to the longitudinal direction and the spacing of the canopy.
+      tangent.y = 0;
+      tangent.normalize();
       const offset = (rand() + rand() - 1) * center.y;
       const gx = center.x - tangent.z * offset;
       const gz = center.z + tangent.x * offset;
@@ -3435,26 +3425,31 @@ export function buildFangornForestAndStumps({
   plantGroves(valley, 4150);
 
   // Lower mixed woods knit the uphill groves together along the saddle.
-  const shoulder = belt([
-    [880, 260, 180], [1120, 170, 220], [1390, 100, 190],
-    [1480, -65, 175], [1570, -270, 115],
-  ]);
+  const shoulder = belt(FANGORN_BELTS.shoulder);
   plantGroves(shoulder, 5080);
 
   // Stagger clumps and individual trees along the winding east bank.
-  const bank = belt([
-    [810, 1700, 95], [815, 1350, 165], [815, 945, 125],
-    [775, 640, 120], [840, 380, 105], [940, 165, 125], [1120, 60, 70],
-  ]);
+  const bank = belt(FANGORN_BELTS.bank);
   plantGroves(bank, 6050);
-  for (let i = 0; i < TOTAL_LIVING * 4 && livingCount() < TOTAL_LIVING; i++) {
+  for (let i = 0; i < INNER_LIVING * 4 && livingCount() < INNER_LIVING; i++) {
     const z = 95 + rand() * 1710;
     const x = forestEdge(z) + rand() ** 1.4 * (345 + 115 * noise2(5, z / 185));
     tryPlaceLivingTree(x, z);
   }
 
+  // Continue past the first crest into the lower eastern valley. Two arms
+  // skirt the exposed stone, rejoining in the old growth beyond the ridge.
+  // Using separate groves keeps the high, bare centre and the pass to Rohan
+  // clear, even when approaching from above.
+  const saddle = belt(FANGORN_BELTS.saddle);
+  const shelf = belt(FANGORN_BELTS.shelf);
+  const oldGrowth = belt(FANGORN_BELTS.oldGrowth);
+  plantGroves(saddle, INNER_LIVING + 1250);
+  plantGroves(shelf, INNER_LIVING + 2350);
+  plantGroves(oldGrowth, INNER_LIVING + 4200);
+
   const living = buildRecipeForest([oakBuilder, beechBuilder, spruceBuilder], {
-    timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex,
+    sheets, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex,
   });
   group.add(living.root);
   group.userData.updateLod = living.update;
@@ -3481,7 +3476,7 @@ export function buildFangornForestAndStumps({
   const withTussock = mix(weatheredTimber, tussockCol, rootTussock.mul(0.54));
   charredMat.colorNode = mix(withTussock, color(0x7c6a4d), cutFace.mul(0.62)).mul(cShad);
 
-  // Preserve the original logging layout independently of grove rejection counts.
+  // Seed the logging front independently of grove rejection counts.
   rand = makeRng(2042699118);
   // Helper to sample devastated clear-cut coordinates:
   //  - Hero Fangorn Logging Front right in view of Fangorn camera [760, 74, 960] -> [120, 26, 180] (x = 420..625, z = 480..960)
@@ -3525,8 +3520,9 @@ export function buildFangornForestAndStumps({
   for (let i = 0; i < STUMP_CAP * 6 && stPlaced < STUMP_CAP; i++) {
     const [x, z, rad] = sampleDevastationXZ(0.46, 0.42, 1620.0);
     if (rad < 588.0 || rad > 1850.0) continue;
-    if (z > 565 && Math.abs(x) < 22) continue;
-    if (riverDistAt(x, z) < 42) continue;
+    if (z > 565 && Math.abs(x - roadX(z)) < 22) continue;
+    // Keep even the widest downstream reach clear of felled wood.
+    if (riverDistAt(x, z) < 58 || nearRoot(x, z, 3)) continue;
     const ty = groundYAt(x, z);
     if (ty > 102 || isInDamOrReservoir(x, z, ty)) continue;
     const slope = Math.hypot(groundYAt(x + 8, z) - groundYAt(x - 8, z), groundYAt(x, z + 8) - groundYAt(x, z - 8)) / 16.0;
@@ -3552,22 +3548,27 @@ export function buildFangornForestAndStumps({
   for (let i = 0; i < LOG_CAP * 6 && lgPlaced < LOG_CAP; i++) {
     const [x, z, rad] = sampleDevastationXZ(0.42, 0.46, 1560.0);
     if (rad < 588.0 || rad > 1800.0) continue;
-    if (z > 565 && Math.abs(x) < 24) continue;
-    if (riverDistAt(x, z) < 44) continue;
+    if (z > 565 && Math.abs(x - roadX(z)) < 24) continue;
+    if (riverDistAt(x, z) < 67 || nearRoot(x, z, 3)) continue;
     const ty = groundYAt(x, z);
     if (ty > 92 || isInDamOrReservoir(x, z, ty)) continue;
     const yaw = rand() * Math.PI * 2;
-    const dx = Math.cos(yaw) * 5.2;
-    const dz = Math.sin(yaw) * 5.2;
+    // A positive Three.js yaw sends local +X towards -Z. Fit the trunk
+    // along that axis at its scaled length to avoid cantilevered logs.
+    const sc = 0.78 + rand() * 0.78;
+    const half = 6.5 * sc;
+    const dx = Math.cos(yaw) * half;
+    const dz = -Math.sin(yaw) * half;
+    if (nearRoot(x + dx, z + dz, 3) || nearRoot(x - dx, z - dz, 3)
+      || nearRoot(x + dx * .5, z + dz * .5, 3) || nearRoot(x - dx * .5, z - dz * .5, 3)) continue;
     const tyF = groundYAt(x + dx, z + dz);
     const tyB = groundYAt(x - dx, z - dz);
-    const pitch = Math.atan2(tyF - tyB, 10.4);
-    if (Math.abs(pitch) > 0.44) continue;
-
-    const sc = 0.78 + rand() * 0.78;
+    const pitch = Math.atan2(tyF - tyB, 2 * half);
+    const mid = (tyF + tyB) * .5;
+    if (Math.abs(pitch) > 0.44 || Math.abs(ty - mid) > .4) continue;
     eTmp.set(0, yaw, pitch, 'YXZ');
     qTmp.setFromEuler(eTmp);
-    const seatY = Math.min(ty, (tyF + tyB) * 0.5) - 0.35;
+    const seatY = Math.min(ty, mid) - 0.20;
     vPos.set(x, seatY, z);
     vSc.set(sc, sc * (0.88 + rand() * 0.35), sc * (0.88 + rand() * 0.35));
     logInst.setMatrixAt(lgPlaced++, mTmp.compose(vPos, qTmp, vSc));
@@ -3589,8 +3590,8 @@ export function buildFangornForestAndStumps({
   for (let i = 0; i < SNAG_CAP * 7 && snPlaced < SNAG_CAP; i++) {
     const [x, z, rad] = sampleDevastationXZ(0.46, 0.42, 1580.0);
     if (rad < 602.0 || rad > 1820.0) continue;
-    if (z > 565 && Math.abs(x) < 26) continue;
-    if (riverDistAt(x, z) < 44) continue;
+    if (z > 565 && Math.abs(x - roadX(z)) < 26) continue;
+    if (riverDistAt(x, z) < 58 || nearRoot(x, z, 3)) continue;
     const ty = groundYAt(x, z);
     if (ty > 108 || isInDamOrReservoir(x, z, ty)) continue;
     const slope = Math.hypot(groundYAt(x + 8, z) - groundYAt(x - 8, z), groundYAt(x, z + 8) - groundYAt(x, z - 8)) / 16.0;

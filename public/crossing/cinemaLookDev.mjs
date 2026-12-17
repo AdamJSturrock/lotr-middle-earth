@@ -417,11 +417,10 @@ function isSarumanStaffOrb(mesh, mat) {
 }
 
 /**
- * Scale Saruman's crystal staff orb geometry cleanly in-place around its bounding-box
- * centroid so both SkinnedMesh (`Object_4` in saruman.glb) and static meshes shrink
- * proportionally inside the iron staff prongs without drifting off-pivot.
+ * Scale about the bind-space centre so the stone stays seated through a
+ * wrist turn. Only the fitted prop has an oval stone.
  */
-function scaleStaffOrbGeometry(mesh, factor = 0.72) {
+function scaleStaffOrbGeometry(mesh, factor, vertical = factor) {
   if (!mesh || !mesh.geometry || mesh.userData?._staffOrbScaled) return;
   const srcGeo = mesh.geometry;
   const srcPos = srcGeo.attributes?.position;
@@ -432,17 +431,10 @@ function scaleStaffOrbGeometry(mesh, factor = 0.72) {
   const center = new THREE.Vector3();
   geo.boundingBox.getCenter(center);
 
-  const gp = geo.attributes.position;
-  for (let i = 0; i < gp.count; i++) {
-    gp.setXYZ(
-      i,
-      center.x + (gp.getX(i) - center.x) * factor,
-      center.y + (gp.getY(i) - center.y) * factor,
-      center.z + (gp.getZ(i) - center.z) * factor,
-    );
-  }
-  gp.needsUpdate = true;
-  geo.computeBoundingBox();
+  // Transform the normals as well so the reflections follow the oval.
+  const fit = new THREE.Matrix4().makeScale(factor, vertical, factor);
+  fit.setPosition(center.x * (1 - factor), center.y * (1 - vertical), center.z * (1 - factor));
+  geo.applyMatrix4(fit);
   geo.computeBoundingSphere();
   mesh.geometry = geo;
   mesh.userData = { ...mesh.userData, _staffOrbScaled: true };
@@ -506,14 +498,15 @@ function costumeMaterial(mat, ivory, fabricMap, fabricNormal) {
   const thread = ivory ? smoothstep(0.17, 0.51, grain) : smoothstep(0.002, 0.021, grain);
   if (fabricNormal) {
     const fold = mat.normalMap ? texture(mat.normalMap).rgb : vec3(0.5, 0.5, 1);
-    const yarn = texture(fabricNormal, tile).xy.sub(0.5).mul(cloth).mul(ivory ? 0.54 : 0.96);
-    const xy = fold.xy.sub(0.5).mul(mix(float(0.7), float(1.06), cloth)).add(yarn).add(0.5);
+    const yarn = texture(fabricNormal, tile).xy.sub(0.5).mul(cloth).mul(ivory ? 0.38 : 0.96);
+    const xy = fold.xy.sub(0.5).mul(mix(float(0.7), float(ivory ? 0.72 : 1.06), cloth)).add(yarn).add(0.5);
     const detail = THREE.TSL.normalMap(vec3(xy, fold.z));
     if (ivory) {
-      // The back's long pleats carry near-horizontal normals at each
-      // seam. Blend in the broader curve of the cloak between the arms.
+      // Give the long back pleats a common curvature. Keep the sleeves
+      // free to rotate out of this frame when the arms rise.
       const back = smoothstep(0.075, 0.145, p.z.negate())
-        .mul(float(1).sub(smoothstep(1.04, 1.45, p.y)));
+        .mul(float(1).sub(smoothstep(1.04, 1.45, p.y)))
+        .mul(float(1).sub(smoothstep(0.15, 0.26, THREE.TSL.abs(p.x))));
       const curve = THREE.TSL.modelViewMatrix.mul(vec4(p.x.mul(2.1), 0.05, -1, 0)).xyz;
       next.normalNode = normalize(mix(detail, normalize(curve), back.mul(0.46)));
     } else {
@@ -524,11 +517,16 @@ function costumeMaterial(mat, ivory, fabricMap, fabricNormal) {
 
   let fabric, trim, sheen;
   if (ivory) {
-    // Remove the baked yellow cast without losing the seam shadows. Allow
-    // the raised threads at the collar and sash to catch a narrower highlight.
-    const weave = mix(vec3(lum), base, float(0.32)).mul(vec3(1.03, 1.04, 1.065));
-    const foldLift = float(1).sub(smoothstep(0.05, 0.49, lum)).mul(0.15);
-    fabric = weave.mul(foldLift.add(mix(float(0.88), float(1.12), thread)));
+    // The stock atlas bakes near-black lighting into the undersides of
+    // the folded sleeves. Recover a diffuse linen colour there, retaining
+    // contrast in the embroidery and leaving the boots and hands alone.
+    const side = smoothstep(0.105, 0.23, THREE.TSL.abs(p.x));
+    const back = float(1).sub(smoothstep(-0.09, 0.075, p.z));
+    const panel = max(back, side).mul(smoothstep(0.09, 0.24, p.y));
+    const ambient = smoothstep(0.012, 0.53, lum).oneMinus();
+    const lift = ambient.mul(panel.mul(0.15).add(0.036)).mul(smoothstep(0.07, 0.14, p.y));
+    const weave = mix(vec3(lum), base, float(0.24)).add(lift).mul(vec3(1.06, 1.04, 1.015));
+    fabric = weave.mul(mix(float(0.93), float(1.07), thread));
     const lapel = smoothstep(1.14, 1.46, p.y).mul(smoothstep(0.036, 0.085, p.z));
     const sash = float(1).sub(smoothstep(0.035, 0.060, THREE.TSL.abs(p.y.sub(1.105))));
     trim = max(lapel, sash).mul(thread).mul(cloth);
@@ -560,23 +558,87 @@ function costumeMaterial(mat, ivory, fabricMap, fabricNormal) {
   return next;
 }
 
-// Turn the four flutes around the grip axis so the near rib frames the
-// crystal instead of dividing it in two. Shorten only the tips above the
-// stone, keeping the socket, wrist and skin weights exactly where they were.
+// The rigid staff and its stone are skinned to the same hand. Reshape
+// only the existing four flutes in bind space, preserving the central
+// spindle, bevel seams, shaft, UVs and weights. Dimensions in millimetres:
+// source height, fitted height, inside radius, outside radius, half-width.
+const crownProfile = [
+  [1526, 1526, 11.5, 15.5, 3.4],
+  [1559, 1551, 10,   21,   4],
+  [1580, 1568,  9,   24,   4],
+  [1590, 1578,  9,   26,   4],
+  [1602, 1588,  8,   29,   4.5],
+  [1625, 1604,  8,   36,   5],
+  [1633, 1610,  8,   30,   4.7],
+  [1641, 1616,  8,   26,   4.4],
+  [1656, 1630,  8,   21,   4.2],
+  [1674, 1645,  7,   19,   4.2],
+  [1689, 1657,  7,   20,   4.4],
+  [1705, 1668,  7,   24,   4.8],
+  [1713, 1673,  7,   28,   5],
+  [1721, 1678,  7,   34,   5.2],
+  [1730, 1683,  7,   43,   5.6],
+  [1738, 1688,  7,   53,   6],
+  [1745, 1702,  7,   54,   6],
+  [1752, 1715,  9,   55,   6],
+  [1759, 1728, 24,   56,   5.8],
+  [1767, 1741, 31,   57,   5.5],
+  [1775, 1755, 33.3, 58,   5.2],
+  [1783, 1768, 34,   59,   5],
+  [1800, 1791, 39,   61,   4.4],
+  [1842, 1833, 52,   64,   2.8],
+  [1886, 1874, 66,   67,   0.55],
+];
+
 function shapeStaffCrown(mesh) {
   if (mesh.userData.crownShaped) return;
   const geo = mesh.geometry.clone();
   geo.computeBoundingBox();
   const axis = geo.boundingBox.getCenter(new THREE.Vector3());
   const pos = geo.attributes.position;
+  const rings = new Map();
+  const base = Math.PI / 15; // exported flute centres are 12° from +Z
+  const quarter = Math.PI / 2;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    if (y < 1.52) continue;
+    if (y < 1.525) continue;
     const x = pos.getX(i) - axis.x, z = pos.getZ(i) - axis.z;
-    const angle = -0.55 * THREE.MathUtils.smoothstep(y, 1.52, 1.67);
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const tip = Math.max(0, y - 1.78);
-    pos.setXYZ(i, axis.x + x * c - z * s, y - tip * 0.34, axis.z + x * s + z * c);
+    const sector = Math.round((Math.atan2(x, z) - base) / quarter);
+    const angle = base + quarter * sector;
+    const radial = x * Math.sin(angle) + z * Math.cos(angle);
+    const tangent = x * Math.cos(angle) - z * Math.sin(angle);
+    let ring = rings.get(y);
+    if (!ring) {
+      ring = { inner: Infinity, outer: 0, width: 0, points: [] };
+      rings.set(y, ring);
+    }
+    ring.inner = Math.min(ring.inner, radial);
+    ring.outer = Math.max(ring.outer, radial);
+    ring.width = Math.max(ring.width, Math.abs(tangent));
+    ring.points.push({ i, sector, radial, tangent });
+  }
+  for (const [y, ring] of rings) {
+    // Full circular sections belong to the spindle or the shaft collar.
+    if (ring.width > ring.inner * 0.4 || ring.outer <= ring.inner || !ring.width) continue;
+    let k = 1;
+    while (k < crownProfile.length - 1 && crownProfile[k][0] < y * 1000) k++;
+    const a = crownProfile[k - 1], b = crownProfile[k];
+    const t = THREE.MathUtils.clamp((y * 1000 - a[0]) / (b[0] - a[0]), 0, 1);
+    const sample = j => THREE.MathUtils.lerp(a[j], b[j], t) / 1000;
+    const height = sample(1), inner = sample(2), outer = sample(3), width = sample(4);
+    for (const { i, sector, radial, tangent } of ring.points) {
+      // Turn the four panels together so the nearest bevel crosses
+      // off-centre on the stone even in the view over the shoulder.
+      const angle = quarter * sector + 0.48;
+      const across = (radial - ring.inner) / (ring.outer - ring.inner);
+      const r = THREE.MathUtils.lerp(inner, outer, across);
+      // The exported outer bevel is narrower than a pixel in the
+      // balcony close-up. Widen it to carry an unbroken reflection.
+      const bevel = 1 + THREE.MathUtils.smoothstep(across, 0.87, 1) * 1.7;
+      const u = tangent * width / ring.width * bevel;
+      pos.setXYZ(i, axis.x + r * Math.sin(angle) + u * Math.cos(angle), height,
+        axis.z + r * Math.cos(angle) - u * Math.sin(angle));
+    }
   }
   geo.computeVertexNormals();
   geo.computeBoundingBox();
@@ -613,10 +675,10 @@ export function upgradeStaffAndCandle(root, isSaruman, { robeAlb, robeNrm, velve
       if (isSarumanStaffOrb(mesh, mat)) {
         const next = toPhysicalNodeMaterial(mat);
         next.name = matName || 'Saruman_StaffOrb';
-        next.roughness = 0.21;
+        next.roughness = 0.22;
         next.metalness = 0;
-        next.clearcoat = 0.55;
-        next.clearcoatRoughness = 0.085;
+        next.clearcoat = 0.48;
+        next.clearcoatRoughness = 0.13;
         next.ior = 1.48;
         next.envMapIntensity = 0.82;
 
@@ -626,15 +688,21 @@ export function upgradeStaffAndCandle(root, isSaruman, { robeAlb, robeNrm, velve
         const N = normalize(normalWorld);
         const V = normalize(cameraPosition.sub(positionWorld));
         const nv = clamp(dot(N, V), 0, 1);
-        const strata = vec3(positionGeometry.x, positionGeometry.y.mul(4.2)
-          .add(positionGeometry.z.mul(0.8)), positionGeometry.z);
-        const veil = smoothstep(-0.35, 0.38, mx_noise_float(strata.mul(28)));
-        const sky = smoothstep(-0.66, 0.72, N.y.add(veil.mul(0.20)));
-        const pearl = mix(color(0x80929b), color(0xd2dcd9), sky);
-        next.colorNode = pearl.mul(mix(float(0.80), float(1.06), veil));
+        const strata = positionGeometry.mul(vec3(57, 74, 57));
+        const veil = smoothstep(-0.44, 0.46, mx_noise_float(strata)
+          .add(mx_noise_float(strata.mul(3.6)).mul(0.4)));
+        const sky = smoothstep(-0.86, 0.82, N.y.add(veil.mul(0.11)));
+        const pearl = mix(color(0x657982), color(0xcedde1), sky);
+        // Folded mineral inclusions across the lower half of the oval.
+        // Follow bind space so the pattern turns with the hand.
+        const band = positionGeometry.y.sub(1.745).sub(positionGeometry.x.add(0.195).mul(0.22))
+          .add(positionGeometry.z.sub(0.185).mul(0.11)).add(veil.sub(0.5).mul(0.006));
+        const vein = smoothstep(0.0006, 0.0038, band.abs()).oneMinus()
+          .add(smoothstep(0.0003, 0.0018, band.add(0.006).abs()).oneMinus().mul(0.64));
+        next.colorNode = pearl.mul(mix(float(0.91), float(1.01), veil)).mul(vein.mul(-0.32).add(1));
         const daylight = nightU ? mix(float(1), float(0.18), nightU) : float(1);
-        const scatter = mix(float(0.055), float(0.20), nv).mul(daylight);
-        next.emissiveNode = pearl.mul(scatter).mul(veil.mul(0.3).add(0.82));
+        const scatter = mix(float(0.05), float(0.15), nv).mul(daylight);
+        next.emissiveNode = pearl.mul(scatter).mul(veil.mul(0.12).add(0.92));
 
         upgraded.set(mat, next);
         staffOrbMats.push(next);
@@ -652,15 +720,42 @@ export function upgradeStaffAndCandle(root, isSaruman, { robeAlb, robeNrm, velve
         // The outer ridges take a polished highlight. Leave the fluted
         // recesses dark instead of tracing a luminous contour around the prop.
         const radius = length(positionGeometry.xz.sub(vec2(-0.195, 0.185)));
-        const edge = smoothstep(0.019, 0.036, radius);
-        const patina = mx_noise_float(positionGeometry.mul(vec3(110, 35, 110)));
-        next.colorNode = mix(color(0x181c1e), color(0x444c50), edge)
-          .mul(patina.mul(0.20).add(1));
-        next.roughnessNode = mix(float(0.34), float(0.21), edge).add(patina.mul(0.055));
-        next.metalness = 0.65;
-        next.clearcoat = 0.34;
-        next.clearcoatRoughness = 0.21;
-        next.envMapIntensity = 1.16;
+        const edge = smoothstep(0.017, 0.030, radius);
+        const ridge = smoothstep(0.050, 0.058, radius);
+        // The prop has no UVs. Form a surface gradient from the two scales
+        // of hammering in bind space. Keep the raised bevels polished and
+        // filter out the fine relief when the camera pulls away.
+        const { positionView, normalView, cross, dFdx, dFdy, fwidth } = THREE.TSL;
+        const dx = dFdx(positionView), dy = dFdy(positionView);
+        const u = cross(dy, normalView), v = cross(normalView, dx);
+        const detail = smoothstep(0.0006, 0.0035, length(fwidth(positionGeometry))).oneMinus();
+        const patina = mx_noise_float(positionGeometry.mul(vec3(180, 95, 180)))
+          .add(mx_noise_float(positionGeometry.mul(610)).mul(detail).mul(0.68));
+        const relief = edge.mul(ridge.oneMinus()).mul(detail).mul(0.00012);
+        const gradient = u.mul(dFdx(patina)).add(v.mul(dFdy(patina)));
+        const area = dot(dx, u);
+        next.normalNode = normalize(normalView.sub(gradient.mul(relief).mul(area.sign())
+          .div(max(area.abs(), 1e-10))));
+        next.colorNode = mix(color(0x18191c), color(0x344247), edge)
+          .mul(patina.mul(0.32).add(1)).mul(ridge.mul(0.26).add(1));
+        next.roughnessNode = clamp(mix(float(0.31), float(0.32), edge)
+          .sub(ridge.mul(0.045)).add(patina.mul(0.09)), 0.23, 0.48);
+        next.metalness = 0.62;
+        next.clearcoat = 0.31;
+        next.clearcoatRoughness = 0.23;
+        next.envMapIntensity = 1.43;
+        // Narrow facets can reflect only the black floor in the chamber.
+        // Approximate the broad opening with a dim, view-dependent sky
+        // reflection. Keep this off the shaft and fade it at night.
+        const N = normalize(normalWorld);
+        const V = normalize(cameraPosition.sub(positionWorld));
+        const skyY = dot(N, V).mul(2).mul(N.y).sub(V.y);
+        const sky = smoothstep(-0.42, 0.46, skyY).mul(0.65).add(0.35);
+        const daylight = nightU ? mix(float(1), float(0.08), nightU) : float(1);
+        const grazing = pow(dot(N, V).abs().oneMinus().clamp(0, 1), 4);
+        const sheen = ridge.mul(0.38).add(0.55).add(grazing.mul(2.5));
+        next.emissiveNode = vec3(0.025, 0.036, 0.041).mul(edge).mul(sky).mul(daylight)
+          .mul(sheen).mul(patina.mul(0.29).add(1));
         upgraded.set(mat, next);
         staffMetalMats.push(next);
         return next;
@@ -729,6 +824,7 @@ export function upgradeStaffAndCandle(root, isSaruman, { robeAlb, robeNrm, velve
   root.traverse((o) => {
     if (!o.isMesh) return;
     if (isSaruman && o.name === 'Saruman_Staff') shapeStaffCrown(o);
+    if (isSaruman && o.name === 'Saruman_StaffOrb') scaleStaffOrbGeometry(o, 1.34, 1.56);
     if (isSaruman && /^object_10$/i.test(o.name || '')) {
       slenderizeStaffProngs(o, 0.54);
     }

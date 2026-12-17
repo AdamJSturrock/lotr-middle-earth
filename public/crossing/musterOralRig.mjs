@@ -11,6 +11,7 @@ export function bindOralRig(root, isSaruman) {
   // The exposed enamel is back-facing on both GLBs. DoubleSide already handles
   // its normals. Keep the existing diffuse tint, lip occlusion and tooth gaps.
   // A floor on shaded output leaves brighter lighting and highlights alone.
+  const fitted = root.getObjectByName('Tripo_' + prefix + '_Head')?.geometry?.userData?.castFitted;
   const opening = uniform(0);
   const frontZ = isSaruman ? 0.0985 : 0.11845;
   const depthFade = smoothstep(frontZ - 0.032, frontZ, positionGeometry.z);
@@ -21,14 +22,15 @@ export function bindOralRig(root, isSaruman) {
     let floor;
     switch (original.name) {
       case prefix + '_Teeth_Mat_TSL':
-        floor = diffuseColor.rgb.mul(0.44).min(0.065);
+        floor = fitted ? diffuseColor.rgb.mul(depthFade.mul(0.54).add(0.55)).min(0.148)
+          : diffuseColor.rgb.mul(depthFade.mul(0.34).add(0.48)).min(0.095);
         break;
       case prefix + '_OralCavity_Mat_TSL':
         // The cavity is a 32 mm deep cup. Keep the throat darker than the rim.
-        floor = diffuseColor.rgb.mul(depthFade.mul(1.15).add(0.85));
+        floor = diffuseColor.rgb.mul(depthFade.mul(1.65).add(0.88));
         break;
       case prefix + '_Tongue_Mat_TSL':
-        floor = diffuseColor.rgb.mul(depthFade.mul(0.29).add(0.16));
+        floor = diffuseColor.rgb.mul(depthFade.mul(0.43).add(0.18));
         break;
       default:
         continue;

@@ -6,6 +6,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 const { Fn, abs, atan, dot, exp, float, floor, fract, fwidth, length, max, min,
   mix, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } = THREE.TSL;
 const WIDTH = 3.2, HEIGHT = 2.26;
+const IRIS = .128, EYE_UV_SPAN = 5;
 const FRAME = 2 * Math.tan(5 * Math.PI / 180);
 
 // The tower is 1.45 km high at a map distance of ~720 km. The iris is
@@ -121,7 +122,11 @@ function eyeColour(eye, field, time) {
     heat.pow(3).mul(.24).add(.006), heat.pow(4).mul(.009).add(.0009));
   const radiance = mix(flameColor, vec3(.012, .002, .0007), pupil);
   const coverage = max(torn, max(arcs, flame.mul(.78))).clamp(0, 1);
-  return { radiance, coverage };
+  const halo = exp(dot(eye, eye).mul(-1.04)).mul(.54);
+  return {
+    radiance: radiance.add(vec3(1, .22, .025).mul(halo).mul(coverage.oneMinus())),
+    coverage: max(coverage, halo),
+  };
 }
 
 export function createTowerEye(time) {
@@ -130,16 +135,15 @@ export function createTowerEye(time) {
     transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false,
   });
   mat.colorNode = Fn(() => {
-    const q = uv().sub(.5).mul(5);
+    const q = uv().sub(.5).mul(EYE_UV_SPAN);
     const { radiance, coverage } = eyeColour(q, field, time);
-    const halo = exp(dot(q, q).mul(-1.04)).mul(.54);
-    return vec4(radiance.add(vec3(1, .22, .025).mul(halo).mul(coverage.oneMinus())), max(coverage, halo));
+    return vec4(radiance, coverage);
   })();
   mat.addEventListener('dispose', () => field.dispose());
   return new THREE.Mesh(new THREE.PlaneGeometry(.18, .18), mat);
 }
 
-function horizonColour(field, time, strength, rush) {
+function horizonColour(field, time, strength, rush, stormMix) {
   return Fn(() => {
     const p = uv().sub(.5).mul(vec2(WIDTH, HEIGHT));
     const x = p.x, y = p.y;
@@ -217,10 +221,10 @@ function horizonColour(field, time, strength, rush) {
       .add(vec3(.93, .175, .016).mul(lava.mul(.74).add(crater.mul(.68))));
     const terrain = mix(mix(hills, basalt, cone), vec3(.014, .015, .021).mul(rockLight.add(.5)), near);
 
-    const q = p.div(.128);
+    const q = p.div(IRIS);
     const glow = falloff(p.mul(vec2(4.7, 5.2)));
     const { radiance, coverage } = eyeColour(q, field, time);
-    const beacon = mix(terrain.add(vec3(.25, .039, .002).mul(glow)), radiance, coverage);
+    const background = terrain.add(vec3(.25, .039, .002).mul(glow));
 
     const dust = p.mul(vec2(24, 19)).add(vec2(time.mul(.37), time.mul(-1.06)));
     const seed = noise(floor(dust).add(.5).div(256)).level(0);
@@ -235,7 +239,7 @@ function horizonColour(field, time, strength, rush) {
     const theta = atan(p.x, p.y.add(.000001));
     const ray = noise(vec2(theta.mul(5 / Math.PI), length(p).mul(.26).sub(time.mul(.55))));
     const rushLight = smoothstep(.26, .78, ray.r).mul(rush).mul(smoothstep(.045, .23, length(p)));
-    const rgb = beacon.add(vec3(.76, .21, .026).mul(embers))
+    const rgb = background.add(vec3(.76, .21, .026).mul(embers))
       .add(vec3(1.8, .52, .105).mul(rushLight));
 
     const haze = max(bank.mul(.94), column.mul(.88)).add(ash.sub(.48).mul(.22));
@@ -245,25 +249,36 @@ function horizonColour(field, time, strength, rush) {
     // zero alpha before a physical edge of the quad can enter view.
     const feather = abs(mix(p, drift, .5));
     const border = fade(.82, 1.49, feather.x).mul(fade(.54, 1.02, feather.y));
-    return vec4(rgb, density.mul(border).mul(strength));
+    // Composite in linear light. At hand-off only the same transparent
+    // iris is present. Let the storm fill in behind it as the rush builds.
+    const behind = density.mul(border).mul(stormMix).mul(coverage.oneMinus());
+    const alpha = coverage.add(behind);
+    const composite = radiance.mul(coverage).add(rgb.mul(behind)).div(alpha.max(.00001));
+    return vec4(composite, alpha.mul(strength));
   })();
 }
 
 export function createHorizon(scene, camera, clock, direction) {
   const field = ashField();
-  const strength = uniform(0), rush = uniform(0);
+  const strength = uniform(0), rush = uniform(0), stormMix = uniform(1);
+  const socketRay = new THREE.Vector3(), worldScale = new THREE.Vector3();
+  let hiddenEye = null;
+  function restoreEye() {
+    if (hiddenEye) hiddenEye.visible = true;
+    hiddenEye = null;
+  }
   const ray = new THREE.Vector3();
   const material = new THREE.MeshBasicNodeMaterial({
-    transparent: true, depthTest: true, depthWrite: false, fog: false,
+    transparent: true, depthTest: false, depthWrite: false, fog: false,
   });
-  material.colorNode = horizonColour(field, clock, strength, rush);
+  material.colorNode = horizonColour(field, clock, strength, rush, stormMix);
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, HEIGHT), material);
   plane.name = 'Muster horizon';
-  plane.renderOrder = -1000; // After the sky and opaque terrain, before mist and sparks.
+  // This is the vision overlay. The physical tower still uses scene depth.
+  plane.renderOrder = 10000;
+  // Layer 30 is also visible on its own during the full-frame rush.
+  plane.layers.enable(30);
   plane.visible = false;
-  plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(
-    new THREE.Vector3(), direction, plane.up,
-  ));
   scene.add(plane);
   let controller, tower;
   async function loadTower() {
@@ -271,7 +286,7 @@ export function createHorizon(scene, camera, clock, direction) {
     try {
       const geo = await geometry('barad', controller.signal);
       if (controller.signal.aborted) return geo.dispose();
-      const stone = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true });
+      const stone = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthTest: false, depthWrite: false });
       const { normalLocal, positionLocal } = THREE.TSL;
       const rim = dot(normalLocal, vec3(.71,.46,.55)).max(0);
       const basalt = vec3(.003,.003,.007).add(vec3(.036,.032,.04).mul(rim));
@@ -281,7 +296,8 @@ export function createHorizon(scene, camera, clock, direction) {
       tower.renderOrder = plane.renderOrder + 1;
       // The measured eye radius is .036 of the mesh height. Move the
       // model 22% closer than the sky, keeping that angular size constant.
-      tower.scale.setScalar(.128 / .036 * .78);
+      tower.scale.setScalar(IRIS / .036 * .78);
+      tower.visible = false;
       plane.add(tower);
     } catch (e) {
       if (!controller.signal.aborted) console.warn('Horizon tower unavailable', e);
@@ -289,28 +305,62 @@ export function createHorizon(scene, camera, clock, direction) {
   }
 
   return {
-    update(value, enabled, push = 0, speed = 0, hint = 0) {
-      plane.visible = enabled && (value > 0 || hint > 0);
+    drawImmersed(draw) {
+      const mask = camera.layers.mask;
+      camera.layers.set(30);
+      try { draw(); } finally { camera.layers.mask = mask; }
+    },
+    update(value, enabled, push = 0, speed = 0, hint = 0, sight = direction, towerEye = null) {
+      restoreEye();
+      // Use the actual landmark through the optical zoom. The sky tower
+      // is only a proxy for a landmark outside the streamed world.
+      const local = !!towerEye;
+      plane.visible = enabled && (local ? push > 0 : value > 0 || hint > 0);
+      if (tower) tower.visible = plane.visible && !local && value > 0;
       if (!plane.visible) return;
-      // The farthest corner stays inside the far sphere even during a pan.
       rush.value = speed;
-      const scale = visionScale(value, push, hint, camera.aspect);
-      const distance = camera.far * .94 / Math.max(1, scale);
       camera.getWorldDirection(ray);
-      // Keep the pupil in the centre of the sightline at peak magnification.
-      // Narrow the lens around the target, even for an off-centre catch.
-      ray.lerp(direction, 1 - value).normalize();
+      plane.quaternion.copy(camera.quaternion);
+      const { clamp, smoothstep, lerp } = THREE.MathUtils;
+      const lens = 2 * Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
+      const magnification = Math.max(1, lens / FRAME);
+      let scale;
+      if (local) {
+        // Project the real socket and the exact UV footprint used by
+        // createTowerEye. Replace only that quad, never the fortress.
+        towerEye.getWorldPosition(socketRay).sub(camera.position);
+        const range = socketRay.length();
+        if (range > 0) socketRay.multiplyScalar(1 / range);
+        towerEye.getWorldScale(worldScale);
+        const radius = towerEye.geometry.parameters.width * worldScale.x / EYE_UV_SPAN;
+        const start = radius / (Math.max(camera.near, range) * FRAME * IRIS);
+        const end = visionScale(1, 1, 0, camera.aspect) * magnification;
+        const align = smoothstep(push, 0, .55);
+        scale = lerp(start, Math.max(start, end), push);
+        ray.lerp(socketRay, 1 - align).normalize();
+        stormMix.value = smoothstep(push, 0, .44);
+        strength.value = 1;
+        if (towerEye.visible) {
+          hiddenEye = towerEye;
+          towerEye.visible = false;
+        }
+      } else {
+        scale = visionScale(value, push, hint, camera.aspect) * lerp(1, magnification, clamp(push, 0, 1));
+        ray.lerp(sight, 1 - value).normalize();
+        stormMix.value = 1;
+        strength.value = value + .20 * hint * (1 - value);
+        if (!controller && hint > .1) void loadTower();
+      }
+      const distance = camera.far * .94 / Math.max(1, scale);
       camera.getWorldPosition(plane.position).addScaledVector(ray, distance);
       plane.scale.setScalar(distance * FRAME * scale);
-      if (!controller && hint > .1) void loadTower();
-      if (tower) {
-        tower.visible = value > 0;
+      if (tower?.visible) {
         tower.position.copy(socket).multiplyScalar(-tower.scale.x);
         tower.position.z += .22 / (FRAME * scale);
       }
-      strength.value = value + .20 * hint * (1 - value);
     },
     dispose() {
+      restoreEye();
       controller?.abort();
       tower?.geometry.dispose();
       tower?.material.dispose();

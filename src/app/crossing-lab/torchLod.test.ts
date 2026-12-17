@@ -10,7 +10,7 @@ test('ranked flames split into two grids and resolve to a compact indirect draw'
   renderer._bindings = undefined;
   renderer.hasFeature = () => false;
   const plan = createMuster(50000);
-  const lod = createTorchLod(plan.view, plan.time);
+  const lod = createTorchLod(plan.view.basinPlace, plan.view.travel, plan.time);
   const camera = new THREE.PerspectiveCamera();
   const shaders: string[] = [];
   const lengths: number[][] = [];
@@ -25,8 +25,9 @@ test('ranked flames split into two grids and resolve to a compact indirect draw'
     }
   };
   camera.position.set(8, 120, 900);
+  const ids = Float32Array.from({ length: 50000 }, (_, i) => 49999 - i);
   for (const limit of [-1, 0, 50_000, 50]) {
-    plan.view.torchLimit.value = limit;
+    lod.set(limit < 0 ? null : { count: limit, ids });
     lod.compute(renderer, camera, 13);
   }
   assert.deepEqual(lengths, [[1, 50000, 103680, 1], [1, 50, 103680, 1]]);
@@ -40,7 +41,7 @@ test('ranked flames split into two grids and resolve to a compact indirect draw'
   assert.equal(resolve.match(/atomicStore\(/g)?.length, 3);
   assert.match(finish, /atomicLoad/);
   lod.dispose();
-  plan.view.torchRanks.dispose();
-  plan.view.torchField.dispose();
+  plan.view.torchOrder.map.dispose();
+  plan.view.torchField.map.dispose();
   plan.view.formationTexture.dispose();
 });

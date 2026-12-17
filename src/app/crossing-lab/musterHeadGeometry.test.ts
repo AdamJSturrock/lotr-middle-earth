@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { calibrateHead } from '../../../public/crossing/musterFaceCalibration.mjs';
+import { calibrateHead, fitCastProfile, fitReactionProfile } from '../../../public/crossing/musterFaceCalibration.mjs';
 import { refineHeadGeometry } from '../../../public/crossing/musterHeadGeometry.mjs';
 import { FOLLOWER, LEAD } from '../../../public/crossing/musterLipRig.mjs';
+
+test('the reaction fit widens the jaw without moving the eyes, splitting the lips or altering a custom head', () => {
+  const { face, position, normal } = head(FOLLOWER, 23498);
+  position.setXYZ(0, 0.0317, 1.545, 0.1061);
+  position.setXYZ(1, 0.058, 1.481, 0.083);
+  position.setXYZ(2, 0.024, 1.481, 0.116);
+  position.setXYZ(3, 0.024, 1.481, 0.116);
+  const point = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i);
+  const eye = point(0);
+  face.userData.musterLipRig = { count: 23498, corners: [0, 1] };
+  assert.equal(fitReactionProfile(face), false);
+  face.userData.musterLipRig.corners = [11870, 6082];
+  assert.equal(fitReactionProfile(face), true);
+  assert.deepEqual(point(0), eye);
+  assert.ok(point(1).x > 0.064 && point(1).x < 0.069);
+  assert.ok(point(2).x < 0.022);
+  assert.deepEqual(point(2), point(3));
+  assert.ok(Math.abs(new THREE.Vector3().fromBufferAttribute(normal, 1).length() - 1) < 1e-6);
+  assert.equal(fitReactionProfile(face), false);
+});
 
 // Pad to the rig's vertex count, but only index two triangles sharing edge 0–1.
 function head(rig = FOLLOWER, count = rig.count) {
@@ -185,4 +205,35 @@ test('incompatible topology, landmark or skinning fails without replacing the in
   source.attributes.skinIndex.setX(FOLLOWER.count - 1, 8);
   assert.equal(refineHeadGeometry(root, false), null);
   assert.equal(face.geometry, source);
+});
+
+test('cast planes follow the fitted mesh, preserving eyelids, seams, nape and relative shapes', () => {
+  for (const lead of [true, false]) {
+    const count = lead ? 23729 : 23498;
+    const corners = lead ? [11981, 6137] : [11870, 6082];
+    const { face, position, normal, source } = head(lead ? LEAD : FOLLOWER, count);
+    const eye = lead ? 1.76251 : 1.54555;
+    const point = (i: number) => new THREE.Vector3().fromBufferAttribute(position, i);
+    face.userData.musterLipRig = { count, corners };
+    position.setXYZ(0, 0.031, eye, lead ? 0.089 : 0.106);
+    position.setXYZ(1, 0.069, eye, lead ? 0.047 : 0.068);
+    position.setXYZ(2, -0.069, eye, lead ? 0.047 : 0.068);
+    position.setXYZ(3, 0.004, eye - 0.093, -0.05);
+    position.setXYZ(4, 0.046, eye - 0.051, lead ? 0.075 : 0.102);
+    position.setXYZ(5, 0, eye - (lead ? 0.078 : 0.062), lead ? 0.110 : 0.130);
+    position.copyAt(6, position, 5);
+    const delta = source.morphAttributes.position[0];
+    delta.setY(5, -0.003);
+    const before = [0, 1, 2, 3, 4, 5, 6].map(point);
+    assert.equal(fitCastProfile(face, !lead), false);
+    assert.equal(fitCastProfile(face, lead), true);
+    assert.ok(point(1).x > before[1].x + 0.002);
+    assert.equal(point(1).x, -point(2).x);
+    assert.ok(point(4).z > before[4].z + 0.003);
+    for (const i of [0, 3, 5, 6]) assert.deepEqual(point(i), before[i]);
+    assert.equal(delta.getY(5), Math.fround(-0.003));
+    assert.ok(Math.abs(new THREE.Vector3().fromBufferAttribute(normal, 4).length() - 1) < 1e-6);
+    assert.ok(source.boundingBox?.containsPoint(point(1)));
+    assert.equal(fitCastProfile(face, lead), false);
+  }
 });

@@ -6,6 +6,7 @@
 // and Barad-dur compose into authentic Peter Jackson establishing vistas.
 
 import { relief, noise } from './atlasRelief.mjs';
+import { FOREST_GOLD, MIRK, forestBiome } from './atlasWoodlands.mjs';
 import { sample as atlasSample } from './atlasTerrain.mjs';
 import { places as atlasPlaces } from './atlasPlaces.mjs';
 import { rivers, lakes } from './atlasWaters.mjs';
@@ -14,9 +15,9 @@ import { roads } from './atlasRoads.mjs';
 const { abs, min, max, hypot, sqrt, pow, floor, ceil, log2, exp } = Math;
 
 export const WORLD_KM_TO_M = 220;
+export const NEAR_TERRAIN_STEP = 24;
 export const SEA_LEVEL_M = -135.0;
 export const ISENGARD_ATLAS_Y = 0.29;
-export const ISENGARD_CUTOUT_R = 1550;
 
 // Re-export atlas geography data for downstream waterways/road/label overlays.
 export { relief, noise, atlasPlaces, rivers, lakes, roads };
@@ -94,7 +95,7 @@ const EREBOR_X = 476 * WORLD_KM_TO_M;  //  104,720 m
 const EREBOR_Z = -831 * WORLD_KM_TO_M; // -182,820 m
 
 export const LANDMARK_TERRACES = Object.freeze({
-  isengard: { x: 0, z: 0, y: 0.0, radius: 1900, cutoutRadius: ISENGARD_CUTOUT_R },
+  isengard: { x: 0, z: 0, y: 0.0, radius: 1900 },
   minasTirith: { x: MT_X, z: MT_Z, y: Y_MINAS_TIRITH, radius: 480 },
   osgiliath: { x: OSG_X, z: OSG_Z, y: Y_OSG_BANK, waterY: Y_OSG_WATER, radius: 550, channelWidth: 320 },
   baradDur: { x: BD_X, z: BD_Z, y: Y_BARAD_DUR, radius: 480 },
@@ -291,8 +292,12 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
 
         // Flanking West/East walls rise sharply +650..+1,180m; southern Deeping-coomb
         // backwall soars +1,100..+1,450m in craggy alpine limestone/slate cliffs.
-        const cliffHeight = (980 + 360 * southBoost) * wallRise
-          + (canyonCrag - 0.22) * 310 * smooth(280, 680, r);
+        // Flute the limestone apron as well as the crest. With a circular
+        // rim and constant climb the north face read as a smooth retaining wall.
+        const ribs = 1 - abs(noise(wx * .0031 + 3.7, wz * .0013 + hCrag1 * .36));
+        const flutes = (ribs * ribs - .55) * 190 + (hCrag3 - .6) * 95;
+        const cliffHeight = (940 + 360 * southBoost) * wallRise
+          + ((canyonCrag - 0.42) * 415 + flutes) * smooth(280, 680, r);
         const gorgeH = Y_HELMS_DEEP + cliffHeight * canyonArc * outerFade;
         const lifted = max(h, gorgeH);
         h = lerp(h, lifted, clamp(mask * 1.15, 0, 1));
@@ -411,23 +416,24 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
 
   // 7. Flat landmark foundation terraces (level & dry at exact meter elevations).
 
-  // 7a. Isengard (0, 0): depressed below -60m inside r < 1,650m so HD Isengard has
-  //     ZERO overlapping chunk triangles; smoothly blends over r = 1,750..3,400m
-  //     into Nan Curunir foothills and Misty Mountains at y >= 0.
+  // A continuous bed sits below the detailed valley. Keep all its triangles
+  // at every LOD, including when a coarse ring spans the entire basin.
   let isengardBasin = 0;
-  if (abs(wx) < 3500 && abs(wz) < 3500) {
-    const r = sqrt(wx * wx + wz * wz);
-    if (r < 3400) {
-      const outerY = max(0.0, h);
-      const nanY = smooth(1750, 3400, r) * outerY;
-      const depress = 1 - smooth(1620, 1880, r);
-      h = nanY * (1 - depress) + (-75.0) * depress;
-      isengardBasin = 1 - smooth(1200, 2400, r);
-      if (r < 2200) {
-        isWater = false;
-        wet = 0;
-        forest = 0;
-      }
+  const localEdge = max(abs(wx), abs(wz));
+  if (localEdge < 5450) {
+    // The headwater spring is at (2733, -4162). Leave room for its banks
+    // before the northern slopes join the Methedras ridge.
+    const north = smooth(2950, 4250, -wz) * (1 - smooth(800, 2050, abs(wx - 2600)));
+    const apron = smooth(2450 + north * 1900, 5330, localEdge);
+    const floor = -48 + 36 * smooth(625, 2100, localEdge);
+    h = lerp(floor, h, apron);
+    isengardBasin = 1 - smooth(900, 2450, localEdge);
+    if (apron < .99) {
+      isWater = false;
+      wet = 0;
+      // The detailed grove ends on a radius. A square terrain mask left
+      // diagonal valleys bare long after the local trees stopped.
+      forest *= smooth(2700, 3800, hypot(wx, wz));
     }
   }
 
@@ -620,7 +626,17 @@ function buildCinemaPresets(byId) {
   const bg = byId.get('black-gate');
   const hd = byId.get('helms-deep');
   const ed = byId.get('edoras');
-  const fg = byId.get('fangorn');
+  // Keep the camera over the crowns. The generic regional overview
+  // starts kilometres above these large, low-lying woods.
+  function forestView(id, alt, dx, dz) {
+    const { wx, wy, wz } = byId.get(id);
+    const tx = wx + dx, tz = wz + dz;
+    return {
+      eye: [wx, wy + alt, wz],
+      target: [tx, sampleMiddleEarth(tx, tz).y + 10, tz],
+      fov: 48, alt, rangeM: 1450,
+    };
+  }
   const mm = byId.get('misty-mountains');
   const riv = byId.get('rivendell');
   const sh = byId.get('shire');
@@ -697,13 +713,9 @@ function buildCinemaPresets(byId) {
       alt: 520,
       rangeM: 2900,
     },
-    fangorn: {
-      eye: [fg.wx + 2400, fg.wy + 680, fg.wz + 1800],
-      target: [fg.wx - 1200, fg.wy + 450, fg.wz - 600],
-      fov: 46,
-      alt: 680,
-      rangeM: 3200,
-    },
+    fangorn: forestView('fangorn', 135, 440, -820),
+    lorien: forestView('lorien', 150, 600, -480),
+    mirkwood: forestView('mirkwood', 120, 210, -600),
     'misty-mountains': {
       eye: [mm.wx - 6800, 4400, mm.wz + 4200],
       target: [mm.wx + 800, 2900, mm.wz - 1200],
@@ -747,14 +759,15 @@ const FEATURED_IDS = new Set([
   'barad-dur',
   'black-gate',
   'fangorn',
+  'lorien',
+  'mirkwood',
   'misty-mountains',
   'rivendell',
   'shire',
   'erebor',
 ]);
 
-// Build unified destination registry: all 44 atlas places in world meters
-// PLUS the flagship 'minas-tirith-mordor' cinema vista preset.
+// All atlas destinations in world metres, plus the Minas Tirith lookout.
 const _placeList = [];
 const _placeById = new Map();
 const _initSample = {};
@@ -832,7 +845,7 @@ export function getWorldPlace(id) {
 }
 
 // Compute linear-space vertex base biome albedo & vec4 biome weights.
-function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
+export function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
   const ax = wx / WORLD_KM_TO_M;
   const az = wz / WORLD_KM_TO_M;
 
@@ -865,10 +878,8 @@ function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
 
   // Subtle regional hue variation: golden Lothlorien, white limestone Gondor/White Mtns,
   // warm Rohan/Pelennor straw-green, dark obsidian Mordor.
-  const lorienGold = woods > 0 && ax > 40 && ax < 225 && az > -350 && az < -185
-    ? smooth(-350, -250, az) * smooth(40, 120, ax)
-      * (1 - smooth(165, 225, ax)) * (1 - smooth(-245, -185, az))
-    : 0;
+  const kind = woods > 0 ? forestBiome(ax, az) : -1;
+  const lorienGold = kind === FOREST_GOLD ? 1 : 0;
   const whiteStone = rock > 0 && ax > -200 && ax < 510 && az > 70 && az < 375
     ? smooth(-200, 80, ax) * (1 - smooth(475, 510, ax))
       * smooth(70, 145, az) * (1 - smooth(315, 375, az))
@@ -885,6 +896,11 @@ function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
   let g = ((0.145 + 0.068 * meadow + s.wet * 0.025) * (1 - arid) + 0.145 * arid) * (1 - woods)
     + (0.072 + lorienGold * 0.13) * woods;
   let bCol = 0.052 + 0.024 * arid - 0.032 * woods;
+  if (kind === MIRK) {
+    r *= 1 - .41 * woods;
+    g *= 1 - .32 * woods;
+    bCol += .008 * woods;
+  }
 
   // Exposed alpine rock: cool pale granite/limestone in White Mtns, dark slate in Misty Mtns &
   // Helm's Deep chasm, charred obsidian basalt in Mordor/Ephel Duath/Mount Doom.
@@ -926,10 +942,92 @@ function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
   biomes[b + 3] = 0.0;
 }
 
+// From Orthanc the White Mountains span hundreds of pixels but the ordinary
+// 384 m grid misses even the entrance to the coomb. Sample the same surface
+// at 96 m there without multiplying the cost of every ring on the continent.
+// Keep the original vertices and the near ring indexing used for foot contact.
+function refineWhiteMountains(positions, colors, biomes, canopy, indices, stride, step) {
+  const spacing = 96, maxCuts = 8;
+  const cells = new Map();
+  let extra = 0;
+  const area = stride * stride;
+  for (let i = 0; i < indices.length; i += 6) {
+    const a = indices[i];
+    const dx = step * 2 ** floor(a / area);
+    if (dx < 2 * spacing || dx > maxCuts * spacing) continue;
+    const x = positions[3 * a] + dx / 2, z = positions[3 * a + 2] + dx / 2;
+    if (abs(x - HD_X) > 11000 || z < HD_Z - 2250 || z > HD_Z + 9100) continue;
+    const n = Math.round(dx / spacing);
+    cells.set(a, n);
+    extra += n * n - 1;
+  }
+  if (!extra) return { positions, colors, biomes, canopy, indices };
+
+  const count = positions.length / 3;
+  // Upper bound including separate edge vertices on all four sides.
+  const capacity = count + 3 * extra;
+  const pos = new Float32Array(3 * capacity), col = new Float32Array(3 * capacity);
+  const bio = new Float32Array(4 * capacity), tris = new Uint32Array(indices.length + 6 * extra);
+  pos.set(positions);
+  col.set(colors);
+  bio.set(biomes);
+  const crowns = new Float32Array(capacity);
+  crowns.set(canopy);
+  const sample = {}, shared = new Map();
+  let next = count, k = 0;
+  const grid = new Uint32Array((maxCuts + 1) ** 2);
+  for (let i = 0; i < indices.length; i += 6) {
+    const a = indices[i], n = cells.get(a);
+    if (!n) {
+      for (let t = 0; t < 6; t++) tris[k++] = indices[i + t];
+      continue;
+    }
+    const pitch = n + 1;
+    const d = (positions[3 * (a + 1)] - positions[3 * a]) / n;
+    for (let v = 0; v <= n; v++) for (let u = 0; u <= n; u++) {
+      const j = v * pitch + u;
+      const edgeX = u === 0 || u === n, edgeZ = v === 0 || v === n;
+      const start = a + (u === n ? 1 : 0) + (v === n ? stride : 0);
+      if (edgeX && edgeZ) { grid[j] = start; continue; }
+      if (edgeX || edgeZ) {
+        const key = start * 2 * maxCuts + (edgeX ? v : maxCuts + u);
+        const existing = shared.get(key);
+        if (existing !== undefined) { grid[j] = existing; continue; }
+        shared.set(key, next);
+      }
+      const id = grid[j] = next++;
+      const x = positions[3 * a] + u * d, z = positions[3 * a + 2] + v * d;
+      pos[id * 3] = x;
+      pos[id * 3 + 2] = z;
+      if ((edgeX && !cells.has(a + (u ? 1 : -1))) || (edgeZ && !cells.has(a + (v ? stride : -stride)))) {
+        // Pin the perimeter to the already stitched edges of the clipmap.
+        const end = start + (edgeX ? stride : 1), t = (edgeX ? v : u) / n;
+        pos[id * 3 + 1] = lerp(pos[start * 3 + 1], pos[end * 3 + 1], t);
+        for (let c = 0; c < 3; c++) col[id * 3 + c] = lerp(col[start * 3 + c], col[end * 3 + c], t);
+        crowns[id] = lerp(crowns[start], crowns[end], t);
+        for (let c = 0; c < 4; c++) bio[id * 4 + c] = lerp(bio[start * 4 + c], bio[end * 4 + c], t);
+      } else {
+        sampleMiddleEarth(x, z, sample);
+        pos[id * 3 + 1] = sample.y;
+        const sx = u ? sample.y - pos[grid[j - 1] * 3 + 1] : 0;
+        const sz = v ? sample.y - pos[grid[j - pitch] * 3 + 1] : 0;
+        crowns[id] = sample.forest;
+        shadeVertex(col, id * 3, bio, id * 4, x, z, sample, sqrt(sx * sx + sz * sz) / d);
+      }
+    }
+    for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+      const j = v * pitch + u;
+      tris[k++] = grid[j]; tris[k++] = grid[j + pitch]; tris[k++] = grid[j + 1];
+      tris[k++] = grid[j + 1]; tris[k++] = grid[j + pitch]; tris[k++] = grid[j + pitch + 1];
+    }
+  }
+  return { positions: pos.slice(0, next * 3), colors: col.slice(0, next * 3),
+    biomes: bio.slice(0, next * 4), canopy: crowns.slice(0, next), indices: tris };
+}
+
 /**
  * Build camera-centered concentric nested LOD terrain rings in unified world meters.
- * Features T-junction-free outer edge midpoint collapsing, Isengard active-core quad cutout
- * (hypot(px, pz) < 1550 m), linear base albedo, and vec4 biome attribute [rock, snow, ash, water].
+ * The inner grid is always closed. Biomes store rock, snow, ash and water.
  */
 export function buildMiddleEarthTerrain({
   cx = 0,
@@ -945,11 +1043,13 @@ export function buildMiddleEarthTerrain({
   // Force even half so inner hole [-half/2, +half/2] aligns 1:1 with previous ring.
   const hHalf = max(8, Math.round(half / 2) * 2);
 
-  const minStep = max(45, min(320, safeAlt * 0.14));
+  // Retain the shape of high ridges when zooming out. Raise the spacing
+  // gradually, so rebuilding an adjacent ring does not rescale every peak.
+  const requestedStep = max(NEAR_TERRAIN_STEP, min(160, safeAlt * .032));
+  const minStep = NEAR_TERRAIN_STEP * 2 ** Math.floor(log2(requestedStep / NEAR_TERRAIN_STEP));
   const rawRings = 1 + ceil(log2(max(1, safeDist / (minStep * hHalf))));
-  // Keep clipmap tight to renderDistM (at most 5 nested rings = 16x LOD span)
-  // so outer ring hits renderDistM cleanly without wasting a 2x overshoot ring.
-  const rings = min(5, max(1, rawRings));
+  // Keep the near lattice fixed even with a 160 km horizon.
+  const rings = min(8, max(1, rawRings));
   const step = max(minStep, safeDist / (hHalf * (1 << (rings - 1))));
 
   const stride = hHalf * 2 + 1;
@@ -959,10 +1059,10 @@ export function buildMiddleEarthTerrain({
   const positions = new Float32Array(vertexCount * 3);
   const colors = new Float32Array(vertexCount * 3);
   const biomes = new Float32Array(vertexCount * 4);
+  const canopy = new Float32Array(vertexCount);
   const maxIndices = hHalf * hHalf * (1 + 3 * rings) * 6;
   const rawIndices = new Uint32Array(maxIndices);
 
-  const cutoutR2 = ISENGARD_CUTOUT_R * ISENGARD_CUTOUT_R;
   const s = {
     y: 0,
     height: 0,
@@ -981,11 +1081,9 @@ export function buildMiddleEarthTerrain({
     const dx = step * (1 << level);
     const mid = level ? hHalf >> 1 : 0;
     const off = ringVerts * level;
-    const cutoutBound = ISENGARD_CUTOUT_R + dx + 4;
 
     for (let row = -hHalf; row <= hHalf; row++) {
       const pz = cz + row * dx;
-      const nearIsenZ = abs(pz) < cutoutBound;
       const rowOff = (row + hHalf) * stride + off;
 
       for (let col = -hHalf; col <= hHalf; col++) {
@@ -1011,6 +1109,7 @@ export function buildMiddleEarthTerrain({
         const dyz = s.y - up;
         const slope = sqrt(dyx * dyx + dyz * dyz) / dx;
 
+        canopy[a] = s.forest;
         shadeVertex(colors, j, biomes, a * 4, px, pz, s, slope);
 
         // Subtle macro directional relief shading on distant coarse rings so
@@ -1029,21 +1128,6 @@ export function buildMiddleEarthTerrain({
           (row >= -mid && row < mid && col >= -mid && col < mid)
         ) {
           continue;
-        }
-
-        // Isengard Hole Cutout: omit any quad whose 4 corners lie strictly inside
-        // HD Isengard's active core (hypot(px, pz) < 1550 m).
-        if (nearIsenZ && abs(px) < cutoutBound) {
-          const px1 = px + dx;
-          const pz1 = pz + dx;
-          if (
-            px * px + pz * pz < cutoutR2 &&
-            px1 * px1 + pz * pz < cutoutR2 &&
-            px * px + pz1 * pz1 < cutoutR2 &&
-            px1 * px1 + pz1 * pz1 < cutoutR2
-          ) {
-            continue;
-          }
         }
 
         rawIndices[k++] = a;
@@ -1067,6 +1151,7 @@ export function buildMiddleEarthTerrain({
         colors[p]     = 0.5 * (colors[p0]     + colors[p1]);
         colors[p + 1] = 0.5 * (colors[p0 + 1] + colors[p1 + 1]);
         colors[p + 2] = 0.5 * (colors[p0 + 2] + colors[p1 + 2]);
+        canopy[idx] = (canopy[idx-d] + canopy[idx+d]) * .5;
         const b = idx * 4;
         const b0 = (idx - d) * 4;
         const b1 = (idx + d) * 4;
@@ -1089,18 +1174,18 @@ export function buildMiddleEarthTerrain({
   // Slice indices to exact emitted triangle count so there are zero degenerate
   // trailing triangles and Transferable ArrayBuffer has exact tight byteLength.
   const indices = k === rawIndices.length ? rawIndices : rawIndices.slice(0, k);
+  const buffers = hHalf >= 48 && safeAlt < 5000 && abs(cx - HD_X) < 30000 && abs(cz - HD_Z) < 30000
+    ? refineWhiteMountains(positions, colors, biomes, canopy, indices, stride, step)
+    : { positions, colors, biomes, canopy, indices };
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
   return {
-    positions,
-    colors,
-    biomes,
-    indices,
+    ...buffers,
     step,
     rings,
     half: hHalf,
-    vertexCount,
-    triangleCount: k / 3,
+    vertexCount: buffers.positions.length / 3,
+    triangleCount: buffers.indices.length / 3,
     buildMs: t1 - t0,
   };
 }

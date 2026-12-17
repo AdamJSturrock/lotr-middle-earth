@@ -179,13 +179,17 @@ test('continental water swaps to a Sierra terrain variant and back', () => {
   const water = createSierraWater({ clock: THREE.TSL.uniform(0) });
   const world = createUnifiedMiddleEarth({ scene: new THREE.Scene(), water });
   const original = world.terrainMesh.material;
+  const geometry = world.terrainMesh.geometry;
   assert.equal(water.atlasReady, false);
   water.set({ style: 'sierra' });
   const sierra = world.terrainMesh.material;
   assert.notEqual(sierra, original);
   assert.equal(sierra.name, 'MiddleEarthTerrainSierra');
   assert.equal(sierra.vertexColors, true);
-  assert.ok(sierra.maskNode && sierra.positionNode, 'keeps the Isengard core cut-out and skirt');
+  // The continuous valley is now part of the streamed mesh, with no shader cut-out.
+  assert.equal(world.terrainMesh.geometry, geometry);
+  assert.equal(sierra.maskNode, original.maskNode);
+  assert.equal(sierra.positionNode, original.positionNode);
   water.set({ style: 'original' });
   assert.equal(world.terrainMesh.material, original);
   world.dispose();

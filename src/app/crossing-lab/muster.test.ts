@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FILM, cameraAt, createMuster, cues, musterLayout, musterPlace, sampleHeroWalk, shots,
+  FILM, balconyLift, cameraAt, closeWalkCycle, createMuster, cues, musterLayout, musterPlace, sampleHeroWalk, shots,
 } from '../../../public/crossing/muster.mjs';
 import { CAVERN_PITS, computeSpoilHeapFootprints, pitShapeEvalJS } from '../../../public/crossing/isengardCaverns.mjs';
 import { mixes, pick } from '../../../public/crossing/armyUnits.mjs';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { AnimationClip, PerspectiveCamera, Vector3, VectorKeyframeTrack } from 'three';
 import { palantirCenter } from '../../../public/crossing/orthancChamber.mjs';
 import { MARCH_SPEED } from '../../../public/crossing/musterFormation.mjs';
 
@@ -165,21 +165,48 @@ test('shallow views through the central company do not expose long lanes of grou
   }
 });
 
-test('the chamber walk hits the pause and doorway marks at walking speed', () => {
-  const follow = sampleHeroWalk(6.4, false);
+test('both actors keep a steady cadence past the orb and through the doorway', () => {
   const lead = sampleHeroWalk(10.5, true);
-  assert.ok(Math.hypot(follow.x + 1.72, follow.z - 18.33) < 0.01);
-  assert.equal(follow.speed, 0);
   assert.ok(Math.hypot(lead.x - 0.04, lead.z - 22.93) < 0.01);
   for (const leader of [false, true]) {
     let previous = sampleHeroWalk(0, leader);
     for (let frame = 1; frame <= 912; frame++) {
       const current = sampleHeroWalk(frame / 60, leader);
-      assert.ok(current.speed >= 0 && current.speed <= 2.2);
-      assert.ok(Math.hypot(current.x - previous.x, current.z - previous.z) * 60 <= 2.2);
+      const speed = Math.hypot(current.x - previous.x, current.z - previous.z) * 60;
+      assert.ok(current.speed >= 0 && current.speed <= 1.45);
+      assert.ok(Math.abs(speed - current.speed) < 0.005);
+      if (frame <= 13.9 * 60) {
+        assert.ok(speed > 0.62, 'unexpected stop at ' + frame / 60);
+        assert.ok(Math.abs(current.speed - previous.speed) * 60 < 0.65, 'pace change at ' + frame / 60);
+      }
       assert.ok(current.dist >= previous.dist);
       previous = current;
     }
+  }
+});
+
+test('a walk repeats without a bind-frame hitch or edits to the shared costume', () => {
+  const times = Array.from({ length: 34 }, (_, i) => i / 24);
+  const track = new VectorKeyframeTrack('Hips.position', times, times.flatMap(t => [0, t, 0]));
+  const clip = new AnimationClip('walk', -1, [track]);
+  const loop = closeWalkCycle(clip);
+  const samples = loop.tracks[0].values;
+  assert.deepEqual(samples.slice(0, 3), samples.slice(-3));
+  assert.deepEqual(samples.slice(3), track.values.slice(3));
+  assert.equal(track.values[1], 0);
+  assert.equal(loop.duration, clip.duration);
+});
+
+test('the doorway approach keeps walking speed through the last turn and eases into the rail', () => {
+  for (const lead of [true, false]) {
+    const arrival = lead ? 14.7 : 14.95;
+    const limit = lead ? 1.12 : 1.45;
+    for (let t = 10.5; t < arrival; t += 1 / 120) {
+      const walk = sampleHeroWalk(t, lead);
+      assert.ok(walk.speed < limit, 'sprint at ' + t);
+      if (t < arrival - 0.8) assert.ok(walk.speed > 0.65, 'pause at ' + t);
+    }
+    assert.equal(sampleHeroWalk(arrival + 0.05, lead).speed, 0);
   }
 });
 
@@ -203,6 +230,7 @@ test('the orb enters at the lower left, then crosses in front of the robe', () =
       return { x: (1 + x) / 2, y: (1 - y) / 2, z };
     }
     return {
+      project,
       crown: project(new Vector3(lead.x, 33 + 1.96, lead.z)),
       listener: project(new Vector3(follower.x, 33 + 1.75, follower.z)),
       robe: project(new Vector3(lead.x, orb.y, lead.z)),
@@ -214,10 +242,22 @@ test('the orb enters at the lower left, then crosses in front of the robe', () =
   assert.ok(Math.abs(profile.listener.x - 0.86) < 0.04 && Math.abs(profile.listener.y - 0.25) < 0.05);
   assert.ok(profile.orb.x < -0.2, 'The table stays outside the profile shot');
 
+  // World-space samples from the two posed stock meshes. Standing heights
+  // alone miss the tilt of the heads and the depth of the facing eye line.
+  // Compare on the active 1512 × 630 picture, excluding the black bars.
+  function nearMark(point: { x: number; y: number }, x: number, y: number, tolerance: number) {
+    const dx = point.x * 1512 - x, dy = point.y * 630 - y;
+    assert.ok(Math.hypot(dx, dy) < tolerance, `Missed (${x}, ${y}) by (${dx}, ${dy}) px`);
+  }
+  nearMark(profile.project(new Vector3(-0.738, 34.788, 17.027)), 435, 216, 16); // nose
+  nearMark(profile.project(new Vector3(-1.701, 34.620, 15.946)), 1300, 200, 30); // eyes
+
   const turn = frameAt(5.739);
   assert.ok(Math.abs(turn.crown.x - 0.28) < 0.04 && Math.abs(turn.crown.y - 0.17) < 0.05);
   assert.ok(Math.abs(turn.listener.x - 0.71) < 0.04 && Math.abs(turn.listener.y - 0.22) < 0.05);
-  assert.ok(Math.abs(turn.orb.x - 0.10) < 0.05 && Math.abs(turn.orb.y - 0.80) < 0.06);
+  nearMark(turn.project(new Vector3(-1.063, 34.919, 18.872)), 413, 110, 17); // crown
+  nearMark(turn.project(new Vector3(-2.091, 34.577, 17.834)), 1044, 200, 15); // eyes
+  nearMark(turn.orb, 180, 510, 12);
   assert.ok(turn.orb.z < turn.robe.z);
 
   let overlap = 0;
@@ -237,6 +277,24 @@ test('the orb enters at the lower left, then crosses in front of the robe', () =
   }
   assert.ok(overlap >= 10, 'Hold the orb in front of the robe as the camera moves past');
   assert.ok(frameAt(7).orb.x > 0.65, 'Clear the robe to the right');
+});
+
+test('the balcony lift starts before the reverse angle and lowers continuously through the reaction', () => {
+  assert.ok(balconyLift(53.35, false) > balconyLift(53.35, true));
+  assert.ok(balconyLift(56.15, false) > balconyLift(56.15, true));
+  for (const staff of [false, true]) {
+    let previous = balconyLift(53, staff);
+    assert.equal(previous, 0);
+    for (let frame = 1; frame <= 240; ++frame) {
+      const weight = balconyLift(53 + frame / 60, staff);
+      assert.ok(weight >= 0 && weight <= 1);
+      assert.ok(Math.abs(weight - previous) < .03);
+      previous = weight;
+    }
+    assert.equal(previous, 0);
+    assert.ok(balconyLift(53.84, staff) > .75);
+    assert.equal(balconyLift(55.70, staff), 1);
+  }
 });
 
 test('camera cuts cover the film and the crane clears the crowd', () => {
@@ -275,6 +333,9 @@ test('the opening camera key is continuous and the scripted poses are seekable',
     for (let i = 0; i < 3; i++) assert.ok(Math.abs(before[key][i] - after[key][i]) < 1e-4);
   }
   assert.ok(Math.abs((before.roll ?? 0) - (after.roll ?? 0)) < 1e-5);
+  assert.deepEqual(before.leadExposure, after.leadExposure);
+  assert.ok(before.key.every((value: number, i: number) => Math.abs(value - after.key[i]) < 1e-5));
+  assert.deepEqual(cameraAt(list, 6.2).leadExposure, [1, 1, 1, 1]);
   const throughDoor = cameraAt(list, 13);
   assert.ok(throughDoor.pos[2] < 22.99 && throughDoor.indoor > 0.2);
   assert.ok(cameraAt(list, 14.5).pos[2] > 22.99);

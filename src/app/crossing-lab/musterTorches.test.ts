@@ -1,9 +1,50 @@
-import { THREE } from '../../../public/vendor/crossing-cf7c979f.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { THREE as vendor } from '../../../public/vendor/crossing-cf7c979f.mjs';
 import { roster, unitOf } from '../../../public/crossing/armyUnits.mjs';
+import { createHelmsDeepMarch, roadSoldierJS } from '../../../public/crossing/helmsDeepMarch.mjs';
 import { createMuster, forges, musterPlace } from '../../../public/crossing/muster.mjs';
+import { createMusterTorchField } from '../../../public/crossing/musterTorchField.mjs';
 import { createIsengardNightTorches } from '../../../public/crossing/nightTorches.mjs';
+import { readTorchParams } from '../../../public/crossing/torchDensity.mjs';
+
+test('torch bookmarks preserve zero, prefer the army percentage and accept legacy density links', () => {
+  assert.deepEqual(readTorchParams('?count=100000&torchDensity=4'), { torchDensity: 4 });
+  assert.deepEqual(readTorchParams('?torchPercent=0&torchDensity=4'), { torchPercent: 0 });
+  assert.deepEqual(readTorchParams('?torchPercent=0.125'), { torchPercent: .125 });
+  for (const value of ['', '-1', 'Infinity', '101', 'NaN']) {
+    assert.deepEqual(readTorchParams('?torchPercent=' + value), { torchDensity: 1 });
+  }
+});
+
+test('the torch slider counts only army bearers and keeps their share across army sizes', () => {
+  const plan = createMuster(100_000);
+  const lights = createIsengardNightTorches({ clock: plan.time, layout: plan.layout, forges });
+  plan.attachBanners(lights);
+  lights.setTorchDensity(4);
+  assert.equal(lights.torchCount, 1920);
+  const ids = lights.torchBearers.map(({ soldierId }: { soldierId: number }) => soldierId);
+  lights.setTorchPercent(0);
+  assert.equal(lights.torchCount, 0);
+  assert.equal(lights.count, lights.landmarkCount);
+  lights.setTorchPercent(.001);
+  assert.equal(lights.torchCount, 1);
+  lights.setTorchPercent(1.25);
+  assert.equal(lights.torchCount, 1250);
+  assert.deepEqual(lights.torchBearers.map(({ soldierId }: { soldierId: number }) => soldierId), ids.slice(0, 1250));
+  for (const [size, expected] of [
+    [50_000, 625], [250_000, 3125], [1_000_000, 12500], [100_000, 1250],
+  ]) {
+    plan.setCount(size);
+    assert.equal(lights.torchCapacity, size);
+    assert.equal(lights.torchCount, expected);
+  }
+  lights.setTorchDensity(4);
+  assert.equal(lights.torchCount, 1920);
+  plan.view.formationTexture.dispose();
+  plan.view.torchField.map.dispose();
+});
 
 test('density adds real torch bearers without replacing the lit ranks', () => {
   const plan = createMuster(50_000);
@@ -13,7 +54,12 @@ test('density adds real torch bearers without replacing the lit ranks', () => {
   const rosterKeys = roster(false, 'muster');
   const visuals = lights.group.getObjectByName('FireLabTorchVisuals');
   assert.ok(visuals);
-  assert.equal(landmarkCount, 18);
+  // Only the four ground-level stairs and the twelve gate/wall braziers
+  // should be visible from the exterior. No flames flank the balcony.
+  const fixtures: { y: number; z: number }[] = baseTorches.slice(0, landmarkCount);
+  assert.equal(landmarkCount, 16);
+  assert.equal(fixtures.filter(t => t.z < 50 && t.y < 4).length, 4);
+  assert.equal(fixtures.filter(t => t.z > 500).length, 12);
   assert.equal(lights.torchDensity, 1);
   assert.equal(lights.torchCount, 220);
 
@@ -23,11 +69,12 @@ test('density adds real torch bearers without replacing the lit ranks', () => {
     assert.equal(lights.torchCount, base * lights.torchDensity);
     const original = layout.positions.slice();
     let full: number[] = [];
-    for (const density of [4, 2, 1, 4]) {
+    for (const density of [4, 3.9, 3, 2.5, 2.1, 2, 1, 1.1, 4]) {
       lights.setTorchDensity(density);
+      const expected = Math.round(base * density);
       assert.equal(lights.torchDensity, density);
-      assert.equal(lights.torchCount, base * density);
-      assert.equal(lights.count, landmarkCount + base * density);
+      assert.equal(lights.torchCount, expected);
+      assert.equal(lights.count, landmarkCount + expected);
 
       const ids: number[] = [];
       for (let i = 0; i < baseTorches.length; i++) {
@@ -41,7 +88,7 @@ test('density adds real torch bearers without replacing the lit ranks', () => {
         assert.deepEqual({ x, z }, musterPlace(layout, soldierId));
         ids.push(soldierId);
       }
-      assert.equal(new Set(ids).size, base * density);
+      assert.equal(new Set(ids).size, expected);
       if (!full.length) full = ids;
       else assert.deepEqual(ids, full.slice(0, ids.length));
 
@@ -57,64 +104,120 @@ test('density adds real torch bearers without replacing the lit ranks', () => {
     }
     assert.deepEqual(layout.positions, original);
   }
-  lights.setTorchDensity(3);
-  assert.equal(lights.torchDensity, 4);
-  assert.equal(lights.torchCount, 2800);
+  lights.setTorchDensity(2.32);
+  assert.equal(lights.torchDensity, 2.3);
+  assert.equal(lights.torchCount, 1610);
+  for (const invalid of [0, -1, 4.1, NaN, Infinity]) {
+    lights.setTorchDensity(invalid);
+    assert.equal(lights.torchDensity, 2.3);
+    assert.equal(lights.torchCount, 1610);
+  }
   lights.setLayout(null);
   assert.equal(lights.torchCount, 0);
   assert.equal(lights.count, landmarkCount);
   plan.view.formationTexture.dispose();
+  plan.view.torchField.map.dispose();
 });
 
-test('percentage torches follow population, live camera, shadow toggle and preset resets', () => {
-  const plan = createMuster(50_000);
-  const shadows = THREE.TSL.uniform(1);
-  const torches = createIsengardNightTorches({
-    clock: plan.time, layout: plan.layout, forges, armyView: plan.view,
-    soldierTorchPosNodeFn: () => THREE.TSL.vec4(0),
-    soldierNodeFn: plan.view.soldier, shadowsEnabled: shadows,
+test('filtered torchlight stays on the formation through travel, road laps and seeks', t => {
+  const field = createMusterTorchField();
+  const { map, worldToUV, intensity } = field;
+  const { TSL } = vendor as { TSL: typeof import('three/tsl') };
+  const clock = TSL.uniform(0);
+  const march = createHelmsDeepMarch({
+    clock, torchField: field, soldierTorchPosNodeFn: () => TSL.vec4(0, 0, 0, 1),
   });
-  plan.attachBanners(torches);
-  const distant = torches.group.getObjectByName('MusterDistantFlames');
-  const contacts = torches.group.getObjectByName('MusterTorchContacts');
-  const camera = { position: new THREE.Vector3(32, 2, 140) };
-  torches.setTorchPercent(25);
-  assert.equal(torches.torchCount, 12_500);
-  plan.setCount(1_000_000);
-  assert.equal(torches.torchCount, 250_000);
-  torches.update(1, camera, 0);
-  const ids = torches.torchBearers.map(({ soldierId }: { soldierId: number }) => soldierId);
-  assert.ok(ids.length > 0 && ids.length < 2800);
-  assert.equal(new Set(ids).size, ids.length);
-  for (const id of ids) assert.ok(plan.view.torchRankCPU(id) < 250_000);
-  assert.ok(contacts.visible && contacts.count > ids.length);
-  torches.setTorchPercent(100);
-  torches.update(1, camera, 1);
-  assert.equal(distant.count, 1_000_000);
-  assert.equal(plan.view.torchLimit.value, 1_000_000);
-  assert.equal(contacts.count, torches.torchBearers.length);
-  assert.ok(distant.visible);
-  shadows.value = 0;
-  torches.update(1, camera, 2);
-  assert.equal(contacts.visible, false);
-  assert.ok(distant.visible);
-  camera.position.y = 120;
-  torches.update(1, camera, 3);
-  assert.equal(torches.torchBearers.length, 0);
-  assert.equal(torches.torchCount, 1_000_000);
-  torches.update(0, camera, 4);
-  assert.equal(distant.visible, false);
-  torches.setTorchPercent(0);
-  torches.update(1, camera, 5);
-  assert.equal(torches.count, 18);
-  assert.equal(distant.visible, false);
-  assert.equal(plan.view.torchLimit.value, 0);
-  torches.setTorchDensity(1);
-  assert.equal(torches.torchPercent, null);
-  assert.equal(plan.view.torchLimit.value, -1);
-  assert.equal(torches.torchCount, 700);
-  torches.disposeDetails();
-  plan.view.torchField.dispose();
-  plan.view.torchRanks.dispose();
+  t.after(() => {
+    march.dispose();
+    map.dispose();
+  });
+  assert.equal(map.generateMipmaps, true);
+  assert.equal(map.minFilter, THREE.LinearMipmapLinearFilter);
+  assert.equal(map.wrapT, THREE.RepeatWrapping);
+  const { data, width, height } = map.image;
+  const uv = (x: number, z: number) => {
+    const p = new THREE.Vector2(x, z).applyMatrix3(worldToUV.value);
+    p.y -= Math.floor(p.y);
+    return p;
+  };
+  const sample = (x: number, z: number) => {
+    const p = uv(x, z);
+    return data[Math.floor(p.y * height) * width + Math.floor(p.x * width)];
+  };
+  const basin = [{ x: 145, z: 210 }];
+  field.update(basin, 1);
+  const initial = map.version;
+  const lit = sample(145, 210);
+  assert.ok(lit > 200);
+  field.update(basin, 0.5, 18);
+  assert.equal(sample(145, 228), lit);
+  assert.equal(sample(145, 210), 0);
+  assert.equal(map.version, initial);
+
+  march.setMode('night');
+  const camera = new THREE.PerspectiveCamera();
+  const bearers = march.torchSystem.baseTorches;
+  const last = bearers[bearers.length - 1];
+  let start;
+  for (const time of [0, 20, 1010 / 1.7, 9.5]) {
+    clock.value = time;
+    const { x, z } = roadSoldierJS(last.soldierId, time);
+    camera.position.set(x, 4, z);
+    march.update(time, camera, 0.8, 0);
+    const here = uv(x, z);
+    start ??= here;
+    assert.ok(here.distanceTo(start) < 1e-8);
+    assert.ok(sample(x, z) > 200);
+    assert.equal(intensity.value, 0.8);
+    assert.equal(map.version, initial + 1);
+  }
+  march.update(10, camera, 0, 0);
+  assert.equal(intensity.value, 0);
+  assert.equal(map.version, initial + 1);
+  march.setMode(null);
+  field.update(basin, 1);
+  assert.equal(sample(145, 210), lit);
+  assert.equal(map.version, initial + 2);
+});
+
+test('every Isengard soldier can carry a torch without allocating a million local lights', () => {
+  const plan = createMuster(1_000_000);
+  const { torchOrder } = plan.view;
+  const lights = createIsengardNightTorches({ clock: plan.time, layout: plan.layout, forges, torchOrder });
+  plan.attachBanners(lights);
+  lights.setTorchPercent(100);
+  assert.equal(lights.torchCount, 1_000_000);
+  assert.equal(lights.count, 1_000_016);
+  assert.equal(lights.torchBearers.length, 2800);
+  assert.equal(lights.lights.length, 4);
+  const { ids, count } = lights.denseSources!;
+  assert.equal(count, 997_200);
+  const seen = new Uint8Array(1_000_000);
+  let rank = 0;
+  const check = (id: number) => {
+    assert.equal(seen[id]++, 0);
+    assert.equal(torchOrder.ranks[id], ++rank);
+  };
+  for (const { soldierId } of lights.torchBearers) check(soldierId);
+  for (const id of ids) check(id);
+  assert.equal(rank, 1_000_000);
+  const version = torchOrder.map.version;
+  lights.setTorchPercent(23.4567);
+  assert.equal(lights.denseSources!.ids, ids);
+  assert.equal(lights.denseSources!.count, 234567 - 2800);
+  assert.equal(torchOrder.limit.value, 234567);
+  assert.equal(torchOrder.map.version, version);
+  plan.setCount(50_000);
+  assert.equal(lights.torchCount, 11728);
+  assert.notEqual(lights.denseSources!.ids, ids);
+  lights.setTorchPercent(0);
+  assert.equal(lights.denseSources, null);
+  assert.equal(torchOrder.limit.value, 0);
+  assert.equal(lights.count, lights.landmarkCount);
+  lights.setTorchDensity(4);
+  assert.equal(torchOrder.limit.value, -1);
+  assert.equal(lights.torchCount, 880);
+  torchOrder.map.dispose();
   plan.view.formationTexture.dispose();
+  plan.view.torchField.map.dispose();
 });

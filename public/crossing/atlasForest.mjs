@@ -1,138 +1,10 @@
 // Atlas coordinates and heights are kilometres. Keep the continuous canopy
 // field independent of camera position and of the resident tree cells.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
-
-function smooth(t) {
-  return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
-}
-
-function hash(x, z, salt) {
-  let h = Math.imul(x, 0x1f1f1f1f) ^ Math.imul(z, 0x6c8e9cf5) ^ salt;
-  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
-  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-function noise(x, z) {
-  const i = Math.floor(x), j = Math.floor(z);
-  const u = smooth(x - i), v = smooth(z - j);
-  return (1 - v) * ((1 - u) * hash(i, j, 1729) + u * hash(i + 1, j, 1729))
-    + v * ((1 - u) * hash(i, j + 1, 1729) + u * hash(i + 1, j + 1, 1729));
-}
-
-const FIR = 0, LEAF = 1, GOLD = 2, MIRK = 3, OLD = 4;
-const bins = Array.from({ length: 48 * 48 }, () => []);
-function region(x, z, rx, rz, weight, kind = LEAF) {
-  const patch = { x, z, ix: 1 / rx, iz: 1 / rz, weight, kind };
-  for (let j = Math.floor((z - rz) / 64); j <= Math.floor((z + rz) / 64); j++)
-    for (let i = Math.floor((x - rx) / 64); i <= Math.floor((x + rx) / 64); i++)
-      bins[(j + 23) * 48 + i + 22].push(patch);
-}
-
-// Overlapping stands follow valleys. The outer belt of each stand is
-// broken into fingers by the same noise field, including across bin edges.
-region(60, -57, 57, 73, 1, OLD);
-region(78, -111, 55, 62, .98, OLD);
-region(32, -24, 27, 31, .95, OLD);
-region(123, -279, 56, 56, 1, GOLD);
-region(155, -258, 40, 37, .91, GOLD);
-region(389, -671, 154, 126, 1, MIRK);
-region(367, -531, 133, 204, 1, MIRK);
-region(425, -416, 142, 178, 1, MIRK);
-region(348, -337, 87, 95, .96, MIRK);
-region(475, -611, 86, 115, .95, MIRK);
-// Small windbreaks and streamside copses around the inhabited valleys.
-region(150.69, 117.86, .24, .44, .82);
-region(151.35, 118.07, .17, .58, .75);
-region(151.03, 118.44, .68, .13, .62);
-region(4.78, 71.68, .12, .29, .76, FIR);
-region(5.24, 71.58, .14, .32, .79, FIR);
-region(-368.21, -549.87, .18, .4, .72);
-// Northern uplands, Anduin valley and western foothills.
-region(156, -844, 108, 87, .75, FIR);
-region(169, -640, 67, 191, .64, FIR);
-region(85, -478, 52, 145, .77, FIR);
-region(-16, -687, 93, 151, .88, FIR);
-region(-41, -432, 89, 216, .76, FIR);
-region(-86, -232, 67, 118, .61);
-region(560, -870, 183, 62, .61, FIR);
-region(679, -684, 81, 102, .44, FIR);
-// Lindon, Eriador, Shire, Old Forest, Chetwood and southern woods.
-region(-975, -597, 86, 253, .88);
-region(-858, -668, 69, 187, .8, FIR);
-region(-850, -392, 73, 129, .75);
-region(-694, -554, 103, 78, .56);
-region(-566, -500, 39, 44, .93);
-region(-454, -542, 29, 36, .86);
-region(-380, -706, 111, 78, .58, FIR);
-region(-278, -418, 91, 57, .48);
-region(-258, -126, 92, 99, .64);
-region(-243, 197, 101, 70, .88);
-region(-96, 164, 96, 49, .69);
-region(76, 194, 123, 46, .63);
-region(262, 255, 109, 57, .7);
-region(387, 269, 51, 31, .86);
-region(462, 240, 29, 27, .93);
-region(513, 321, 24, 112, .84);
-region(479, 441, 37, 73, .59);
-region(270, 391, 87, 64, .72);
-region(134, 343, 76, 77, .6);
-
-// Negative weights are settlement clearings with a soft outer margin.
-for (const [x, z, r] of [
-  [0, 0, 5], [5, 72, .32], [151, 118, .25], [55, -310, 3], [5, -641, 2],
-  [100, -921, 4], [-651, -521, 2], [-473, -520, 3], [-368, -550, .09],
-  [-923, -517, 4], [-490, -690, 4], [-263, -176, 3], [476, -831, 4],
-  [477, -803, 3], [480, -779, 4], [464, 282, 6], [491, 274, 5],
-  [548, 290, 4], [551, 185, 5], [667, 272, 5], [161, 902, 5],
-]) region(x, z, r, r, -1);
-
-function localBin(x, z) {
-  return bins[(Math.floor(z / 64) + 23) * 48 + Math.floor(x / 64) + 22];
-}
-
-function distance2(p, x, z) {
-  const u = (x - p.x) * p.ix, v = (z - p.z) * p.iz;
-  return u * u + v * v;
-}
-
-function habitat(x, z, y) {
-  if (y <= .001 || y >= 1.85 || x < -1350 || x > 1550 || z < -1460 || z > 1250
-    || (x >= 525 && z >= 158 && z <= 508)) return 0;
-  const line = 1.85 - .7 * smooth((-z - 260) / 710);
-  return smooth((line - y) / .52) * smooth((y - .001) / .012);
-}
-
-export function forestDensity(x, z, y) {
-  const climate = habitat(x, z, y);
-  if (!climate) return 0;
-  const patches = localBin(x, z);
-  let edge = 0, clearing = 1;
-  for (let i = 0; i < patches.length; i++) {
-    const p = patches[i], d = distance2(p, x, z);
-    if (d >= 1) continue;
-    if (p.weight < 0) clearing = Math.min(clearing, smooth((d - .4) / .6));
-    else edge = Math.max(edge, p.weight * smooth((1 - d) * 1.8));
-  }
-  if (!edge || !clearing) return 0;
-  const breaks = .46 * noise(x * .077, z * .077) + .34 * noise(x * .43, z * .43)
-    + .2 * noise(x * 3.8, z * 3.8);
-  return climate * clearing * smooth((edge + breaks * .76 - .46) * 1.32)
-    * (.64 + .36 * smooth((breaks - .24) * 2.6));
-}
-
-function biome(x, z) {
-  const patches = localBin(x, z);
-  let best = 0, kind = LEAF;
-  for (let i = 0; i < patches.length; i++) {
-    const p = patches[i], strength = p.weight * (1 - distance2(p, x, z));
-    if (p.weight > 0 && strength > best) {
-      best = strength;
-      kind = p.kind;
-    }
-  }
-  return kind;
-}
+import {
+  FIR, LEAF, FOREST_GOLD as GOLD, MIRK, OLD, hash, noise, smooth, forestDensity, forestPalette,
+} from './atlasWoodlands.mjs';
+export { forestDensity, forestBiome, forestPalette, FOREST_GOLD } from './atlasWoodlands.mjs';
 
 // A single indexed tree combines bark, roots, forks and overlapping leaf
 // masses. The trunk runs below the sample point so its base bites into slopes.
@@ -233,6 +105,7 @@ const PALETTES = [
   [0xc88029, 0xeaae3c, 0xefca63, 0xb59639],
   [0x203f35, 0x304d3a, 0x435d3a, 0x354c2c],
   [0x354728, 0x48602f, 0x5a682f, 0x3a5637],
+  [0x47622f, 0x57743b, 0x6e7a3c, 0x5c7440],
 ];
 // Three uneven treetops share a scalloped skirt and one buried root. Unlike
 // crossed cards this stays solid when the camera goes directly overhead.
@@ -341,11 +214,11 @@ export function createWoodland(scene, sample) {
       // gaps before asking the terrain for a precise height and water mask.
       if (roll >= forestDensity(x, z, .1)) continue;
       sample(x, z, surface);
-      if (surface.isWater || !(surface.forest > roll) || !habitat(x, z, surface.y)) continue;
-      let kind = biome(x, z);
+      if (surface.isWater || !(surface.forest > roll)) continue;
       const mix = hash(u, v, 197);
-      if (kind === FIR && mix < .13 && surface.y < .8) kind = LEAF;
-      else if (kind !== GOLD && (mix > .94 || surface.y > 1.1)) kind = FIR;
+      // The atlas uses absolute km, the cinema view exaggerated metres.
+      const palette = forestPalette(x, z, hash(u, v, 131), (surface.y - .29) * 650);
+      const kind = mix < palette.coniferBias ? FIR : palette.kind === FIR ? LEAF : palette.kind;
       const giant = kind === OLD || kind === MIRK;
       const height = (giant ? 23 + 15 * hash(u, v, 533) : 13 + 16 * hash(u, v, 533)) * .001;
       const at = cell.count++ * STRIDE;
@@ -392,7 +265,8 @@ export function createWoodland(scene, sample) {
         // Stagger the expensive branch geometry per tree through a zoom.
         const reach = .092 + .078 * data[i + 9];
         const near = dx * dx + dz * dz + .64 * altitude * altitude < reach * reach;
-        mesh = meshes[near ? (kind === FIR ? 2 : kind >= MIRK ? 4 : 3) : kind === FIR ? 0 : 1];
+        const detailed = kind === FIR ? 2 : (kind === OLD || kind === MIRK) ? 4 : 3;
+        mesh = meshes[near ? detailed : kind === FIR ? 0 : 1];
         tint.setHex(data[i + 6]);
       }
       const c = data[i + 4], s = data[i + 5];

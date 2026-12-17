@@ -781,7 +781,7 @@
 
 .segmented {
   display: grid;
-  grid-template-columns: 1.35fr 0.85fr 0.85fr;
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   flex: 1;
 }
@@ -966,12 +966,6 @@
   cursor: pointer;
 }
 
-.lab .torchSlider {
-  box-sizing: content-box;
-  border-block: 10px solid transparent;
-  background-clip: content-box;
-}
-
 .lab .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
@@ -1088,6 +1082,19 @@
   border-radius: 10px;
 }
 
+.roadScrubber {
+  display: grid;
+  flex: 1;
+  text-align: center;
+}
+
+.roadScrubber .slider {
+  width: 100%;
+  box-sizing: content-box;
+  border-block: 8px solid transparent;
+  background-clip: content-box;
+}
+
 .playPauseBtn {
   display: inline-flex;
   align-items: center;
@@ -1133,6 +1140,23 @@
 .shotSelect {
   width: 174px;
   flex-shrink: 0;
+}
+
+.crowBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+}
+
+.crowKeys {
+  flex-basis: 100%;
+  text-align: center;
+  color: #e1dcca;
+  font: 500 11px/1.5 var(--iso-sans);
 }
 
 .hotkeyLegend {

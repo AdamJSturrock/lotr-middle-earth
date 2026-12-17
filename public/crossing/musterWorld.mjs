@@ -5,6 +5,7 @@ import { createPaths } from './atlasPaths.mjs';
 import { createJourneyLine, deepingJourney } from './atlasJourney.mjs';
 import { roads } from './atlasRoads.mjs';
 import { createVolcano } from './atlasVolcano.mjs';
+import { createMountainBeacons } from './mountainBeacons.mjs';
 import { places } from './atlasPlaces.mjs';
 import { createWoodland } from './atlasForest.mjs';
 import { rivers } from './atlasWaters.mjs';
@@ -133,6 +134,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     geo.setAttribute('landCover', new THREE.BufferAttribute(cover, 4, true));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    beacons.fitSummits(positions, data.step, request.half);
     geo.computeVertexNormals();
     surface.geometry.dispose();
     surface.geometry = geo;
@@ -149,6 +151,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
   let w, h, lastTime, lastStats = 0, frameId, needsStats = true;
   const keys = new Set();
   const temp = {};
+  const beacons = createMountainBeacons({ parent: scene, mode: 'atlas', heightAt: (x, z) => sample(x, z, temp).y });
   const offset = new THREE.Vector3();
   function size() {
     w = max(1, canvas.clientWidth);
@@ -190,13 +193,15 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     if (trail) trail.visible = route;
     const point = route ? deepingJourney(routeFraction) : null;
     const p = route ? { ...point, id } : places.find(v => v.id === id);
-    const [radius, elevation, angle, dy] = route
+    const summit = beacons.summitFor(id);
+    const [radius, elevation, angle, dy] = summit ? [.18, 16, 64, .015] : route
       ? [lerp(.67, 4, THREE.MathUtils.smoothstep(Math.min(point.km, point.total - point.km), 0, 4)),
          38, THREE.MathUtils.radToDeg(Math.atan2(-point.dx, -point.dz)) + 18, .026]
       : !p ? [max(3160, 3520 / camera.aspect), 87, 0, 0]
       : views[id] ?? [p.range, 33, 17, 0];
     const range = p ? radius * clamp(.59 / camera.aspect, 1, 2.5) : radius;
-    const x = p?.x ?? 12, z = p?.z ?? -95;
+    const anchor = summit ?? p;
+    const x = anchor?.x ?? 12, z = anchor?.z ?? -95;
     active = p?.id ?? 'overview';
     lift = dy;
     previousCrown = 0;
@@ -241,7 +246,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       // Undo the previous lens offset before measuring deliberate panning.
       center.x -= previousCrown * .268;
       center.z -= previousCrown * .148;
-      const p = active === 'deeping-road' ? deepingJourney(routeFraction) : places.find(p => p.id === active);
+      const p = active === 'deeping-road' ? deepingJourney(routeFraction) : beacons.summitFor(active) ?? places.find(p => p.id === active);
       if (p && hypot(p.x - center.x, p.z - center.z) > min(.3, dist * .13)) {
         active = '';
         if (trail) trail.visible = false;
@@ -291,6 +296,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     const eyeX = lerp(center.x, camera.position.x, 1 - focus);
     const eyeZ = lerp(center.z, camera.position.z, 1 - focus);
     trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y);
+    beacons.update(camera, t.value);
     renderer.render(scene, camera);
     if (needsStats && now - lastStats > 160) {
       needsStats = false;
@@ -312,6 +318,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       resize.disconnect();
       orbit.dispose();
       labels.replaceChildren();
+      beacons.dispose();
       sites.dispose();
       trees.dispose();
       doom.dispose();

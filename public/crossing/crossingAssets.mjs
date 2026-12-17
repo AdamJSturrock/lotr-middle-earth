@@ -30,6 +30,7 @@ export const CROSSING_ASSET_HASHES = {
   "models/ent_willow.glb": "5e7c3a05",
   "models/grima.glb": "3ce8eb68",
   "models/isengard_pike.glb": "0d0c380b",
+  "models/muster/raven-flight-v1.glb": "bbad0562",
   "models/orthanc.glb": "0cd3d0bf",
   "models/saruman.glb": "ef9ba875",
   "models/uruk_banner.glb": "245a0520",

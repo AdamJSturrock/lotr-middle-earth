@@ -4,6 +4,18 @@ function place(id, name, region, x, z, range, description) {
   return { id, name, region, x, z, range, description };
 }
 
+// Approximate crest anchors in east-to-west signalling order. Each renderer
+// refines these against its own elevation grid before placing the fires.
+export const beaconSites = [
+  { id: 'beacons', name: 'Amon Dîn', x: 435.50, z: 278.36 },
+  { id: 'beacon-eilenach', name: 'Eilenach', x: 386.76, z: 252.88 },
+  { id: 'beacon-nardol', name: 'Nardol', x: 349.83, z: 248.11 },
+  { id: 'beacon-erelas', name: 'Erelas', x: 303.85, z: 228.40 },
+  { id: 'beacon-min-rimmon', name: 'Min-Rimmon', x: 246.57, z: 210.15 },
+  { id: 'beacon-calenhad', name: 'Calenhad', x: 222.59, z: 188.87 },
+  { id: 'beacon-halifirien', name: 'Halifirien', x: 177.63, z: 180.08 },
+];
+
 export const places = [
   place('isengard', 'Isengard', 'Rohan', 0, 0, 2.6,
     'Steep slopes cradle the upper valley of the Isen.'),
@@ -33,6 +45,9 @@ export const places = [
     'The Morgulduin cuts through the western mountains of Mordor.'),
   place('mount-doom', 'Mount Doom', 'Mordor', 620, 259, 14,
     'A lone volcanic cone rises from the dark plain.'),
+  ...beaconSites.map(({id, name, x, z}, i) => place(id, name, 'Beacons of Gondor', x, z, .24,
+    i === 6 ? 'The westernmost watchtower overlooks the road to Rohan.'
+      : 'Follow the beacon fires west along the White Mountains to ' + beaconSites[i + 1].name + '.')),
   place('barad-dur', 'Barad-dûr', 'Mordor', 667, 272, 3.8,
     'A high spur overlooks the plain east of Mount Doom.'),
   place('nurnen', 'Sea of Núrnen', 'Mordor', 741, 391, 60,

@@ -15,7 +15,7 @@ Open [a million torchbearers](http://localhost:3055/muster-lab?mode=fly&count=10
 
 The percentage selects a stable set of soldiers. Each contributes to a shared GPU light field when lit. Nearby bearers have animated flames, local shadows and a pool of four direct lights. The 18 fixed braziers remain at 0%. Select **1×**, **2×** or **4×** to restore the original sparse placements.
 
-In percentage mode, fly towards the army or zoom in. Distant flames share an 8 m cell, then split into 4 m groups and individual flames as they grow on screen. Each glow sits at the brightness-weighted centre of its bearers. The original IDs keep marching and flickering throughout. This reduces the number of flame triangles at distance while every lit bearer still contributes to the light on the ground and armour.
+The default view uses the same individual torches and crowd flames as the hosted Muster Lab. To try distance grouping in free flight, add `&torchLod=1` to the link above and fly towards the army. Distant flames share an 8 m cell, then split into 4 m groups and individual flames as they grow on screen. Each glow sits at the brightness-weighted centre of its bearers. The original IDs keep marching and flickering throughout. This reduces the number of flame triangles at distance while every lit bearer still contributes to the light on the ground and armour.
 
 ## Quick Start
 

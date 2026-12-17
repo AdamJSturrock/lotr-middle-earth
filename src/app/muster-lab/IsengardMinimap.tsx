@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { forestBiome, forestDensity, FOREST_GOLD, MIRK } from '../../../public/crossing/atlasWoodlands.mjs';
+import { FANGORN_BELTS } from '../../../public/crossing/forestSpecies.mjs';
 import styles from './muster.module.css';
 
 export type MinimapCameraState = {
@@ -14,11 +16,13 @@ export type MinimapCameraState = {
   aspect: number;
 };
 
+export type NavigationMode = 'fly' | 'walk' | 'crow';
+
 type MinimapProps = {
   getCamera: () => MinimapCameraState | null;
-  onTeleport: (pos: number[], look: number[], speed?: number, mode?: 'fly' | 'walk') => void;
+  onTeleport: (pos: number[], look: number[], speed?: number, mode?: NavigationMode) => void;
   onWorldPlace?: (placeId: string) => void;
-  navMode: 'fly' | 'walk';
+  navMode: NavigationMode;
   armyCount: number;
   entsActive: boolean;
   nightFactor: number;
@@ -65,6 +69,8 @@ const WORLD_REALM_PINS: readonly WorldRealmPin[] = ([
   { id: 'helms-deep', label: "Helm's Deep", short: "Helm's Deep", kmX: 5, kmZ: 72, kind: 'fortress', showLabel: false },
   { id: 'edoras', label: 'Edoras', short: 'Edoras', kmX: 151, kmZ: 118, kind: 'fortress', showLabel: true },
   { id: 'fangorn', label: 'Fangorn Forest', short: 'Fangorn', kmX: 68, kmZ: -79, kind: 'forest', showLabel: false },
+  { id: 'lorien', label: 'Lothlórien', short: 'Lórien', kmX: 120, kmZ: -279, kind: 'forest', showLabel: false },
+  { id: 'mirkwood', label: 'Mirkwood', short: 'Mirkwood', kmX: 402, kmZ: -520, kind: 'forest', showLabel: true },
   { id: 'misty-mountains', label: 'Misty Mountains', short: 'Misty Mtns', kmX: 40, kmZ: -410, kind: 'mountain', showLabel: false },
   { id: 'white-mountains', label: 'White Mountains', short: 'White Mtns', kmX: 150, kmZ: 159, kind: 'mountain', showLabel: false },
   { id: 'minas-tirith', label: 'Minas Tirith', short: 'Minas Tirith', kmX: 464, kmZ: 282, kind: 'capital', showLabel: true },
@@ -265,6 +271,17 @@ const LANDMARKS: readonly Landmark[] = [
     id: 'fangorn',
     label: 'Fangorn Forest',
     short: 'Fangorn',
+    x: 1370,
+    z: -245,
+    kind: 'forest',
+    camPos: [1110, 336, -240],
+    camLook: [1400, 302, -340],
+    speed: 55,
+  },
+  {
+    id: 'logging',
+    label: 'Logging front',
+    short: 'Logging',
     x: 720,
     z: 860,
     kind: 'forest',
@@ -324,6 +341,24 @@ function paintStaticCartography(
   const wxToPx = (wx: number) => cx + wx * scale;
   const wzToPx = (wz: number) => cy + wz * scale;
 
+  // Rasterize the same grove corridors as the valley before painting its
+  // relief. Widths are in metres and the river still cuts through the mask.
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const path of Object.values(FANGORN_BELTS)) {
+    for (let i = 1; i < path.length; i++) {
+      const [x, z, width] = path[i], [prevX, prevZ, prevWidth] = path[i - 1];
+      ctx.lineWidth = (prevWidth + width) * scale;
+      ctx.beginPath();
+      ctx.moveTo(wxToPx(prevX), wzToPx(prevZ));
+      ctx.lineTo(wxToPx(x), wzToPx(z));
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+  const canopyMask = ctx.getImageData(0, 0, w, h).data;
+
   // 1. Base shaded relief terrain & elevation contours (pixel-sampled offscreen grid)
   const img = ctx.createImageData(w, h);
   const data = img.data;
@@ -350,10 +385,10 @@ function paintStaticCartography(
         // NW sun hillshading for dramatic 3D relief readability
         const hill = Math.max(-0.35, Math.min(0.45, (-slopeDx * 0.0085 - slopeDz * 0.0085)));
         const rx = riverXAtZ(wz);
-        const isEastFangorn = wx > rx + 35 && wz > -260 && r > 660 && r < 2240 && elev < 165;
+        const isEastFangorn = wx > rx + 60 && r > 660 && canopyMask[(py * w + px) * 4 + 3] > 100;
         const isOuterWallRim = r > 596 && r < 785 && wz > -100 && elev < 120 && Math.abs(wx - rx) > 42;
         const isWestClearCut = wx < rx - 35 && wz > 120 && r >= 785 && r < 1800 && elev < 95;
-        if (elev > 340) {
+        if (elev > 340 && !isEastFangorn) {
           // Snow-dusted Southern Alps crests
           const s = Math.min(1, (elev - 340) / 220);
           cr = 58 + s * 64 + hill * 44;
@@ -687,7 +722,7 @@ function paintWorldCartography(canvas: HTMLCanvasElement, size: number) {
   ctx.save();
   ctx.clip();
 
-  // Great Woodlands: Mirkwood, Fangorn, Lothlórien, Shire green hills
+  // Background grasslands and volcanic regions.
   const drawBiomeWash = (kx: number, kz: number, rxKm: number, rzKm: number, inner: string, outer: string) => {
     const px = kmXToPx(kx);
     const py = kmZToPx(kz);
@@ -705,11 +740,6 @@ function paintWorldCartography(canvas: HTMLCanvasElement, size: number) {
     ctx.restore();
   };
 
-  // Mirkwood
-  drawBiomeWash(395, -520, 155, 225, 'rgba(26, 62, 34, 0.72)', 'rgba(26, 62, 34, 0)');
-  // Fangorn & Lothlórien
-  drawBiomeWash(85, -110, 75, 85, 'rgba(32, 74, 40, 0.65)', 'rgba(32, 74, 40, 0)');
-  drawBiomeWash(128, -280, 60, 52, 'rgba(84, 96, 40, 0.50)', 'rgba(84, 96, 40, 0)');
   // The Shire lush green rolling hills
   drawBiomeWash(-635, -520, 145, 115, 'rgba(48, 86, 44, 0.56)', 'rgba(48, 86, 44, 0)');
   // Rohan sweeping golden-olive plains
@@ -717,6 +747,23 @@ function paintWorldCartography(canvas: HTMLCanvasElement, size: number) {
   // Mordor scorched obsidian-volcanic plateau (Gorgoroth + Lithlad)
   drawBiomeWash(690, 315, 210, 175, 'rgba(18, 12, 12, 0.88)', 'rgba(28, 16, 12, 0)');
   drawBiomeWash(640, 265, 115, 92, 'rgba(130, 36, 16, 0.44)', 'rgba(130, 36, 16, 0)');
+
+  // Sample the atlas footprint once per static map at this resolution.
+  // Mountain relief and waterways are drawn over it below.
+  ctx.save();
+  for (let py = 0; py < h; py++) {
+    const z = WORLD_CENTER_KM_Z + (py + .5 - cy) / scaleKm;
+    for (let px = 0; px < w; px++) {
+      const x = WORLD_CENTER_KM_X + (px + .5 - cx) / scaleKm;
+      const cover = forestDensity(x, z, .1);
+      if (cover < .04) continue;
+      const kind = forestBiome(x, z);
+      ctx.fillStyle = kind === FOREST_GOLD ? '#b49743' : kind === MIRK ? '#105039' : '#397043';
+      ctx.globalAlpha = cover * .82;
+      ctx.fillRect(px, py, 1, 1);
+    }
+  }
+  ctx.restore();
 
   // Inland Seas: Sea of Rhûn & Sea of Núrnen
   const drawInlandSea = (kx: number, kz: number, rxKm: number, rzKm: number) => {
@@ -919,7 +966,7 @@ export default function IsengardMinimap({
           [wx, alt, wz],
           [wx + fwdX * lookDist, Math.max(80, alt + fwdY * lookDist), wz + fwdZ * lookDist],
           Math.max(220, alt * 0.45),
-          'fly',
+          navMode === 'crow' ? 'crow' : 'fly',
         );
         return;
       }
@@ -966,14 +1013,14 @@ export default function IsengardMinimap({
       }
       const lm = findLandmarkAt(wx, wz);
       if (lm) {
-        onTeleport(lm.camPos, lm.camLook, lm.speed, 'fly');
+        onTeleport(lm.camPos, lm.camLook, lm.speed, navMode === 'crow' ? 'crow' : 'fly');
         return;
       }
       draggingRef.current = true;
       e.currentTarget.setPointerCapture(e.pointerId);
       flyToWorldXZ(wx, wz, false);
     },
-    [findLandmarkAt, findWorldPinAt, flyToWorldXZ, onTeleport, onWorldPlace, scope, screenToWorld],
+    [findLandmarkAt, findWorldPinAt, flyToWorldXZ, navMode, onTeleport, onWorldPlace, scope, screenToWorld],
   );
 
   const handlePointerMove = useCallback(

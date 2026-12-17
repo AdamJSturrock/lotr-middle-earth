@@ -652,6 +652,23 @@ function buildObsidianChamberArchitecture(ledgeY, faceZ) {
   // Solid obsidian vault roof cap enclosing chamber ceiling cleanly with full perimeter overlap
   geos.push(xform(new THREE.BoxGeometry(xHalf * 2 + 1.2, 0.42, zFront - zRear + 1.4), 0, ledgeY + wallH + 0.16, (zFront + zRear) * 0.5));
 
+  // Carry all three pairs of diagonal ribs into one faceted keystone.
+  // The outer cuts sink into the surround, the ridge covers the rib ends.
+  const cuts = [];
+  let prev;
+  for (const [y, halfWidth, depth] of [[3.05, .018, .28], [3.37, .19, .61],
+    [3.68, .24, .68], [4.38, .45, .71], [5.06, .80, .70], [5.68, .50, .55], [6.52, .12, .25]]) {
+    const row = [[-1, .23], [-.85, depth - .09], [0, depth],
+      [.85, depth - .09], [1, .23]].map(([x, z]) => [x * halfWidth, ledgeY + y, zFront + z]);
+    if (prev) for (let j = 1; j < row.length; j++) {
+      cuts.push(...prev[j - 1], ...prev[j], ...row[j], ...prev[j - 1], ...row[j], ...row[j - 1]);
+    }
+    prev = row;
+  }
+  const keystone = new THREE.BufferGeometry();
+  keystone.setAttribute('position', new THREE.Float32BufferAttribute(cuts, 3));
+  geos.push(keystone);
+
   // --- D. Exterior Balcony Wet Dark Obsidian-Teal Fluted Columns & Diagonal Gothic Claw Ribs (Shots 2, 3, 5, 7, 9!) ---
   // Tightly frames the narrow 1.10m portal (x in [-0.55, +0.55]) with dense sculpted wet dark obsidian fluted
   // columns (x = -2.55..-0.72 and x = +0.72..+2.55) and dramatic diagonal Gothic claw ribs so 85–90% of the
@@ -724,31 +741,33 @@ function buildObsidianChamberArchitecture(ledgeY, faceZ) {
   return mergeGeos(geos);
 }
 
-// A continuous band of chipped obsidian on the outward face. The upper
-// arris meets the flat cap. The underside flares over the baluster heads.
-// Split the triangles so the reflected sky changes across every cut.
-function buildCopingFace(ledgeY, parZ) {
+// The GLB's opaque filler, square pickets and front crossbar all sit
+// between the corner blocks. Keep the plinth, corners and side returns.
+export function legacyFrontRailPart(x, y, z) {
+  const ax = Math.abs(x);
+  const near = (a, b) => Math.abs(a - b) < .001; // Quantized GLB coordinates
+  if (near(ax, 2.296) && near(Math.abs(y - 33.54), .30) && near(Math.abs(z - 27.13), .08)) return 'backing';
+  if (near(ax, 2.359) && near(Math.abs(y - 33.91), .07) && near(Math.abs(z - 27.13), .17)) return 'coping';
+  if (ax < 1.77 && near(Math.abs(y - 33.55), .35) && near(Math.abs(z - 27.13), .13)) return 'picket';
+  return null;
+}
+
+// Join clockwise sections from left to right. Split normals at the facets so
+// each cut reflects a different part of the sky. Cap the two end faces.
+function carvedBand(sections) {
   const triangles = [];
-  let last;
-  for (let i = 0; i <= 64; i++) {
-    const x = (i - 32) * .07 + (i === 0 || i === 64 ? 0 : seededRange(i + 21, -.021, .021));
-    const head = Math.pow(Math.abs(Math.cos(x * Math.PI / .28)), 5);
-    const notch = seeded(i + 81);
-    const depth = .143 + seeded(i + 19) * .015;
-    const profile = [
-      [.960, .088], [.952 - notch * .013, depth - .008],
-      [.930 - notch * .010, depth], [.916 - notch * .004, .125],
-      [.902, .124], [.895 - .009 * notch, depth + .004],
-      [.867 - .012 * notch - head * .010, depth],
-      [.844 - .020 * head, .118], [.844 - .020 * head, .054],
-    ].map(([y,z]) => [x, ledgeY + y, parZ + z]);
-    if (last) {
-      for (let k = 1; k < profile.length; k++) {
-        triangles.push(...last[k - 1], ...last[k], ...profile[k - 1],
-          ...profile[k - 1], ...last[k], ...profile[k]);
-      }
+  for (let i = 1; i < sections.length; i++) {
+    const a = sections[i - 1], b = sections[i];
+    for (let k = 0; k < a.length; k++) {
+      const next = (k + 1) % a.length;
+      triangles.push(...a[k], ...a[next], ...b[k], ...b[k], ...a[next], ...b[next]);
     }
-    last = profile;
+  }
+  for (const end of [sections[0].slice().reverse(), sections.at(-1)]) {
+    const center = [0, 1, 2].map(k => end.reduce((sum, p) => sum + p[k], 0) / end.length);
+    for (let k = 0; k < end.length; k++) {
+      triangles.push(...center, ...end[k], ...end[(k + 1) % end.length]);
+    }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(triangles, 3));
@@ -756,68 +775,73 @@ function buildCopingFace(ledgeY, parZ) {
   return geo;
 }
 
-// The rail top at ledgeY + .96 is the hand contact plane in the reverse shot.
+// Keep the palm flat at 34.02 m. Its fingers turn over the 27.24 m lip.
+// Undercut the lip and drop the lower course over each spindle capital.
+function buildCopingFace(ledgeY, railZ) {
+  const sections = [];
+  for (let i = -60; i <= 60; i++) {
+    const x = i * .035 + (Math.abs(i) === 60 || i % 8 === 0 ? 0 : seededRange(i + 71, -.008, .008));
+    const head = Math.pow(Math.abs(Math.cos(x * Math.PI / .28)), 5);
+    const notch = seeded(i + 81);
+    const depth = .104 + seeded(i + 67) * .015;
+    const base = .89 - .034 * head - .009 * notch;
+    sections.push([
+      [1.020, .110], [1.007, .120], [.992 - notch * .011, depth],
+      [.979 - notch * .006, .091], [.955, .088], [.944, depth],
+      [.930 - notch * .008, depth], [base + .018, depth - .008],
+      [base, .081], [base, -.091], [.921, -.123],
+      [.993, -.139], [1.020, -.111],
+    ].map(([y,z]) => [x, ledgeY + y, railZ + z]));
+  }
+  return carvedBand(sections);
+}
+
+// A raised outer point and a smaller inward tooth, with the arris
+// sweeping down into a pendant on the outside of the post.
+function buildRailClaw(x, side, ledgeY, railZ, sweep = 0) {
+  const cuts = [
+    // Outward offset, lower edge, crest, depth to ridge
+    [-.22, .914, .98, .100], [-.165, .914, 1.026, .133],
+    [-.132, .903, 1.102, .140], [-.102, .884, 1.078, .155],
+    [-.069, .832, 1.069, .174], [-.036, .764, 1.087, .192],
+    [.004, .663, 1.132, .218], [.034, .775, 1.204, .196],
+    [.054, .854, 1.301, .167], [.066, .944, 1.377, .139],
+    [.081, 1.043, 1.260, .112], [.088, 1.086, 1.13, .098],
+  ];
+  const sections = cuts.map(([s, low, high, ridge]) => {
+    const h = high - low;
+    const lip = ridge * .45;
+    return [
+      [high, lip], [high - .09 * h, lip + .026],
+      [high - .34 * h, ridge], [low + .13 * h, ridge * .82],
+      [low, lip], [low + .28 * h, -.046], [high - .14 * h, -.038],
+    ].map(([y,z]) => [x + side * s + sweep * Math.min(1, Math.max(0, (y - .73) / .34)), ledgeY + y, railZ + z]);
+  });
+  return carvedBand(side === 1 ? sections : sections.reverse());
+}
+
 function buildBalconyParapetAndClaws(ledgeY, faceZ) {
-  const geos = [];
-  const parZ = faceZ + 4.30; // Exact BALC_FRONT_Z (spans faceZ + 4.18 .. faceZ + 4.42)
-  const parSpanW = 3.24;     // x in [-1.62, +1.62] linking seamlessly into outer claw piers
-
-  // 1. Stepped obsidian base plinth (y = 0.00..0.14)
-  geos.push(xform(new THREE.BoxGeometry(parSpanW, 0.14, 0.26), 0, ledgeY + 0.07, parZ));
-
-  // The balcony model already supplies open balusters at .56 m centres.
-  // Continue their facets below the coping, adding a fine spindle in each gap.
-  for (let i = -7; i <= 7; i += 2) {
+  const railZ = faceZ + 4.14;
+  const geos = [buildCopingFace(ledgeY, railZ)];
+  // Slender octagonal necks leave the openings clear beneath the scallops.
+  for (let i = -7; i <= 7; i++) {
     const x = i * .28;
-    const r = .041;
-    const z = parZ - .16;
-    for (const [lo, hi, base, tip] of [[.12, .27, 1.55, 1], [.27, .66, 1, .75], [.66, .86, .75, 1.55]]) {
-      geos.push(makeRod(x, ledgeY + lo, z, x, ledgeY + hi, z, r * base, r * tip, 6));
-    }
+    const pier = i === -3 || i === 4;
+    const post = new THREE.LatheGeometry([
+      [.076, .233], [.058, .286], [.038, .31], [.045, .333],
+      [.029, .375], [.025, .728], [.039, .778], [.03, .804],
+      [.037, .838], [.068, .858], [.08, .902],
+    ].map(([r,y]) => new THREE.Vector2(r, y)), 8);
+    post.rotateY(Math.PI / 8);
+    post.scale(pier ? 1.62 : 1, 1, 1.43);
+    geos.push(post.translate(x, ledgeY, railZ));
+    // These two inner piers frame the central seven bays of the speaking rail.
+    // The left crest sweeps in over the rail, keeping its foot on the post.
+    if (pier) geos.push(buildRailClaw(x, Math.sign(i), ledgeY, railZ, i < 0 ? .11 : 0));
   }
-
-  // Stepped coping with a flat ledge for the palm.
-  //    Stepped outward bevel (0.85..0.925) + chamfered coping cap (0.925..0.960) catching crisp cool edge highlights!
-  geos.push(xform(new THREE.BoxGeometry(parSpanW + 0.04, 0.055, 0.235), 0, ledgeY + 0.878, parZ));
-  geos.push(xform(new THREE.BoxGeometry(parSpanW + 0.06, 0.030, 0.244), 0, ledgeY + 0.920, parZ));
-  // Chamfered 45° beveled coping top strips (exact top plane at ledgeY + 0.960m!)
-  // The inner ledge supports the seated palm above the vertical mouldings.
-  geos.push(xform(new THREE.BoxGeometry(parSpanW, 0.055, 0.16), 0, ledgeY + 0.9325, parZ - 0.18));
-  const copingTopW = parSpanW + 0.04;
-  geos.push(xform(new THREE.BoxGeometry(copingTopW, 0.025, 0.195), 0, ledgeY + 0.9475, parZ));
-  // Front (+Z) & rear (-Z) 45° chamfer bevel ribs right along y = 0.925..0.960 to catch crisp grazing sky highlight
-  for (const zSgn of [-1, 1]) {
-    const bevel = new THREE.BoxGeometry(copingTopW, 0.036, 0.036);
-    bevel.rotateX(Math.PI * 0.25);
-    bevel.translate(0, ledgeY + 0.934, parZ + zSgn * 0.098);
-    geos.push(bevel);
-  }
-
-  geos.push(buildCopingFace(ledgeY, parZ));
-
-  // Carry the coping to the model's corner blocks. A tall spike here
-  // would fill the doorway when seen from the far side of the table.
   for (const side of [-1, 1]) {
-    const pier = buildFlutedObsidianColumn(.17, .18, .92, side > 0 ? 530 : 520);
-    geos.push(pier.translate(side * 1.68, ledgeY, parZ - .05));
-    geos.push(xform(new THREE.BoxGeometry(.66, .101, .226), side * 1.94, ledgeY + .904, parZ));
-    for (const dz of [-.075, .075]) {
-      const profile = [
-        [1.47, .83, .045], [1.63, .87, .085], [1.84, .91, .104],
-        [2.09, .96, .078], [2.28, 1.01, .057], [2.43, 1.19, .012],
-      ];
-      for (let i = 1; i < profile.length; i++) {
-        const [x0, y0, r0] = profile[i - 1];
-        const [x1, y1, r1] = profile[i];
-        geos.push(makeRod(
-          side * x0, ledgeY + y0, parZ + dz,
-          side * x1, ledgeY + y1, parZ + dz,
-          r0, r1, 6,
-        ));
-      }
-    }
+    geos.push(buildRailClaw(side * 2.24, side, ledgeY, railZ + .098));
   }
-
   return mergeGeos(geos);
 }
 
@@ -1792,10 +1816,13 @@ function createFlutedObsidianMaterial(obsidianAlb, obsidianNrm, inChamberU, face
   mat.lights = false;
   const p = positionWorld.sub(vec3(0, ledgeY, faceZ));
   const V = normalize(cameraPosition.sub(positionWorld));
-  const stoneUV = vec2(p.x.add(p.z.mul(.86)), p.y.add(p.z.mul(.21))).mul(vec2(.72, .48));
+  // The same dark stone breaks into much shorter facets around the
+  // carved opening. Distort the grain in metres so it wraps the mouldings.
+  const ripple = mx_noise_float(p.mul(vec3(7, 10, 7)));
+  const stoneUV = vec2(p.x.add(p.z.mul(.86)).sub(p.y.mul(.09)),
+    p.y.add(p.z.mul(.21)).add(p.x.mul(.31))).mul(vec2(.62, .49)).add(vec2(.036, -.045).mul(ripple));
   const stone = obsidianAlb ? texture(obsidianAlb, stoneUV).rgb : color(0x20292b);
   const relief = obsidianNrm ? texture(obsidianNrm, stoneUV).xy.sub(.5) : vec2(0);
-  const ripple = mx_noise_float(p.mul(vec3(8, 13, 8)));
   const N = normalize(normalWorld.add(vec3(relief.x, relief.y, relief.x.mul(-.76)).mul(1.18)));
   const facing = clamp(dot(N, V), 0, 1);
   const grazing = pow(float(1).sub(facing), 3);
@@ -1804,6 +1831,7 @@ function createFlutedObsidianMaterial(obsidianAlb, obsidianNrm, inChamberU, face
   const exterior = smoothstep(.02, .27, p.z);
   // Daylight falls away on the return into the arch and inside the corridor.
   const reveal = float(1).sub(smoothstep(.54, .92, abs(p.x)))
+    .mul(float(1).sub(smoothstep(doorApexY - .08, doorApexY + .22, p.y)))
     .mul(smoothstep(-.78, -.42, p.z)).mul(float(1).sub(smoothstep(.31, .62, p.z)));
   const sky = nightU ? float(1).sub(nightU.mul(.68)) : float(1);
   // The cut stones on the front of the arch catch daylight while the
@@ -1814,23 +1842,31 @@ function createFlutedObsidianMaterial(obsidianAlb, obsidianNrm, inChamberU, face
   // Long panes on the back wall, a single rounded doorway opposite. Their
   // images break up at the short changes in pitch along the fluted shafts.
   const aperture = smoothstep(.92, .998, abs(R.z)).mul(float(1).sub(smoothstep(.15, .48, abs(R.y))));
-  const breaks = smoothstep(.12, .82, ripple.add(relief.y.mul(1.65)).add(.27));
+  const breaks = smoothstep(-.20, .61, ripple.add(relief.y.mul(1.24)).add(stone.g.mul(2)));
   const seam = smoothstep(.72, .98, grazing).mul(.48);
   const railZone = smoothstep(3.14, 3.76, p.z);
   // Narrow sky streaks along the flutes. Keep broad frontal faces dark,
   // and pick up cool light on both slopes of each chamfer.
   const flutes = smoothstep(.035, .24, abs(N.x)).mul(float(1).sub(railZone));
-  const reflectance = mix(float(.53), flutes.mul(.30).add(.065), exterior);
+  const reflectance = mix(float(.43), flutes.mul(.18).add(.021), exterior);
   const specular = aperture.add(seam).mul(breaks).mul(height).mul(reflectance);
   const edge = grazing.mul(.5).add(smoothstep(.04, .5, abs(N.y)).mul(.22));
   const tint = mix(color(0x061112), color(0x436164), edge.mul(breaks.mul(.75).add(.25)));
   const base = color(0x050c0d).add(stone.mul(.095)).add(tint);
-  const wet = color(0xb2cfcd).mul(specular);
+  const wet = color(0xb0c8cd).mul(specular);
+  // Face the high window reflection into the swept upper arch. Its lobe
+  // falls away at shoulder height and does not spill across the parapet.
+  const crown = smoothstep(1.56, 2.67, p.y).mul(float(1).sub(railZone))
+    .mul(float(1).sub(smoothstep(.44, 1.95, abs(p.x))));
+  const bevel = smoothstep(.08, .61, abs(N.y)).mul(smoothstep(.08, .54, abs(N.x)));
+  const glancing = smoothstep(-.02, .62, R.x.negate().add(R.y.mul(.64)));
+  const silver = color(0xb9c7cc).mul(crown).mul(bevel).mul(glancing)
+    .mul(breaks.mul(.63).add(.09)).mul(exterior);
   const skyFace = smoothstep(.12, .68, R.y).mul(.62).add(grazing.mul(.30));
   const chip = smoothstep(.20, .78, abs(normalWorld.y));
   const polish = smoothstep(.19, .88, breaks).mul(.68).add(.15);
   const rake = skyFace.mul(chip.mul(.36).add(.19)).mul(polish);
-  const rim = chip.mul(railZone).mul(breaks.mul(.14).add(.026));
+  const rim = chip.mul(railZone).mul(breaks.mul(.27).add(.045));
   const skyRim = color(0x9ab9c8).mul(rake.add(rim)).mul(exterior).mul(height);
   // A soft rake picks out the jamb carving at arm's length, without a
   // bright rim around the opening in the wider views.
@@ -1838,8 +1874,9 @@ function createFlutedObsidianMaterial(obsidianAlb, obsidianNrm, inChamberU, face
     .mul(smoothstep(-.34, -.31, p.z)).mul(float(1).sub(smoothstep(-.27, -.25, p.z)));
   const cut = clamp(dot(N, vec3(.58, .72, -.38)), 0, 1);
   const jamb = color(0x385155).mul(cut.mul(.86).add(.04)).mul(carving).mul(sky);
-  mat.colorNode = color(0x040909).add(base.add(wet).add(skyRim)
-    .add(color(0x152933).mul(exterior).mul(height)).mul(exposure)).add(jamb);
+  const bounce = color(0x0f1d24).mul(exterior).mul(height).mul(breaks.mul(.56).add(.69));
+  mat.colorNode = color(0x040909).add(base.add(wet).add(skyRim).add(silver)
+    .add(bounce).mul(exposure)).add(jamb);
   return mat;
 }
 
@@ -2169,13 +2206,16 @@ function createBalconyArchBlackoutMaterial(ledgeY, stone, nightU) {
   mat.name = 'Orthanc_1to1_BalconyArchBlackout';
   mat.lights = false;
   const h = positionWorld.y.sub(ledgeY);
-  const uvStone = vec2(positionWorld.x.mul(1.8), h.mul(.84));
+  // Sample the back wall along the sightline. A bright repeated stripe
+  // pattern on the plane here made it look like a grille across the arch.
+  const ray = normalize(positionWorld.sub(cameraPosition));
+  const wall = vec2(positionWorld.x, h).add(ray.xy.div(max(.35, ray.z.negate())).mul(1.4));
+  const grain = mx_noise_float(vec3(wall.mul(vec2(6.4, 3.5)), .36));
+  const uvStone = wall.mul(vec2(.46, .33)).add(vec2(.027, .058).mul(grain));
   const vein = stone ? texture(stone, uvStone).g : float(.02);
-  const grain = mx_noise_float(positionWorld.mul(vec3(19, 6, 4)));
-  const rib = sin(positionWorld.x.mul(77).add(grain.mul(2.8)).add(vein.mul(6))).mul(.5).add(.5);
-  const flake = smoothstep(.023, .17, vein.add(grain.mul(.09))).mul(rib);
-  const mist = mix(color(0x10212a), color(0x355565), smoothstep(.25, 2.4, h));
-  const mottled = mist.mul(rib.mul(.18).add(.86)).add(color(0x85a4af).mul(flake));
+  const flake = smoothstep(.048, .19, vein.add(grain.mul(.058)));
+  const mist = mix(color(0x101e24), color(0x314854), smoothstep(.15, 2.6, h));
+  const mottled = mist.mul(grain.mul(.19).add(.94)).add(color(0x5b7881).mul(flake));
   const night = nightU ? float(1).sub(nightU.mul(.62)) : float(1);
   mat.colorNode = mottled.mul(night);
   return mat;
@@ -2277,6 +2317,15 @@ export function palantirCenter(ledgeY = 33.0, faceZ = 22.99) {
   return [0, ledgeY + 1.15, faceZ - 4.65];
 }
 
+/**
+ * @param {object} [options]
+ * @param {object} [options.clock]
+ * @param {import('three').Texture | null} [options.obsidianAlb]
+ * @param {import('three').Texture | null} [options.obsidianNrm]
+ * @param {number} [options.ledgeY]
+ * @param {number} [options.faceZ]
+ * @param {Record<string, unknown> | null} [options.ENV_U]
+ */
 export function buildOrthancChamber1to1({
   clock,
   obsidianAlb = null,

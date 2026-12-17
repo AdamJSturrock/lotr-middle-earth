@@ -1,4 +1,4 @@
-// Persistent IndexedDB + OPFS cache for /crossing-lab's GPU army.
+// Persistent IndexedDB + OPFS cache for the Crossing and Muster armies.
 //
 // Shares the main game's exact `songs-of-stone-assets` (v3) IndexedDB store
 // and OPFS `asset_blobs/<hash>.bin` directory (see `src/game/core/AssetCache.ts`)
@@ -9,10 +9,13 @@
 //
 // Lab-specific BC3 prebake/live-bake outputs (`units` store: transcoded BC3
 // mipmap chains + baked bone matrices + simplified LOD indices) and non-game
-// GLBs (e.g. threejs.org Soldier.glb) live in `crossing-army-cache`.
+// GLBs (e.g. threejs.org Soldier.glb) live in `crossing-army-cache`. Muster
+// keeps lossless colour, motion and shadow layers with each meshlet bundle.
 //
 // Every operation degrades silently on private browsing, missing IndexedDB/OPFS,
 // or QuotaExceededError — caching is purely an accelerator.
+
+import { packPrebakeBundle, prebakeFingerprint, unpackPrebakeBundle } from './armyPrebake.mjs';
 
 const LAB_DB_NAME = 'crossing-army-cache';
 const LAB_DB_VERSION = 1;
@@ -148,6 +151,7 @@ export async function openArmyCache() {
   };
 
   return {
+    hasUnitStore: !!labDb,
     async getUnit(key, expectedFingerprint) {
       if (closed || !labDb) return null;
       try {
@@ -367,4 +371,107 @@ export async function loadGlbCached(loader, cache, url, signal) {
   // Store a clean copy before parseAsync touches the buffer.
   cache.putGlb(url, buf.slice(0));
   return loader.parseAsync(buf, dir);
+}
+
+// Muster uses the full-resolution, uncompressed live atlas. Persist the
+// original RGBA bytes losslessly and regenerate its mips on the active GPU.
+// One slot per loadout, irrespective of army size or camera. Bump the recipe
+// when changing the neutral lighting, armour/cloth shading or clip preparation.
+const MUSTER_RECIPE = 'muster-rgba-1';
+const MAX_MUSTER_BYTES = 32 * 1024 * 1024;
+const LAYERS = ['colour', 'motion', 'shadow'];
+
+export function musterFingerprint(key, unit, layoutMeta) {
+  // Local art overrides can change without a new CDN content hash.
+  if (!/^https?:\/\/.+[?&]v=[a-f0-9]+(?:&|$)/i.test(unit.url)) return null;
+  return [MUSTER_RECIPE, prebakeFingerprint(key, unit, layoutMeta),
+    unit.iron, unit.pike, unit.banner, layoutMeta.revision, layoutMeta.bakeScale].join(':');
+}
+
+// The bake worker already owns the GPU readbacks. Stream chunks directly
+// from those arrays instead of cloning a 96 MiB colour atlas on the UI thread.
+export async function compressMusterLayers(colour, motion, shadow) {
+  /** @type {Record<string, Blob>} */
+  const layers = {};
+  for (const [name, bytes] of Object.entries({ colour, motion, shadow })) {
+    let cursor = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (cursor >= bytes.byteLength) return controller.close();
+        const chunk = bytes.subarray(cursor, cursor + 1024 * 1024);
+        cursor += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    layers[name] = await new Response(stream.pipeThrough(new CompressionStream('gzip'))).blob();
+  }
+  return layers;
+}
+
+function withinBudget(bin, layers) {
+  if (!bin || !LAYERS.every(name => layers?.[name] instanceof Blob)) return false;
+  return LAYERS.reduce((total, name) => total + layers[name].size, bin.byteLength) <= MAX_MUSTER_BYTES;
+}
+
+export function packMusterBake(kind, layoutMeta, fingerprint, layers) {
+  const { key, unit, bones, levels } = kind;
+  const { bin, manifest } = packPrebakeBundle({
+    key, unit, bones, levels, split: kind, layoutMeta, picturesMeta: { ...layoutMeta, ...kind },
+  });
+  return withinBudget(bin, layers) ? { fingerprint, manifest, bin, layers } : null;
+}
+
+// Inflate only one layer at a time and bound the output by the actual GPU
+// target size. Truncated, corrupt and old records all fall back to a live bake.
+async function inflateLayer(blob, length, signal) {
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  await blob.stream().pipeThrough(new DecompressionStream('gzip')).pipeTo(new WritableStream({
+    write(chunk) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    },
+  }), { signal });
+  if (at !== length) throw new Error('Incomplete atlas layer');
+  return bytes;
+}
+
+export async function restoreMusterBake(record, { key, unit, modelParts, layoutMeta, THREE, signal, upload }) {
+  if (!record || signal?.aborted) return null;
+  const textures = {};
+  try {
+    const { bin, manifest, layers } = record;
+    const fingerprint = musterFingerprint(key, unit, layoutMeta);
+    if (!fingerprint || record.fingerprint !== fingerprint || !withinBudget(bin, layers)) return null;
+    for (const name of LAYERS) {
+      const prefix = name === 'colour' ? 'atlas' : name;
+      const width = layoutMeta[prefix + 'Width'], height = layoutMeta[prefix + 'Height'];
+      if (width !== manifest.pictures[prefix + 'Width'] || height !== manifest.pictures[prefix + 'Height']) return null;
+      textures[name] = new THREE.DataTexture(null, width, height);
+      textures[name].generateMipmaps = true;
+    }
+    const hit = unpackPrebakeBundle({
+      bin, manifest, modelParts, textures, needMeshlets: true, needShadows: true,
+      expectedFingerprint: prebakeFingerprint(key, unit, layoutMeta), THREE,
+    });
+    if (!hit) return null;
+    for (const name of LAYERS) {
+      const texture = textures[name], { width, height } = texture.image;
+      texture.image.data = await inflateLayer(layers[name], width * height * 4, signal);
+      if (signal?.aborted) return null;
+      upload(name, texture);
+      texture.image.data = null;
+      texture.dispose();
+      delete textures[name];
+    }
+    delete hit.atlas;
+    delete hit.motion;
+    delete hit.shadowAtlas;
+    hit.bones.frames = hit.frames;
+    return hit;
+  } catch {
+    return null;
+  } finally {
+    for (const texture of Object.values(textures)) texture.dispose();
+  }
 }

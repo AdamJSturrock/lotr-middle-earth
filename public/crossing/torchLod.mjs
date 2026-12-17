@@ -14,16 +14,12 @@ const FINE = SIDE * SIDE;
 const CELLS = FINE + FINE / 4;
 const UNITS = 2048; // Even 1M peak pulses in one cell fit in u32.
 
-// Detailed sockets are allocated in a 12 m square snapped to a 3 m grid.
-// Fade completely before either the square or the 45 m height gate changes.
-export function detailShare(anchor, eye) {
-  const delta = abs(anchor.sub(eye.xz));
-  const horizontal = smoothstep(6, 10.5, max(delta.x, delta.y)).oneMinus();
-  const vertical = smoothstep(26, 39, eye.y.sub(2).abs()).oneMinus();
-  return horizontal.mul(vertical);
-}
-
-export function createTorchLod(view, clock) {
+// The scene already draws the detailed torches. Use exactly the remaining
+// IDs in their existing order, including after a formation change.
+export function createTorchLod(place, travel, clock) {
+  let current;
+  const ids = attributeArray(FORMATION_CAPACITY, 'uint');
+  const limit = uniform(0);
   // Each bearer can contribute one individual and at most one share in
   // each of two fixed grids. Never compact on the CPU or read back a count.
   const size = FORMATION_CAPACITY + CELLS;
@@ -66,14 +62,13 @@ export function createTorchLod(view, clock) {
   }
 
   const split = Fn(() => {
-    If(instanceIndex.lessThan(uint(view.torchLimit)), () => {
-      const id = view.torchRanks.idNode(instanceIndex).toVar();
-      const anchor = view.anchorOf(id).toVar();
-      const rest = view.place(id).sub(vec2(0, view.travel)).toVar();
+    If(instanceIndex.lessThan(uint(limit)), () => {
+      const id = ids.element(instanceIndex).toVar();
+      const rest = place(id).sub(vec2(0, travel)).toVar();
       const distance = length(vec3(rest.x, 2.25, rest.y).sub(eye)).max(0.01).toVar();
       const pixels = focal.div(distance).toVar(); // projected size of one metre
       const pulse = clock.mul(9.1).add(hash(id.add(uint(503))).mul(6.283)).sin().mul(0.2).add(0.86);
-      const energy = uint(pulse.mul(detailShare(anchor, eye).oneMinus()).mul(UNITS).round()).toVar();
+      const energy = uint(pulse.mul(UNITS).round()).toVar();
 
       // Split by projected spacing, with individual sockets guaranteed near
       // the lens even on a tiny render target. Subtract each share once.
@@ -115,8 +110,16 @@ export function createTorchLod(view, clock) {
   const passes = [reset, split, resolve, finish];
   return {
     args, eye, sprites: storage(list.value, 'vec4', size).toReadOnly(),
+    set(source) {
+      if (source && source.ids !== current) {
+        current = source.ids;
+        ids.value.array.set(current);
+        ids.value.needsUpdate = true;
+      }
+      limit.value = source?.count ?? 0;
+    },
     compute(renderer, camera, travel = 0) {
-      if (view.torchLimit.value <= 0) return;
+      if (limit.value <= 0) return;
       eye.value.copy(camera.position);
       eye.value.z -= travel;
       camera.updateMatrixWorld();
@@ -127,12 +130,12 @@ export function createTorchLod(view, clock) {
       });
       renderer.getDrawingBufferSize(dimensions);
       focal.value = Math.max(1, dimensions.y * camera.projectionMatrix.elements[5] * 0.5);
-      split.count = view.torchLimit.value;
+      split.count = limit.value;
       renderer.compute(passes);
     },
     dispose() {
       for (const pass of passes) pass.dispose();
-      for (const buffer of [list.value, sums.value, count.value, args]) buffer.dispose();
+      for (const buffer of [ids.value, list.value, sums.value, count.value, args]) buffer.dispose();
     },
   };
 }
