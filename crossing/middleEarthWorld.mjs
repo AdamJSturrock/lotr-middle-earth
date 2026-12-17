@@ -25,8 +25,10 @@ import {
   reflectedFire,
   socket as BARAD_EYE_SOCKET,
 } from './atlasModels.mjs';
-import { regionalTreeSites, TREE_STRIDE } from './regionalTrees.mjs';
+import { CLUMP_KINDS, regionalTreeSites, TREE_STRIDE } from './regionalTrees.mjs';
 import { FANGORN_SPECIES } from './forestSpecies.mjs';
+import { FIR, forestPalette } from './atlasWoodlands.mjs';
+import { buildClumps, buildGrownForest, realmTint } from './grownTrees.mjs';
 import { buildRecipeForest, buildBroadleafFoliageTexture, buildConiferNeedleTexture } from './isengardLandscape.mjs';
 import { createMountainBeacons } from './mountainBeacons.mjs';
 import { createIsenFord, rampFoot, roadCoverage } from './musterRoad.mjs';
@@ -226,6 +228,17 @@ function createVolcanicTurbulenceTex() {
 // 1. HD WEBGPU TSL TRIPLANAR CONTINENT TERRAIN MATERIAL
 // =====================================================================
 
+// The low cloud over Isengard. It thins continuously as the camera climbs.
+function valleyInversion(camDist) {
+  return smoothstep(850, 4200, length(cameraPosition)).oneMinus()
+    .mul(smoothstep(680, 4850, camDist)).mul(.48)
+    .mul(float(1).sub(smoothstep(240, 1850, positionWorld.y).mul(.53)));
+}
+
+// Lifts the canopy colour on the ground to the brightness of the trees on it.
+// The ground keeps a little sheen that leaves do not have, so take that off.
+const CANOPY_GAIN = 1.28, CANOPY_SHEEN = .021;
+
 function createContinentTerrainMaterial({
   clock, trace,
   alpineAlb,
@@ -236,6 +249,7 @@ function createContinentTerrainMaterial({
   renderDistU,
   doomWorldXZ,
   water = null,
+  clouds = null,
 }) {
   const mat = new THREE.MeshStandardNodeMaterial({
     vertexColors: true,
@@ -426,7 +440,7 @@ function createContinentTerrainMaterial({
   const soil = vec3(1.31, .83, .58).mul(earthMod.x.add(.32)).mul(grain.mul(.15).add(1));
   // Broken crown shadows and clustered treetops continue beyond the last
   // live stem. Filter each scale independently as the footprint grows.
-  const cover = attribute('aCanopy', 'float').mul(steepRock.oneMinus()).mul(landW);
+  const wood = attribute('aCanopy', 'vec4'), cover = wood.w.mul(steepRock.oneMinus()).mul(landW);
   const crowns = mx_noise_float(q.xz.mul(.065)).mul(smoothstep(6, 19, footprint).oneMinus());
   const stands = grain.mul(smoothstep(30, 94, footprint).oneMinus());
   const canopy = broad.mul(.24).add(stands.mul(.37)).add(crowns.mul(.56)).sub(.12);
@@ -434,7 +448,16 @@ function createContinentTerrainMaterial({
   const landMod = mix(mix(floorMod, rockMod, steepRock), soil, worn.mul(.89));
   const ashBase = mix(landMod, rockMod.mul(vec3(0.68, 0.62, 0.60)), ashW.mul(0.75));
   const ashMod = mix(ashBase, rockMod.mul(vec3(0.36, 0.33, 0.34)), doomConeMask.mul(0.82));
-  const dryMod = mix(ashMod, snowMod, snowW);
+  // Seen from a distance a wood is its crowns, not its floor. The ground takes
+  // on their colour where single trees give way to groves, so a wood stays
+  // closed between the groves and beyond the last of them.
+  const canopyShade = crowns.mul(.55).add(stands.mul(.2)).add(broad.mul(.16)).add(1).max(.22);
+  // Closer in it is the floor between the trunks, in the shade of them.
+  const beyond = smoothstep(560, 1500, camDist);
+  const closed = smoothstep(.06, .62, cover.add(grain.mul(.1)).add(broad.mul(.12))).mul(snowW.oneMinus())
+    .mul(mix(.55, 1, beyond));
+  const canopyMod = wood.rgb.div(wood.w.max(.01)).mul(CANOPY_GAIN).sub(CANOPY_SHEEN).max(.003).mul(canopyShade).mul(clouds ?? 1).mul(mix(.5, 1, beyond)).div(attribute('color', 'vec3').max(.004));
+  const dryMod = mix(mix(ashMod, snowMod, snowW), canopyMod, closed);
   const surfaceMod = mix(dryMod, waterMod, waterW);
 
   // Subtle directional relief so continental mountain chains read crisply under overcast light
@@ -442,11 +465,7 @@ function createContinentTerrainMaterial({
   const litSurface = surfaceMod.mul(mix(dirRelief, float(1.0), waterW.mul(0.7)));
 
   // Apply continental aerial perspective cleanly: attenuate diffuse by (1 - aerial) and emit horizonCol * aerial
-  // Let the valley's low cloud thin continuously as the camera climbs.
-  const inversion = varying(smoothstep(850, 4200, length(cameraPosition)).oneMinus()
-    .mul(smoothstep(680, 4850, camDist)).mul(.48)
-    .mul(float(1).sub(smoothstep(240, 1850, positionWorld.y).mul(.53))));
-  const haze = max(aerialAmt, inversion);
+  const haze = max(aerialAmt, varying(valleyInversion(camDist)));
   const hazeKeep = haze.oneMinus();
   mat.colorNode = litSurface.mul(hazeKeep);
   // Fade the guide at ground level and leave water to the stone ford.
@@ -456,9 +475,11 @@ function createContinentTerrainMaterial({
 
   // Dynamic PBR roughness & metalness per biome
   const landRough = mix(dry.mul(0.08).add(0.86), erosion.mul(0.15).add(0.82), steepRock);
-  const snowRough = mix(landRough, drift.mul(0.17).add(0.75), snowCover);
+  const snowRough = mix(mix(landRough, drift.mul(0.17).add(0.75), snowCover), 1, closed);
   mat.roughnessNode = mix(snowRough, float(0.14), waterW).clamp(0.12, 0.96);
   mat.metalnessNode = mix(float(0.0), float(0.10), waterW);
+  // Crowns shade each other and have no sheen of open ground under the sky.
+  mat.aoNode = mix(1, .3, closed.mul(landW));
 
   if (water) {
     // Sierra variant: land shading is unchanged; water emits its own radiance.
@@ -1886,27 +1907,81 @@ function buildBlackGateLandmark({ clock, ENV_U, renderDistU, doomWorldXZ, posXZ 
 // The worker owns site placement. Keep the GPU buffers across terrain swaps.
 // =====================================================================
 
-export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ, clock, sheets, valleySurface, riverIsenDist }) {
+// The air every forest stands in, the same the ground has around it. The
+// valley and the continent share it, and with it one set of materials, so no
+// border shows between the two. The film shots keep the fog they were lit for.
+export function forestAtmosphere({ renderDistU, ENV_U, clock, cloudShadow = null, film = null }) {
+  const { horizonCol, aerialAmt, camDist, nightU } = buildContinentalAerialNodes(renderDistU, ENV_U, toWorldXZ(620, 259));
+  const filmU = uniform(0), mistU = uniform(1), open = max(aerialAmt, valleyInversion(camDist));
+  const amount = varying(film ? mix(open, film.amount, filmU) : open);
+  const air = varying(film ? mix(horizonCol, film.color, filmU) : horizonCol);
+  // Mist gathers between the trunks while the camera is down among them.
+  const mist = varying(smoothstep(float(14), float(240), camDist).mul(.46)).mul(mistU);
+  // From high up the cloud pattern would repeat across the map. Settle on its mean.
+  const clouds = cloudShadow ? mix(cloudShadow(positionWorld.xz, clock), .68, varying(smoothstep(5000, 17000, camDist))) : float(1);
+  return {
+    clouds, filmU, mistU, timeU: clock, gustStrengthU: uniform(.72), nightUniform: nightU, materials: {},
+    sunU: ENV_U?.sunDirU || uniform(new THREE.Vector3(-.34, .16, -.92).normalize()),
+    cShad: clouds.mul(amount.oneMinus()).mul(mist.oneMinus()),
+    haze: air.mul(amount).add(air.mul(vec3(.52, .6, .48)).mul(mist).mul(amount.oneMinus())),
+  };
+}
+
+export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ, clock, grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist }) {
   const { horizonCol, aerialAmt, nightU } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
-  const lighting = {
+  const lighting = grown ? atmosphere ?? forestAtmosphere({ renderDistU, ENV_U, clock }) : {
     sheets, timeU: clock, gustStrengthU: uniform(.45), nightUniform: nightU,
     sunU: ENV_U?.sunDirU || uniform(new THREE.Vector3(-.34, .16, -.92).normalize()),
     cShad: aerialAmt.oneMinus(), haze: horizonCol.mul(aerialAmt), barkTex: null,
   };
-  const tint = new THREE.Color(), size = new THREE.Vector3();
+  const groves = grown ? buildClumps(grown, lighting) : null;
+  if (groves) parent.add(groves.root);
+  const size = new THREE.Vector3();
   const stands = Array.from({ length: FANGORN_SPECIES.length * 2 }, () => ({ count: 0, capacity: 0, matrices: [] }));
   const species = FANGORN_SPECIES.map((item, i) => ({
     ...item, stands: stands.slice(i*2, i*2+2),
-    leafTex: item.conifer ? buildConiferNeedleTexture() : buildBroadleafFoliageTexture(),
+    leafTex: grown ? null : item.conifer ? buildConiferNeedleTexture() : buildBroadleafFoliageTexture(),
   }));
+  // Room for a full wood from the start saves rebuilding while flying into one.
+  const roomy = grown ? 4096 : 256;
   let forest;
+  // Isengard's own ground and trees are known here, not on the worker. Fit the
+  // streamed wood around them. A dropped record has no kind.
+  function settle(records, n, first) {
+    const x = records[n], z = records[n+2], grove = records[n+3] >= first;
+    if (Math.max(Math.abs(x), Math.abs(z)) >= 5200) return;
+    const r = grove ? (records[n+3] - first < 2 ? 22 : 46) * records[n+4] : 9;
+    if (riverIsenDist && riverIsenDist(x, z) < 52 + r || valleyWooded?.(x, z, r)) { records[n+3] = -1; return; }
+    if (!valleySurface) return;
+    const y = valleySurface(x, z);
+    records[n+1] = Math.max(records[n+1], y);
+    if (!grove) return;
+    let low = y, high = y;
+    for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+      const h = valleySurface(x + dx, z + dz);
+      low = Math.min(low, h); high = Math.max(high, h);
+    }
+    // One fir holds where a grove would hang off the slope.
+    if (high - low > .34 * r) { records[n+3] = 2; records[n+4] = 1.2; records[n+6] = forestPalette(0, 0, records[n+7], 0, FIR).hex; }
+  }
   function plant(records) {
     for (const stand of stands) stand.count = 0;
-    for (let n = 3; n < records.length; n += TREE_STRIDE) stands[records[n]].count++;
+    const sizes = CLUMP_KINDS.map(() => 0), first = stands.length;
+    for (let n = 0; n < records.length; n += TREE_STRIDE) {
+      // Without the grove sheets, one of the original trees stands for each.
+      if (!groves && records[n+3] >= first) { records[n+3] = records[n+3] & 1 ? 2 : 4; records[n+4] = 1.2; }
+      settle(records, n, first);
+    }
+    for (let n = 3; n < records.length; n += TREE_STRIDE) {
+      if (records[n] < 0) continue;
+      if (records[n] < first) stands[records[n]].count++;
+      else sizes[records[n] - first]++;
+    }
+    groves?.begin(sizes);
     let grow = false;
     for (const stand of stands) {
       if (stand.count > stand.capacity) {
-        stand.capacity = Math.max(256, 2 ** Math.ceil(Math.log2(stand.count)));
+        stand.capacity = Math.max(roomy, 2 ** Math.ceil(Math.log2(stand.count)));
         stand.windData = new Float32Array(4 * stand.capacity);
         stand.tintData = new Float32Array(4 * stand.capacity);
         grow = true;
@@ -1915,10 +1990,11 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
     }
     for (let n = 0; n < records.length; n += TREE_STRIDE) {
       const x = records[n], z = records[n+2], kind = records[n+3];
-      let y = records[n+1];
-      if (Math.max(Math.abs(x), Math.abs(z)) < 5200) {
-        if (riverIsenDist && riverIsenDist(x, z) < 60) continue;
-        if (valleySurface) y = Math.max(y, valleySurface(x, z));
+      const y = records[n+1];
+      if (kind < 0) continue;
+      if (kind >= first) {
+        groves?.add(kind - first, x, y, z, records[n+4], records[n+5], records[n+6], records[n+7]);
+        continue;
       }
       const stand = stands[kind], i = stand.count++, k = i * 4;
       const scale = records[n+4], yaw = records[n+5], seed = records[n+7];
@@ -1927,13 +2003,8 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
       m.setPosition(x, y - .48 * scale, z);
       // The atlas palette supplies absolute leaf colour. Recipes already
       // contain green pigment, so apply the ratio to a neutral crown.
-      tint.setHex(records[n+6]).multiplyScalar(.82 + .36 * seed);
-      const t = stand.tintData, w = stand.windData;
-      const fir = FANGORN_SPECIES[kind >> 1].conifer;
-      t[k] = tint.r / (fir ? .023 : .064);
-      t[k+1] = tint.g / (fir ? .068 : .092);
-      t[k+2] = tint.b / (fir ? .042 : .035);
-      t[k+3] = seed;
+      const w = stand.windData;
+      realmTint(stand.tintData, k, records[n+6], seed, FANGORN_SPECIES[kind >> 1].conifer);
       w[k] = Math.cos(yaw + .67);
       w[k+1] = Math.sin(yaw + .67);
       w[k+2] = (x * .78 + z * .62) * .018;
@@ -1941,16 +2012,17 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
     }
     if (grow) {
       if (forest) releaseObjectTree(forest.root);
-      forest = buildRecipeForest(species, lighting);
+      forest = grown ? buildGrownForest(grown, species, lighting) : buildRecipeForest(species, lighting);
       forest.root.name = 'MiddleEarth_RegionalWoodlands';
       forest.root.userData.drawnByRung = forest.counts;
       parent.add(forest.root);
     } else forest?.replant();
+    groves?.end();
   }
   return {
     plant,
     update(camera, height) { forest?.update(camera, height); },
-    dispose() { if (forest) releaseObjectTree(forest.root); },
+    dispose() { if (forest) releaseObjectTree(forest.root); groves?.dispose(); },
   };
 }
 
@@ -1959,7 +2031,7 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
 // =====================================================================
 
 export function createUnifiedMiddleEarth({
-  sheets, valleySurface, riverIsenDist,
+  grown = null, atmosphere = null, renderDistU: sharedDistU = null, sheets, valleySurface, valleyWooded, riverIsenDist,
   scene,
   clock: callerClock,
   alpineAlb = null,
@@ -1977,7 +2049,8 @@ export function createUnifiedMiddleEarth({
   const lifetime = new AbortController();
 
   let renderDistM = DEFAULT_RENDER_DIST_M;
-  const renderDistU = uniform(renderDistM);
+  const renderDistU = sharedDistU ?? uniform(renderDistM);
+  renderDistU.value = renderDistM;
 
   // Canonical landmark positions in world meters (1 unit = 1m, Isengard = (0,0))
   const POS = {
@@ -2005,8 +2078,9 @@ export function createUnifiedMiddleEarth({
 
   // --- 1. HD Triplanar Continent Terrain Mesh ---
   const trace = uniform(0);
+  const clouds = atmosphere?.clouds;
   const terrainMat = createContinentTerrainMaterial({
-    clock, trace,
+    clock, trace, clouds,
     alpineAlb,
     alpineNrm,
     earthAlb,
@@ -2022,7 +2096,7 @@ export function createUnifiedMiddleEarth({
   terrainMesh.frustumCulled = false;
   worldGroup.add(terrainMesh, createIsenFord());
   const unbindSierraWater = bindSierraMaterial(water, terrainMesh, () => createContinentTerrainMaterial({
-    clock, alpineAlb, alpineNrm, earthAlb, earthNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, water,
+    clock, alpineAlb, alpineNrm, earthAlb, earthNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, water, clouds,
   }));
 
   // Async terrain streaming worker with automatic sync fallback
@@ -2045,7 +2119,7 @@ export function createUnifiedMiddleEarth({
       const count = data.positions.length / 3;
       geo.setAttribute('aBiome', new THREE.BufferAttribute(new Float32Array(count * 4), 4));
     }
-    geo.setAttribute('aCanopy', new THREE.BufferAttribute(data.canopy ?? new Float32Array(data.positions.length / 3), 1));
+    geo.setAttribute('aCanopy', new THREE.BufferAttribute(data.canopy ?? new Float32Array(data.positions.length / 3 * 4), 4));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     woodlands.plant(data.trees ?? regionalTreeSites(data.request, data));
     beacons.fitSummits(data.positions, data.step, data.request?.half);
@@ -2266,7 +2340,7 @@ export function createUnifiedMiddleEarth({
 
   // --- 3. Streamed Regional Woodlands ---
   const woodlands = createRegionalWoodlands({
-    sheets, valleySurface, riverIsenDist, clock,
+    grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock,
     parent: worldGroup,
     renderDistU,
     ENV_U,

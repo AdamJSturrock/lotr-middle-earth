@@ -36,9 +36,10 @@ import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
 import { fordHeight, southPassHeight, southRoadX, worldRoadPose } from './musterRoad.mjs';
 import { loadForestSheets } from './forestImpostors.mjs';
-import { createUnifiedMiddleEarth } from './middleEarthWorld.mjs';
+import { classicTrees, loadGrownTrees } from './grownTrees.mjs';
+import { createUnifiedMiddleEarth, forestAtmosphere } from './middleEarthWorld.mjs';
 import { createSierraWater } from './sierraWater.mjs';
-import { WORLD_PLACES, sampleMiddleEarth, shadeVertex } from './middleEarthTerrain.mjs';
+import { WORLD_PLACES, sampleMiddleEarth, shadeCanopy, shadeVertex } from './middleEarthTerrain.mjs';
 import * as isengardCaverns from './isengardCaverns.mjs';
 import {
   FORMATION_CAPACITY, FORMATION_WIDTH, MARCH_SPEED, TICKS_PER_METRE, craneX, formationAnchor, packFormation,
@@ -1211,6 +1212,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     ridgeModel ?? loadGlb('models/uruk_hero.glb'),
   ]);
   heroGlbsPromise.catch(() => {});
+  // The forests load alongside. Without them the original trees still stand.
+  const grownTreesPromise = classicTrees() ? null : loadGrownTrees().catch((err) => {
+    console.warn('[muster] Planting the original trees:', err);
+    return null;
+  });
   const skyTex = loadTile('textures/overcast_sky.webp', true);
   const stoneAlb = loadTile('textures/obsidian_stone_albedo.webp', true);
   const stoneNrm = loadTile('textures/obsidian_stone_normal.webp', false);
@@ -1566,9 +1572,14 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     water,
     env: ENV_U,
   });
-  const sheets = loadForestSheets();
+  const grown = await grownTreesPromise;
+  const sheets = grown ? null : loadForestSheets();
+  const renderDistU = uniform(60000);
+  const atmosphere = grown ? forestAtmosphere({ renderDistU, ENV_U, clock, cloudShadow: cloudShadowAt,
+    film: { color: aerialCol, amount: mistFactor } }) : null;
   const forestSurface = {};
   const forestGroup = buildFangornForestAndStumps({
+    grown, atmosphere,
     sheets,
     barkAlb: timberAlb,
     timberAlb,
@@ -1713,7 +1724,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // 9. Unified HD Middle-earth World (seamless continental terrain, landmarks, ocean & Mordor volcano
   //    mounted directly in the single HD WebGPU scene — completely hidden during Film Script mode!)
   const middleEarth = createUnifiedMiddleEarth({
-    sheets, valleySurface, riverIsenDist,
+    grown, atmosphere, renderDistU, sheets, valleySurface, valleyWooded: forestGroup.userData.wooded, riverIsenDist,
     scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
   });
   let latestWorldInfo = null;
@@ -2085,11 +2096,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         camera.updateProjectionMatrix();
       }
       worldFogScaleU.value = 1.0;
+      if (atmosphere) atmosphere.mistU.value = 0;
     } else {
       const renderDistM = worldInfo?.renderDistM ?? 60000;
       const localGroundY = inIsengard
         ? groundYAt(camera.position.x, camera.position.z)
         : (Number.isFinite(worldInfo?.altitudeM) ? camera.position.y - worldInfo.altitudeM : 0);
+      if (atmosphere) atmosphere.mistU.value = 1 - ramp(camera.position.y - localGroundY, 26, 90);
       const targetFar = Math.max(12000, renderDistM * 2.4);
       const targetNear = crow?.active ? 0.12 : Math.max(0.15, Math.min(18.0, Math.max(0, camera.position.y - localGroundY) * 0.0022));
       if (
@@ -2137,6 +2150,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     distantFloor.visible = farBasin;
     chamber1to1.group.visible = inIsengard && !sideScene;
     forestGroup.userData.setCinema?.(film);
+    if (atmosphere) atmosphere.filmU.value = film ? 1 : 0;
     orthanc.visible = (inIsengard || farBasin) && !ridge;
     // Isolated faces are shot on long lenses. The other actor and their
     // non-frustum-culled groom are completely outside the camera gate.
@@ -5476,7 +5490,7 @@ function prepareValleyBiomes(geometry) {
   const { position, normal } = geometry.attributes;
   const colors = new Float32Array(position.count * 3);
   const biomes = new Float32Array(position.count * 4);
-  const canopy = new Float32Array(position.count);
+  const canopy = new Float32Array(position.count * 4);
   const sample = {};
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i), z = position.getZ(i);
@@ -5485,12 +5499,12 @@ function prepareValleyBiomes(geometry) {
     sample.isWater = false; // Water follows the carved channel on its own mesh.
     const ny = normal.getY(i);
     const slope = Math.hypot(normal.getX(i), normal.getZ(i)) / Math.max(.001, ny);
-    canopy[i] = sample.forest;
+    shadeCanopy(canopy, i * 4, x, z, sample);
     shadeVertex(colors, i * 3, biomes, i * 4, x, z, sample, slope);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('aBiome', new THREE.BufferAttribute(biomes, 4));
-  geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 1));
+  geometry.setAttribute('aCanopy', new THREE.BufferAttribute(canopy, 4));
 }
 
 function isengardMountains(earthAlb, alpineAlb, clock, alpineNrm) {

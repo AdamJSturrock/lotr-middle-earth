@@ -24,6 +24,9 @@
 import { forestCardBatch } from './forestImpostors.mjs';
 import { fangornTemplates } from './fangornTemplates.mjs';
 import { FANGORN_REACH_M, FANGORN_SPECIES, FANGORN_BELTS } from './forestSpecies.mjs';
+import { FIR, forestPalette, OLD } from './atlasWoodlands.mjs';
+import { buildGrownForest, realmTint } from './grownTrees.mjs';
+import { WORLD_KM_TO_M } from './middleEarthTerrain.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { bindSierraMaterial, createSierraWaterMaterial } from './sierraWater.mjs';
 
@@ -3137,6 +3140,8 @@ function buildDistantLoggingFront(stumps, logs, snags, cloudShadow) {
 }
 
 export function buildFangornForestAndStumps({
+  grown = null,
+  atmosphere = null,
   sheets = null,
   barkAlb = null,
   timberAlb = null,
@@ -3157,7 +3162,7 @@ export function buildFangornForestAndStumps({
   const timeU = clock || uniform(0.0);
   const sunU = sunDirU || uniform(DEFAULT_SUN_DIR.clone());
   const nightUniform = nightU || uniform(0.0);
-  const gustStrengthU = uniform(0.72);
+  const gustStrengthU = atmosphere?.gustStrengthU ?? uniform(0.72);
   const cShad = resolveCloudShadow(cloudShadowNode, timeU);
 
   const activeBarkTex = barkAlb || timberAlb || null;
@@ -3200,6 +3205,8 @@ export function buildFangornForestAndStumps({
       tintData[idx * 4 + 1] = tg * lumJit;
       tintData[idx * 4 + 2] = tb * lumJit;
       tintData[idx * 4 + 3] = rand();
+      // One wood with the rest of Fangorn, so it takes its colour from the same map.
+      if (grown) realmTint(tintData, idx * 4, forestPalette(x / WORLD_KM_TO_M, z / WORLD_KM_TO_M, tintData[idx * 4 + 3], y, conifer ? FIR : OLD).hex, tintData[idx * 4 + 3], conifer);
 
       // Transform shared world wind vector (WIND_WORLD_X, WIND_WORLD_Z) into this instance's local XZ frame!
       const cy = Math.cos(yaw);
@@ -3448,11 +3455,17 @@ export function buildFangornForestAndStumps({
   plantGroves(shelf, INNER_LIVING + 2350);
   plantGroves(oldGrowth, INNER_LIVING + 4200);
 
-  const living = buildRecipeForest([oakBuilder, beechBuilder, spruceBuilder], {
-    sheets, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex,
-  });
+  const planted = [oakBuilder, beechBuilder, spruceBuilder];
+  const living = grown ? buildGrownForest(grown, planted, atmosphere ?? { timeU, gustStrengthU, sunU, cShad })
+    : buildRecipeForest(planted, { sheets, timeU, gustStrengthU, sunU, nightUniform, cShad, barkTex: activeBarkTex });
   group.add(living.root);
   group.userData.updateLod = living.update;
+  // Whether a valley tree already stands within `r` metres, up to a grove's width.
+  group.userData.wooded = (x, z, r) => {
+    for (let dx = r > 14 ? -r + 8 : 0; dx < r; dx += 16) for (let dz = r > 14 ? -r + 8 : 0; dz < r; dz += 16)
+      if (nearRoot(x + dx, z + dz, Math.min(r, 14))) return true;
+    return false;
+  };
   const detailed = new THREE.Group();
   detailed.name = 'FangornExploreLoggingFront';
 

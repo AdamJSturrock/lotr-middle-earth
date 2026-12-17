@@ -5,7 +5,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { forestSheets } from './forestSheets.mjs';
 
 const { vec2, vec3, vec4, float, abs, attribute, cameraPosition, cameraViewMatrix, clamp,
-  cross, dot, floor, fract, max, min, normalize, select, texture, uv, varying } = THREE.TSL;
+  cross, dot, floor, fract, length, max, min, mix, normalize, select, texture, uv, varying } = THREE.TSL;
 
 export function loadForestSheets() {
   const sheets = { revision: 0, entries: {}, dispose() {
@@ -27,7 +27,7 @@ export function loadForestSheets() {
 
 // The plane lives in tree space. Inverse rotation and scale preserve
 // asymmetry and aspect as the camera flies straight over a crown.
-export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = null, clock = null } = {}) {
+export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = null, clock = null, clear = false } = {}) {
   const mat = new THREE.MeshLambertNodeMaterial({ fog: !haze, alphaToCoverage: true });
   const center = attribute('aTreeCenter', 'vec3');
   const frame = attribute('aTreeFrame', 'vec4'); // cos yaw, sin yaw, radius XZ, radius Y
@@ -51,7 +51,11 @@ export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = nu
   const height = clamp(point.y.mul(sheet.radius / sheet.height).add(.5), 0, 1);
   const bend = clock && !horizon ? THREE.TSL.sin(clock.mul(1.3).add(tint.w.mul(6.28)))
     .mul(height).mul(.009).mul(frame.w) : float(0);
-  mat.positionNode = center.add(offset).add(vec3(bend, 0, bend.mul(.65)));
+  const placed = center.add(offset).add(vec3(bend, 0, bend.mul(.65)));
+  // A grove is wide. Slide its plane along the rays to the near side of its
+  // sphere, or the ground in front of the centre would hide half the trees.
+  // Every point stays at the same place on screen.
+  mat.positionNode = clear ? mix(placed, cameraPosition, clamp(frame.z.max(frame.w).div(length(off)), 0, .7)) : placed;
   // A stable, upward-facing diffuse lobe avoids rotating the lighting with
   // the plane. Per-leaf occlusion and height variation live in the bake.
   mat.normalNode = normalize(cameraViewMatrix.mul(vec4(.08, 1, .12, 0)).xyz);
@@ -91,7 +95,7 @@ export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = nu
 
 // Instanced attributes belong to this batch alone. No shared-geometry
 // aliases, and no matrix uploads as the view changes.
-export function forestCardBatch(parent, sheet, capacity, horizon, lighting) {
+export function forestCardBatch(parent, sheet, capacity, horizon, lighting, material = forestCardMaterial(sheet, horizon, lighting)) {
   const geo = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(2, 2));
   const attributeOf = (name, size) => {
     const attr = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size);
@@ -101,7 +105,7 @@ export function forestCardBatch(parent, sheet, capacity, horizon, lighting) {
   const center = attributeOf('aTreeCenter', 3);
   const frame = attributeOf('aTreeFrame', 4);
   const tint = attributeOf('aTreeTint', 4);
-  const mesh = new THREE.Mesh(geo, forestCardMaterial(sheet, horizon, lighting));
+  const mesh = new THREE.Mesh(geo, material);
   mesh.name = (horizon ? 'Horizon_' : 'Octahedral_') + sheet.file;
   mesh.visible = mesh.frustumCulled = false;
   parent.add(mesh);

@@ -6,7 +6,7 @@
 // and Barad-dur compose into authentic Peter Jackson establishing vistas.
 
 import { relief, noise } from './atlasRelief.mjs';
-import { FOREST_GOLD, MIRK, forestBiome } from './atlasWoodlands.mjs';
+import { FOREST_GOLD, MIRK, forestBiome, canopyTone } from './atlasWoodlands.mjs';
 import { sample as atlasSample } from './atlasTerrain.mjs';
 import { places as atlasPlaces } from './atlasPlaces.mjs';
 import { rivers, lakes } from './atlasWaters.mjs';
@@ -942,6 +942,13 @@ export function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
   biomes[b + 3] = 0.0;
 }
 
+// Crown colour weighted by how much of the ground the wood covers, then the
+// cover itself. Weighting keeps the edge of a wood from fading through black.
+export function shadeCanopy(canopy, c, wx, wz, s) {
+  canopy[c + 3] = s.forest;
+  if (s.forest > 0) canopyTone(wx / WORLD_KM_TO_M, wz / WORLD_KM_TO_M, s.y, canopy, c, s.forest);
+}
+
 // From Orthanc the White Mountains span hundreds of pixels but the ordinary
 // 384 m grid misses even the entrance to the coomb. Sample the same surface
 // at 96 m there without multiplying the cost of every ring on the continent.
@@ -971,7 +978,7 @@ function refineWhiteMountains(positions, colors, biomes, canopy, indices, stride
   pos.set(positions);
   col.set(colors);
   bio.set(biomes);
-  const crowns = new Float32Array(capacity);
+  const crowns = new Float32Array(4 * capacity);
   crowns.set(canopy);
   const sample = {}, shared = new Map();
   let next = count, k = 0;
@@ -1004,14 +1011,14 @@ function refineWhiteMountains(positions, colors, biomes, canopy, indices, stride
         const end = start + (edgeX ? stride : 1), t = (edgeX ? v : u) / n;
         pos[id * 3 + 1] = lerp(pos[start * 3 + 1], pos[end * 3 + 1], t);
         for (let c = 0; c < 3; c++) col[id * 3 + c] = lerp(col[start * 3 + c], col[end * 3 + c], t);
-        crowns[id] = lerp(crowns[start], crowns[end], t);
+        for (let c = 0; c < 4; c++) crowns[id * 4 + c] = lerp(crowns[start * 4 + c], crowns[end * 4 + c], t);
         for (let c = 0; c < 4; c++) bio[id * 4 + c] = lerp(bio[start * 4 + c], bio[end * 4 + c], t);
       } else {
         sampleMiddleEarth(x, z, sample);
         pos[id * 3 + 1] = sample.y;
         const sx = u ? sample.y - pos[grid[j - 1] * 3 + 1] : 0;
         const sz = v ? sample.y - pos[grid[j - pitch] * 3 + 1] : 0;
-        crowns[id] = sample.forest;
+        shadeCanopy(crowns, id * 4, x, z, sample);
         shadeVertex(col, id * 3, bio, id * 4, x, z, sample, sqrt(sx * sx + sz * sz) / d);
       }
     }
@@ -1022,7 +1029,7 @@ function refineWhiteMountains(positions, colors, biomes, canopy, indices, stride
     }
   }
   return { positions: pos.slice(0, next * 3), colors: col.slice(0, next * 3),
-    biomes: bio.slice(0, next * 4), canopy: crowns.slice(0, next), indices: tris };
+    biomes: bio.slice(0, next * 4), canopy: crowns.slice(0, next * 4), indices: tris };
 }
 
 /**
@@ -1059,7 +1066,7 @@ export function buildMiddleEarthTerrain({
   const positions = new Float32Array(vertexCount * 3);
   const colors = new Float32Array(vertexCount * 3);
   const biomes = new Float32Array(vertexCount * 4);
-  const canopy = new Float32Array(vertexCount);
+  const canopy = new Float32Array(vertexCount * 4);
   const maxIndices = hHalf * hHalf * (1 + 3 * rings) * 6;
   const rawIndices = new Uint32Array(maxIndices);
 
@@ -1109,7 +1116,7 @@ export function buildMiddleEarthTerrain({
         const dyz = s.y - up;
         const slope = sqrt(dyx * dyx + dyz * dyz) / dx;
 
-        canopy[a] = s.forest;
+        shadeCanopy(canopy, a * 4, px, pz, s);
         shadeVertex(colors, j, biomes, a * 4, px, pz, s, slope);
 
         // Subtle macro directional relief shading on distant coarse rings so
@@ -1151,10 +1158,10 @@ export function buildMiddleEarthTerrain({
         colors[p]     = 0.5 * (colors[p0]     + colors[p1]);
         colors[p + 1] = 0.5 * (colors[p0 + 1] + colors[p1 + 1]);
         colors[p + 2] = 0.5 * (colors[p0 + 2] + colors[p1 + 2]);
-        canopy[idx] = (canopy[idx-d] + canopy[idx+d]) * .5;
         const b = idx * 4;
         const b0 = (idx - d) * 4;
         const b1 = (idx + d) * 4;
+        for (let c = 0; c < 4; c++) canopy[b + c] = 0.5 * (canopy[b0 + c] + canopy[b1 + c]);
         biomes[b]     = 0.5 * (biomes[b0]     + biomes[b1]);
         biomes[b + 1] = 0.5 * (biomes[b0 + 1] + biomes[b1 + 1]);
         biomes[b + 2] = 0.5 * (biomes[b0 + 2] + biomes[b1 + 2]);
