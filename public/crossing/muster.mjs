@@ -1803,6 +1803,36 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const script = shots({ layout });
 
+  // Finer clouds for the daytime sky presets and the hour slider while exploring. Fetched the first time one is chosen. The
+  // LOTR sky, the night and the film always draw `plainSky`.
+  const plainSky = scene.backgroundNode, fineShareU = uniform(0);
+  let fineClouds = null, fineLoad = null, fineSky = null, fineWanted = true, fineArrival = 0, fineGone = false;
+  function setFineClouds(on) {
+    fineWanted = !!on;
+    return { fine: fineWanted, ready: !!fineClouds, ...fineClouds?.stats };
+  }
+  function drawFineClouds(exploring, dt) {
+    const daytime = exploring && fineWanted && !(envState.mode === 'lotr' && !envState.cycle);
+    const share = daytime ? 1 - smooth(clamp01((ENV_U.nightU.value - 0.35) / 0.35)) : 0;
+    if (share > 0) {
+      fineLoad ??= import('./fineClouds.mjs').then(({ createFineClouds }) => createFineClouds({ renderer, camera })).then((made) => {
+        if (fineGone) return made.dispose();
+        fineClouds = made;
+        fineSky = overcastSky(clock, skyTex, { layer: made.layer, share: fineShareU }).mul(skyGain);
+      }).catch((error) => console.error('[muster] The finer clouds could not load', error));
+    }
+    const on = share > 0 && !!fineClouds;
+    if (on) {
+      fineArrival = Math.min(1, fineArrival + dt);
+      fineShareU.value = share * smooth(fineArrival);
+      fineClouds.update(ENV_U, clock.value);
+    } else if (fineShareU.value > 0) {
+      fineShareU.value = 0;
+      fineClouds.reset();
+    }
+    if (fineClouds) scene.backgroundNode = on ? fineSky : plainSky;
+  }
+
   // Live Environment state: defaults to exact Peter Jackson Two Towers overcast steel-slate (`clouds = 0.72`)!
   const envState = { mode: 'lotr', hour: 15.0, clouds: 0.72, cycle: false, torches: 'auto', march: null, ents: null };
   let lastCycleMs = 0;
@@ -2109,7 +2139,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       root => bindLights(root, daylight));
     crow.start(yaw);
   }
-  let lastHairTime = null;
+  let lastHairTime = null, frameDt = 0;
 
   function update(t, pose, animT) {
     const envT = animT ?? t;
@@ -2117,6 +2147,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     const nowMs = performance.now();
     const sceneDt = lastHairTime === null ? 0 : Math.min(0.1, Math.max(0, envT - lastHairTime));
     const hairDt = Math.min(0.05, sceneDt);
+    frameDt = sceneDt;
     lastHairTime = envT;
     ENV_U.wallClockU.value = envT;
     if (envState.cycle) {
@@ -2510,6 +2541,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     }
     const filmed = pose && plan?.freeMode.value !== 1;
     if (otherSky) drawOtherSky(!filmed);
+    if (scene.backgroundNode) drawFineClouds(!filmed, frameDt);
     if (filmed) {
       grade.lens(pose.focus ?? Math.hypot(...pose.pos.map((v, i) => v - pose.look[i])),
         pose.blur ?? 0, pose.indoor ?? pose.balcFacade ?? 0);
@@ -2602,6 +2634,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       water.dispose();
       focus.reset();
       horizon.dispose();
+      fineGone = true;
+      fineClouds?.dispose();
       grade.dispose();
       entsMarch?.dispose();
       helmsDeepMarch?.dispose();
@@ -2622,6 +2656,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     updateHorizon(dt, free) { focus.step(dt, free && !envState.ents, middleEarth.eyeTarget, middleEarth.visibleTowerEye); },
     resetHorizon: focus.reset,
     setEnv, getEnv,
+    /** Lab: false goes back to the original daytime clouds. */
+    setFineClouds,
     layout, armyLight, groundLights, render, inspectFaces, setPerformance, setHead, setFaceCsv, setVoice,
   };
 }
@@ -4095,8 +4131,8 @@ function cloudShadowAt(xz, clock) {
   return volumetricCloudShadowAt(xz, clock, ENV_U);
 }
 
-function overcastSky(clock, skyTex) {
-  const finalSky = buildVolumetricCloudSky(clock, skyTex, ENV_U);
+function overcastSky(clock, skyTex, fine) {
+  const finalSky = buildVolumetricCloudSky(clock, skyTex, ENV_U, fine);
   return mix(ENV_U.hazeU, finalSky, smoothstep(-0.04, 0.02, positionWorldDirection.y));
 }
 

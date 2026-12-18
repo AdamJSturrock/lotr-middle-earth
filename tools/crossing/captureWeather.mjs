@@ -12,9 +12,11 @@
  *     { "type": "still", "name": "shire", "place": "shire", "env": { "hour": 12 }, "weather": { "mode": "rain" } },
  *     { "type": "film", "name": "film-47", "t": 47 },
  *     { "type": "clip", "name": "front", "place": "edoras", "seconds": 20, "fps": 30, "weather": { "mode": "storm" } },
+ *     { "type": "clip", "name": "flight", "camera": { "pos": [..], "look": [..] }, "to": { "pos": [..], "look": [..] }, "seconds": 8 },
  *     { "type": "time", "name": "shire", "place": "shire", "a": { "mode": "off" }, "b": { "mode": "rain" }, "pairs": 4 }
  *   ] }
  *
+ * Timings need real frames, and those stop when the display sleeps: run them under `caffeinate -di`.
  * On a shared Mac run it through `heavy run <name> gpu -- node tools/crossing/captureWeather.mjs ...`.
  */
 import { spawn } from 'node:child_process';
@@ -61,7 +63,8 @@ function instrument() {
     for (let i = 0; i < frames; i++) {
       lab.tick(dt);
       if (shoot && i === frames - 1) return document.querySelector('canvas').toDataURL('image/png');
-      await new Promise((done) => real(() => done()));
+      // Give workers and loaders a turn. A timer, not a frame: frames stop when the Mac's display sleeps.
+      await new Promise((done) => setTimeout(done, 4));
     }
     return null;
   };
@@ -187,7 +190,7 @@ await new Promise((done) => proxy.listen(0, '127.0.0.1', done));
 const site = `http://localhost:${proxy.address().port}`;
 
 const browser = await puppeteer.launch({
-  executablePath: chrome, headless: true, userDataDir: profile, protocolTimeout: 900000,
+  executablePath: chrome, headless: true, userDataDir: profile, protocolTimeout: 900000, timeout: 180000,
   defaultViewport: { width, height, deviceScaleFactor: 1 },
   args: ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--use-angle=metal', '--hide-scrollbars',
     '--disable-dawn-features=timestamp_quantization', '--disable-background-timer-throttling',
@@ -229,8 +232,18 @@ try {
       await new Promise((r) => setTimeout(r, 120));
     }
   };
-  // Weather goes to the Weather control, `sky` to the comparison sky, which has to load first.
-  const apply = async ({ sky, ...weather } = {}) => {
+  // Weather goes to the Weather control, `sky` to the comparison sky, which has to load first, and `clouds` ('fine' or
+  // 'classic') to the daytime deck.
+  const apply = async ({ sky, clouds, ...weather } = {}) => {
+    if (clouds) {
+      for (let i = 0; i < 80; i++) {
+        const { ready } = (await page.evaluate((on) => window.__musterClouds?.(on), clouds === 'fine')) ?? { ready: true };
+        if (ready || clouds !== 'fine') break;
+        // Draw so that it loads, without moving the clock: two runs of a job must stay in step.
+        await page.evaluate(() => window.__lab.held && window.__lab.step(1, 0));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
     if (sky) {
       for (let i = 0; i < 120; i++) {
         if ((await page.evaluate((id) => window.__musterSky(id), sky))?.ready) break;
@@ -278,11 +291,17 @@ try {
       { stdio: ['pipe', 'inherit', 'inherit'] });
       const ended = new Promise((r) => ff.on('close', r));
       for (let i = 0; i < frames; i++) {
-        const url = await page.evaluate((d) => {
+        const url = await page.evaluate((d, move) => {
+          const { from, to, share } = move ?? {};
+          if (move) {
+            const at = (a, b) => a.map((v, k) => v + (b[k] - v) * share), cam = window.__cam;
+            cam.position.fromArray(at(from.pos, to.pos));
+            cam.lookAt(...at(from.look, to.look));
+          }
           window.__lab.tick(d / 2);
           window.__lab.tick(d / 2);
           return document.querySelector('canvas').toDataURL('image/jpeg', 0.95);
-        }, 1 / fps);
+        }, 1 / fps, task.to ? { from: task.camera, to: task.to, share: i / Math.max(1, frames - 1) } : null);
         const jpeg = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
         if (!ff.stdin.write(jpeg)) await new Promise((r) => ff.stdin.once('drain', r));
         if (task.every && i % Math.round(task.every * fps) === 0) writeFileSync(join(out, `${name}-${String(Math.round(i / fps)).padStart(2, '0')}s.jpg`), jpeg);

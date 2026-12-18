@@ -2761,6 +2761,8 @@ export async function mount(canvas, settings, report, signal, fail) {
     setVoice(bytes, actor, start) { return dressed?.setVoice(bytes, actor, start); },
     env(opts) { return dressed?.setEnv?.(opts); },
     getEnv() { return dressed?.getEnv?.() ?? null; },
+    /** Lab: false draws the original daytime clouds instead of the finer ones. */
+    setFineClouds(on) { return dressed?.setFineClouds?.(on) ?? null; },
     /** The muster's measured places (tower height, figure, layout, camera presets), or null. */
     muster: dressed ? { H: dressed.H, figure: dressed.figure, layout: dressed.layout, presets: CAMERA_PRESETS } : null,
     /** Alias for film(!value): enter (true) or exit (false) Free Camera. */

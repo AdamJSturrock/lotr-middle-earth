@@ -387,6 +387,7 @@ type MusterControls = Controls & {
   getCamera?: () => MinimapCameraState;
   env?: (opts: MusterEnvOpts) => MusterEnvState | void;
   getEnv?: () => MusterEnvState | null;
+  setFineClouds?: (on: boolean) => { fine: boolean; ready: boolean } | null;
   setCount?: (n: number) => void;
   setFormationScatter?: (scatter: number) => number | void;
   setShadows?: (on: boolean) => void;
@@ -1297,6 +1298,7 @@ function MusterCinema() {
         if (params.get('sky') === 'allweather') musterHandle.setSky?.('allweather');
         const initialEnv = restoreDensity();
         window.addEventListener('popstate', restoreDensity, { signal });
+        if (params.get('clouds') === 'classic') musterHandle.setFineClouds?.(false);
         const restoreWater = () => {
           const wanted = readWaterParams(location.search);
           syncWater(musterHandle.setWater?.(wanted) ?? musterHandle.getWater?.(), wanted);
@@ -1340,6 +1342,7 @@ function MusterCinema() {
           if (cur?.ents !== undefined) setEntsPreset(cur.ents);
           return cur;
         };
+        win.__musterClouds = (fine: boolean) => controls.current?.setFineClouds?.(fine) ?? null;
         win.__musterFormation = (v: number) => {
           const numeric = Number(v);
           const clamped = Math.max(0, Math.min(1, Number.isFinite(numeric) ? numeric : 0.42));
@@ -1442,6 +1445,7 @@ function MusterCinema() {
       delete winGlobal.__musterSeek;
       delete winGlobal.__musterEnv;
       delete winGlobal.__musterFormation;
+      delete winGlobal.__musterClouds;
       delete winGlobal.__musterWorldPlace;
       delete winGlobal.__musterRenderDist;
       delete winGlobal.__musterWater;

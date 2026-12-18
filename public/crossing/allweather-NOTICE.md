@@ -27,6 +27,7 @@ These files live in [allweather/](allweather/). Each starts with two added lines
 | `src/storm-front.js` (`stormFieldGLSL`) | The storm's position on the ground in [weatherAir.mjs](weatherAir.mjs) |
 | `src/clouds/curtain.js` | The idea of rain curtains seen from a distance, in [weatherAir.mjs](weatherAir.mjs). The integration was rewritten |
 | `src/sky.js`, `src/clouds/*`, `src/gpu/*` | **Sky lab, `?sky=allweather` only:** [skyAllWeather.mjs](skyAllWeather.mjs), with its shaders translated ahead of time into [skyAllWeatherWgsl.mjs](skyAllWeatherWgsl.mjs) |
+| `src/clouds/density.js`, `src/clouds/march.js`, `src/clouds/light.js`, `src/clouds/history.js` | The finer daytime clouds in [fineClouds.mjs](fineClouds.mjs), with shaders built ahead of time into [fineCloudsWgsl.mjs](fineCloudsWgsl.mjs). The shapes and light taps are unchanged; the marching loop, colours and history step are adapted |
 
 ## Changes for this world
 
@@ -39,7 +40,8 @@ These files live in [allweather/](allweather/). Each starts with two added lines
 - Strikes are scheduled through the whole front and look for summits, or for the pinnacles of Orthanc. The library's front has two strikes at fixed places.
 - The front arrives from ahead of the viewer, spans 9 km and repeats with a new seed after a pause.
 - Mist banks sit in hollows of the terrain and move in the vertex shader. The library places them at random and moves them on the CPU.
-- Storm shade, distant rain and light inside the clouds are one full-screen step over the finished picture. This project's own clouds stay as they are.
+- Storm shade, distant rain and light inside the clouds are one full-screen step over the finished picture. The LOTR sky, the night and the film keep this project's own clouds.
+- The finer daytime clouds take their colours from this world's sky, hang at a fixed height over the viewer, and leave out the library's sky, rain columns, light shafts and storm shapes.
 
 ## Licence (verbatim)
 
