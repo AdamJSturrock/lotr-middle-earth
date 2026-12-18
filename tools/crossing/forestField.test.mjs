@@ -96,3 +96,11 @@ test('the field draws five levels for each baked tree and reads the ground the w
   assert.ok(Math.abs(u.near.value.x + origin.ox - fangorn.cx) < 1e-6 && u.near.value.w === FIELD_NEAR_M);
   assert.ok(Math.abs(u.focal.value - 450 / Math.tan(24 * Math.PI / 180)) < 1e-6);
 });
+
+test('merged trees are always drawn by the level that widens them', () => {
+  const src = readFileSync(new URL('../../public/crossing/middleEarthForestField.mjs', import.meta.url), 'utf8');
+  const num = (name) => Number(src.match(new RegExp(`const ${name} = ([0-9.]+)`))[1]);
+  const levelPx = JSON.parse(src.match(/const LEVEL_PX = (\[[^\]]+\])/)[1]);
+  // A block merges once a typical tree is under MIN_PX; the tallest is then this big.
+  assert.ok(num('MIN_PX') * num('TALLEST') / num('TREE') < levelPx[3] * 0.9);
+});

@@ -33,9 +33,12 @@ const SPACING = 16;
 const TREE = 20;
 const TALLEST = 38;
 /** Pixel heights where the far mesh, blended views, one view and the cheap
- *  crown take over. Below the last a tree is a cone; merged trees are always
- *  below it, since they merge under 2.6 px at the typical height. */
-const LEVEL_PX = [170, 34, 12, 6];
+ *  crown take over. Below the last a tree is a cone. Merged trees must always
+ *  be below it: they merge under MIN_PX at the typical height, so the tallest
+ *  reach MIN_PX * TALLEST / TREE, 7.6 px. */
+const LEVEL_PX = [170, 34, 12, 9];
+/** Trees smaller than this on screen merge 2 x 2, then 4 x 4 and so on. */
+const MIN_PX = 4;
 /** Room per ladder for each level, in units of 1,024 trees: about twice the
  *  most seen in any view. */
 const ROOM = [1, 8, 24, 48, 192];
@@ -82,12 +85,12 @@ function shapesOf(conifer, { base, radius }) {
   if (conifer) return [
     // Two tiers of spire on a short trunk, then one cone.
     shapeGeometry([[0, r * 0.08, 0.4, 0], [b * 0.9, r * 0.08, 0.45, 0], [b, r, 0.76, 0.4], [b + (1 - b) * 0.45, r * 0.55, 0.96, 0.5], [1, 0.01, 1.14, 1]], 6),
-    shapeGeometry([[b * 0.6, r * 0.95, 0.8, 0.35], [1, 0, 1.12, 1]], 4),
+    shapeGeometry([[b * 0.6, r * 0.95, 0.8, 0.35], [1, 0, 1.12, 1]], 3),
   ];
   return [
     shapeGeometry([[0, r * 0.07, 0.4, 0], [b, r * 0.07, 0.45, 0], [b, r * 0.62, 0.74, -0.6], [b + (1 - b) * 0.38, r, 0.92, 0],
       [b + (1 - b) * 0.78, r * 0.78, 1.04, 0.6], [1, 0.02, 1.14, 1]], 6),
-    shapeGeometry([[b * 0.7, r * 0.92, 0.82, 0.3], [1, 0, 1.1, 1]], 5),
+    shapeGeometry([[b * 0.7, r * 0.92, 0.82, 0.3], [1, 0, 1.1, 1]], 4),
   ];
 }
 
@@ -225,8 +228,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     const ladder = species.mul(uint(2)).add(select(salt(0x1b56c4e9).lessThan(0.5), uint(0), uint(1)));
     const nominal = select(fir, float(FANGORN_SPECIES[1].height), select(beech, float(FANGORN_SPECIES[2].height), float(FANGORN_SPECIES[0].height)));
     const tall = nominal.mul(t.r[3].mul(0.68).add(0.79)).mul(mix(0.9, 1.1, t.age)).mul(mix(0.82, 1, t.growth)).toVar();
-    const tint = shade.mul(seed.mul(0.36).add(0.82)).toVar();
-    return { ladder: ladder.toVar(), tall, tint, carry: tint, seed };
+    return { ladder: ladder.toVar(), tall, tint: shade.mul(seed.mul(0.36).add(0.82)).toVar(), seed };
   };
 
   // ------------------------------------------------------------- the ladders
@@ -246,9 +248,6 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
   // Cloud shadow and air, worked out at the corners: a far tree is a few pixels.
   const shadeV = varying(env.shade.mul(1.12));
   const build = (ladder, level, t) => {
-    // With the payload the tint comes back as what the search carried.
-    t.tint ??= t.carry;
-    t.seed ??= t.turn.mul(0.159);
     const v = variants[ladder], species = library.species[v.species];
     const recipe = v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
     if (level === 0) {
@@ -289,9 +288,9 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // The ground under a clearing is painted as canopy, so keep the field's own
     // clearings rare and let the forest cover make the glades.
     levelPx: LEVEL_PX, open: [0.04, 0.2], site, kind, build, near: h.near, slope,
-    // Drawing reads each visible tree as the search filed it (`?forestPayload=0`
-    // works every tree out again at each vertex instead, for comparison).
-    payload: typeof location === 'undefined' || new URLSearchParams(location.search).get('forestPayload') !== '0',
+    // Trees merge below 4 px rather than the lab's 2.6: the far cones are most
+    // of the field's cost, and at that size the two look the same.
+    minPx: MIN_PX,
   });
   field.root.name = 'MiddleEarth_ForestField';
   parent.add(field.root);
@@ -384,7 +383,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     /** Turn the whole field off and on, to compare frame times. */
     enable(on) { enabled = on; },
     /** How small a tree gets before trees merge, and how far the field reaches. */
-    tune({ minPx = field.uniforms.minPx.value, reachM = reachNow } = {}) {
+    tune({ minPx = MIN_PX, reachM = reach } = {}) {
       field.uniforms.minPx.value = minPx;
       reachNow = Math.min(reach, reachM);
     },

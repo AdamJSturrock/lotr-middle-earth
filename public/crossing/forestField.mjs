@@ -22,7 +22,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
 const {
   Fn, If, Loop, uniform, uniformArray, storage, instancedArray, instanceIndex, workgroupId, localId,
-  atomicAdd, atomicStore, atomicLoad, uint, float, vec2, vec3, vec4, uvec2, ivec2, hash,
+  atomicAdd, atomicStore, atomicLoad, uint, float, vec2, vec3, uvec2, ivec2, hash,
   select, mix, max, min, ceil, clamp, log2, sqrt, cos, sin, dot, distance, smoothstep,
 } = THREE.TSL;
 
@@ -65,13 +65,12 @@ export const hashCpu = (seed) => {
  * @param {any} [o.near]          a vec4 uniform the host also reads: near centre x, height above ground, z, reach
  * @param {(c: any, half: number) => any} [o.slope]
  *        how steeply the ground can climb around a block's middle; the `slope` uniform by default
- * @param {boolean} [o.payload]   file each visible tree's place, height, turn and `kind().carry` beside its
- *        number, so drawing reads them instead of working the tree out again at every vertex
+ * @param {number} [o.minPx]     trees smaller than this on screen merge (the lab uses 2.6)
  */
 export function createForestField({
   renderer, spacing, tree: TREE, tallest: TALLEST, ladders, room: ROOM, reach,
   levelPx: LEVEL_PX = [300, 110, 34, 11], open: OPEN = [0.3, 0.38], site, kind, build, near: nearU = null, slope: slopeAt = null,
-  payload = false,
+  minPx = 2.6,
 }) {
   const SPACING = spacing;
   const LISTS = ladders * LEVELS;
@@ -86,7 +85,7 @@ export function createForestField({
     eye: uniform(new THREE.Vector3()),
     planes: uniformArray(Array.from({ length: 5 }, () => new THREE.Vector4()), 'vec4'),
     focal: uniform(900),
-    minPx: uniform(2.6),
+    minPx: uniform(minPx),
     // Single trees stand inside this: centre x, height above the ground, centre z, reach.
     near: nearU ?? uniform(new THREE.Vector4(0, 0, 0, 0)),
     far: uniform(reach),
@@ -164,10 +163,6 @@ export function createForestField({
   for (let s = 0; s < ladders; s++) for (const r of ROOM) { bases.push(size); size += r; }
   const rooms = Array.from({ length: ladders }, () => ROOM).flat();
   const ids = instancedArray(size * 1024, 'uint');
-  // Per visible tree, this frame only: place and height, then what the host
-  // carries (a colour) and the turn, with the merge side above it.
-  const carried = payload ? [instancedArray(size * 1024, 'vec4'), instancedArray(size * 1024, 'vec4')] : null;
-  const carriedRead = carried?.map((a) => storage(a.value, 'vec4', size * 1024).toReadOnly());
   const idsRead = storage(ids.value, 'uint', size * 1024).toReadOnly();
   const work = instancedArray(WORK_ROOM, 'uint');
   const lists = uniformArray(rooms.map((r, i) => new THREE.Vector4(bases[i], r, 0, 0)), 'vec4');
@@ -191,12 +186,7 @@ export function createForestField({
       const slot = atomicAdd(counters.element(list), uint(1)).toVar();
       const span = lists.element(list).toVar();
       If(slot.lessThan(uint(span.y).mul(uint(1024))), () => {
-        const at = uint(span.x).mul(uint(1024)).add(slot).toVar();
-        ids.element(at).assign(id);
-        if (carried) {
-          carried[0].element(at).assign(vec4(tree.at.x, tree.ground, tree.at.y, tree.tall));
-          carried[1].element(at).assign(vec4(tree.carry ?? vec3(0), tree.turn.add(side.mul(8))));
-        }
+        ids.element(uint(span.x).mul(uint(1024)).add(slot)).assign(id);
       });
       atomicAdd(counters.element(uint(COUNTERS.inView)), uint(1).shiftLeft(level.mul(uint(2))));
     });
@@ -300,20 +290,11 @@ export function createForestField({
   const parts = Array.from({ length: LISTS }, () => []);
   for (let s = 0; s < ladders; s++) for (let l = 0; l < LEVELS; l++) {
     const list = s * LEVELS + l;
-    const slot = uint(bases[list] * 1024).add(instanceIndex).toVar();
-    const id = idsRead.element(slot).toVar();
-    let t, merged;
-    if (carried) {
-      const a = carriedRead[0].element(slot).toVar(), b = carriedRead[1].element(slot).toVar();
-      const side = b.w.div(8).floor().toVar();
-      merged = l === LEVELS - 1 ? side : float(1);
-      t = { id, at: vec2(a.x, a.z), ground: a.y, tall: a.w, turn: b.w.sub(side.mul(8)), carry: b.xyz };
-    } else {
-      const cell = cellOf(id).toVar();
-      // Only the furthest models merge: a merged block is too small for any finer one.
-      merged = l === LEVELS - 1 ? float(uint(1).shiftLeft(levelOf(cell.div(uint(BLOCK))))).toVar() : float(1);
-      t = treeOf(id, cell, l === LEVELS - 1 ? merged : null);
-    }
+    const id = idsRead.element(uint(bases[list] * 1024).add(instanceIndex)).toVar();
+    const cell = cellOf(id).toVar();
+    // Only the furthest models merge: a merged block is too small for any finer one.
+    const merged = l === LEVELS - 1 ? float(uint(1).shiftLeft(levelOf(cell.div(uint(BLOCK))))).toVar() : float(1);
+    const t = treeOf(id, cell, l === LEVELS - 1 ? merged : null);
     const ct = cos(t.turn).toVar();
     const st = sin(t.turn).toVar();
     /** A direction turned as the tree is. */
