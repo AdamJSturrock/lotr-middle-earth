@@ -356,7 +356,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     field.setNear(request.cx, request.cz, request.alt, FIELD_NEAR_M);
   }
 
-  let enabled = true;
+  let enabled = true, reachNow = reach;
   function update(camera, viewportHeight) {
     if (!h.valley.value && buildValley(3)) valleyOnRings();
     const origin = field.aim(camera, viewportHeight, !!ground && enabled);
@@ -366,13 +366,18 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // Stay inside the ground that is drawn.
     const off = Math.max(Math.abs(camera.position.x - ground.cx), Math.abs(camera.position.z - ground.cz));
     const below = sampleMiddleEarth(camera.position.x, camera.position.z, sample).y;
-    if (enabled) field.run({ far: Math.max(0, ground.extent - off - 2 * SPACING * 16), below });
+    if (enabled) field.run({ far: Math.max(0, Math.min(reachNow, ground.extent - off - 2 * SPACING * 16)), below });
   }
 
   return {
     field, applyTerrain, update,
     /** Turn the whole field off and on, to compare frame times. */
     enable(on) { enabled = on; },
+    /** How small a tree gets before trees merge, and how far the field reaches. */
+    tune({ minPx = field.uniforms.minPx.value, reachM = reachNow } = {}) {
+      field.uniforms.minPx.value = minPx;
+      reachNow = Math.min(reach, reachM);
+    },
     stats: () => ({ ...field.stats(), valleyMs }),
     dispose() {
       field.dispose();

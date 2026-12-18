@@ -266,11 +266,12 @@ try {
     }
     if (args.includes('--diag') && (await page.evaluate(() => !!window.__forestField))) {
       const f = 'const f = window.__forestField; ';
-      const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = false; ';
+      const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = false; f.tune({ minPx: 2.6, reachM: 48000 }); ';
       const variants = {
         field: all, timed: all + 'f.field.timing = true;', drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
         noCone: all + 'f.field.showLevel(4, false);', noCrown: all + 'f.field.showLevel(3, false);',
         noCards: all + 'for (let l = 0; l < 3; l++) f.field.showLevel(l, false);', off: all + 'f.enable(false);',
+        merge4px: all + 'f.tune({ minPx: 4 });', reach32km: all + 'f.tune({ reachM: 32000 });',
       };
       entry.diag = {};
       for (const [key, code] of [...Object.entries(variants), ['field again', variants.field]]) {
