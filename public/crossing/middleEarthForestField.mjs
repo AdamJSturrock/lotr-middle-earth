@@ -72,14 +72,42 @@ function shapesOf(conifer, { base, radius }) {
   const r = radius, b = base;
   if (conifer) return [
     // Two tiers of spire on a short trunk, then one cone.
-    shapeGeometry([[0, r * 0.08, 0.35, 0], [b * 0.9, r * 0.08, 0.4, 0], [b, r, 0.62, 0.4], [b + (1 - b) * 0.45, r * 0.55, 0.82, 0.5], [1, 0.01, 1.1, 1]], 6),
-    shapeGeometry([[b * 0.6, r * 0.95, 0.66, 0.35], [1, 0.01, 1.05, 1]], 5),
+    shapeGeometry([[0, r * 0.08, 0.4, 0], [b * 0.9, r * 0.08, 0.45, 0], [b, r, 0.76, 0.4], [b + (1 - b) * 0.45, r * 0.55, 0.96, 0.5], [1, 0.01, 1.14, 1]], 6),
+    shapeGeometry([[b * 0.6, r * 0.95, 0.8, 0.35], [1, 0.01, 1.12, 1]], 5),
   ];
   return [
-    shapeGeometry([[0, r * 0.07, 0.35, 0], [b, r * 0.07, 0.4, 0], [b, r * 0.62, 0.62, -0.6], [b + (1 - b) * 0.38, r, 0.82, 0],
-      [b + (1 - b) * 0.78, r * 0.78, 0.98, 0.6], [1, 0.02, 1.1, 1]], 6),
-    shapeGeometry([[b * 0.75, r * 0.9, 0.7, 0], [b + (1 - b) * 0.55, r * 0.8, 0.92, 0.5], [1, 0.02, 1.08, 1]], 5),
+    shapeGeometry([[0, r * 0.07, 0.4, 0], [b, r * 0.07, 0.45, 0], [b, r * 0.62, 0.74, -0.6], [b + (1 - b) * 0.38, r, 0.92, 0],
+      [b + (1 - b) * 0.78, r * 0.78, 1.04, 0.6], [1, 0.02, 1.14, 1]], 6),
+    shapeGeometry([[b * 0.75, r * 0.9, 0.82, 0], [b + (1 - b) * 0.55, r * 0.8, 1, 0.5], [1, 0.02, 1.12, 1]], 5),
   ];
+}
+
+/** The mean colour of a tree's sheet of views against the tone it was baked
+ *  to, so the cheapest crowns take the colour the views show from afar. */
+function sheetShade(sheet, tone) {
+  const fallback = [0.85, 0.85, 0.85];
+  const image = sheet?.texture?.image;
+  if (!image || typeof document === 'undefined') return fallback;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, 0, 0, 64, 64);
+    const { data } = ctx.getImageData(0, 0, 64, 64);
+    const linear = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const sum = [0, 0, 0];
+    let weight = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3] / 255;
+      if (a < 0.05) continue;
+      for (let k = 0; k < 3; k++) sum[k] += linear(data[i + k]) * a;
+      weight += a;
+    }
+    return weight > 0 ? sum.map((v, k) => v / weight / tone[k]) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function createMiddleEarthForestField({ renderer, parent, library, lighting, valleySurface, valleyWooded, riverIsenDist, reach = 48000 }) {
@@ -200,7 +228,9 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     return shapesOf(v.conifer, { base: Math.max(0.05, box.min.y / v.height), radius });
   });
   const hazed = (mat) => { mat.fog = false; mat.emissiveNode = env.haze; return mat; };
-  const up = cameraViewMatrix.mul(vec4(0.07, 0.78, 0.1, 0)).xyz;
+  // Lit from above as the view cards are, with a little of the crown's form.
+  const up = cameraViewMatrix.mul(vec4(0.08, 1, 0.12, 0)).xyz;
+  const tones = variants.map((v) => sheetShade(v.sheet, v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf));
   const build = (ladder, level, t) => {
     const v = variants[ladder], species = library.species[v.species];
     const recipe = v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
@@ -229,8 +259,8 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // The cheapest crowns have their own plain material.
     const material = hazed(new THREE.MeshLambertNodeMaterial());
     material.positionNode = t.place(positionGeometry);
-    material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.rotate(normalGeometry).mul(0.5), 0)).xyz.add(up)));
-    material.colorNode = varying(t.tint).mul(attribute('color', 'vec3')).mul(env.shade).mul(0.92);
+    material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.rotate(normalGeometry).mul(0.3), 0)).xyz.add(up)));
+    material.colorNode = varying(t.tint.mul(vec3(...tones[ladder]))).mul(attribute('color', 'vec3')).mul(env.shade.mul(1.12));
     return [{ geometry: shapes[ladder][level - 3], material }];
   };
 
