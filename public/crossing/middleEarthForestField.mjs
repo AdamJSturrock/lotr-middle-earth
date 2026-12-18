@@ -266,7 +266,9 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
 
   const field = createForestField({
     renderer, spacing: SPACING, tree: TREE, tallest: TALLEST, ladders: variants.length, room: ROOM, reach,
-    levelPx: LEVEL_PX, open: [0.16, 0.3], site, kind, build, near: h.near, slope,
+    // The ground under a clearing is painted as canopy, so keep the field's own
+    // clearings rare and let the forest cover make the glades.
+    levelPx: LEVEL_PX, open: [0.04, 0.2], site, kind, build, near: h.near, slope,
   });
   field.root.name = 'MiddleEarth_ForestField';
   parent.add(field.root);
