@@ -443,7 +443,7 @@ export function createForestField({
       return { same: blocks.lists.every((n, i) => n === every.lists[i]) && blocks.inView === every.inView, blocks, every };
     },
     dispose() {
-      for (const mesh of drawn) mesh.geometry.dispose();
+      for (const mesh of drawn) { mesh.geometry.dispose(); mesh.material.dispose(); }
       root.removeFromParent();
       for (const node of [blocksPass, aim, treesPass, reset, finish, everyPass]) node?.dispose?.();
     },
