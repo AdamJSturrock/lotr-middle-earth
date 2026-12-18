@@ -98,7 +98,8 @@ function instrument() {
   const real = window.requestAnimationFrame.bind(window), cancel = window.cancelAnimationFrame.bind(window);
   const lab = window.__lab = { held: false, queue: new Map(), clock: 0, id: 1e6, frames: [], last: 0 };
   window.requestAnimationFrame = (cb) => {
-    if (!lab.held) return real((t) => { if (lab.last) lab.frames.push(t - lab.last); lab.last = t; lab.clock = t; cb(t); });
+    // Every loop on the page gets the same time in one frame: count frames, not callbacks.
+    if (!lab.held) return real((t) => { if (t !== lab.last) { if (lab.last) lab.frames.push(t - lab.last); lab.last = t; } lab.clock = t; cb(t); });
     lab.queue.set(++lab.id, cb);
     return lab.id;
   };
@@ -127,6 +128,13 @@ function instrument() {
     lab.queue.clear();
     for (const cb of due) window.requestAnimationFrame(cb);
   };
+  // The field times its passes with timestamps; make sure the device has them.
+  const request = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function (desc = {}) {
+    const features = new Set(desc.requiredFeatures ?? []);
+    if (this.features.has('timestamp-query')) features.add('timestamp-query');
+    return request.call(this, { ...desc, requiredFeatures: [...features] });
+  };
 }
 
 const median = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : NaN; };
@@ -138,7 +146,7 @@ const browser = await puppeteer.launch({
   defaultViewport: { width, height, deviceScaleFactor: 1 },
   args: ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--use-angle=metal', '--hide-scrollbars',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--mute-audio',
-    '--disable-gpu-vsync', '--disable-frame-rate-limit'],
+    '--disable-gpu-vsync', '--disable-frame-rate-limit', '--disable-dawn-features=timestamp_quantization'],
 });
 const log = [];
 const results = { label, query, views: {} };

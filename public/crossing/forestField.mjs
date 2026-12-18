@@ -291,11 +291,12 @@ export function createForestField({
     const t = treeOf(id, cell, l === LEVELS - 1 ? merged : null);
     const ct = cos(t.turn).toVar();
     const st = sin(t.turn).toVar();
-    const turn = (v) => vec3(v.x.mul(ct).add(v.z.mul(st)), v.y, v.z.mul(ct).sub(v.x.mul(st)));
+    /** A direction turned as the tree is. */
+    const rotate = (v) => vec3(v.x.mul(ct).add(v.z.mul(st)), v.y, v.z.mul(ct).sub(v.x.mul(st)));
     Object.assign(t, {
-      merged, turn,
+      merged, rotate,
       /** A model `scale` metres to the tree's height, turned, widened when merged and stood on the ground. */
-      place: (p, scale = 1) => turn(p.mul(vec3(merged, 1, merged)).mul(t.tall.mul(scale))).add(vec3(t.at.x, t.ground, t.at.y)),
+      place: (p, scale = 1) => rotate(p.mul(vec3(merged, 1, merged)).mul(t.tall.mul(scale))).add(vec3(t.at.x, t.ground, t.at.y)),
       eye: u.eye,
     });
     for (const { geometry: source, material } of build(s, l, t)) {

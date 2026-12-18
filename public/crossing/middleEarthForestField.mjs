@@ -14,6 +14,7 @@ import { forestCardMaterial } from './forestImpostors.mjs';
 import { FANGORN_SPECIES, RECIPE_TONE } from './forestSpecies.mjs';
 import { FIR, FOREST_GOLD, MIRK, OLD, forestPalette, muted } from './atlasWoodlands.mjs';
 import { FIELD_NEAR_M, VALLEY_M } from './regionalTrees.mjs';
+import { sampleMiddleEarth } from './middleEarthTerrain.mjs';
 
 const {
   uniform, uniformArray, textureLoad, attribute, varying, positionGeometry, normalGeometry, cameraViewMatrix,
@@ -32,8 +33,9 @@ const SPACING = 16;
 const TREE = 20;
 const TALLEST = 38;
 /** Pixel heights where the far mesh, blended views, one view and the cheap
- *  crown take over. Below the last, and merged, a tree is a cone. */
-const LEVEL_PX = [170, 34, 12, 5];
+ *  crown take over. Below the last a tree is a cone; merged trees are always
+ *  below it, since they merge under 2.6 px at the typical height. */
+const LEVEL_PX = [170, 34, 12, 6];
 /** Room per ladder for each level, in thousands of trees. */
 const ROOM = [2, 24, 96, 192, 320];
 const MAX_HALF = 72, MAX_STRIDE = 2 * MAX_HALF + 1, MAX_RINGS = 8;
@@ -130,17 +132,19 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     const realm = select(f.x.lessThan(0.5), select(f.y.lessThan(0.5), A.z, C.z), select(f.y.lessThan(0.5), B.z, D.z));
     let height = v.x;
     let cover = select(within.and(steep.not()).and(wet.not()), v.y, float(0));
-    // Near Isengard the valley's own ground and trees win.
+    // Near Isengard the valley's own ground and trees win. Until its mask is
+    // ready the field leaves the valley alone.
     const w = p.add(h.origin);
-    const inBox = max(abs(w.x), abs(w.y)).lessThan(VALLEY_BOX - VALLEY_CELL).and(h.valley.greaterThan(0));
+    const inBox = max(abs(w.x), abs(w.y)).lessThan(VALLEY_BOX - VALLEY_CELL);
     const gv = clamp(w.add(VALLEY_BOX).div(VALLEY_CELL).sub(0.5), 0, VALLEY_N - 2);
     const vij = floor(gv), vf = gv.sub(vij);
     const vat = (dx, dz) => textureLoad(valleyTex, ivec2(int(vij.x).add(dx), int(vij.y).add(dz)));
     const valley = mix(mix(vat(0, 0), vat(1, 0), vf.x), mix(vat(0, 1), vat(1, 1), vf.x), vf.y);
     const nearer = vec3(p.x, 0, p.y).distance(h.near.xyz).lessThan(17000);
     const circle = w.dot(w).lessThan(VALLEY_M * VALLEY_M).and(nearer);
-    height = select(inBox, max(height, valley.x), height);
-    cover = select(inBox, select(circle, float(0), cover.mul(valley.y)), cover);
+    const ready = h.valley.greaterThan(0);
+    height = select(inBox.and(ready), max(height, valley.x), height);
+    cover = select(inBox, select(circle.or(ready.not()), float(0), cover.mul(valley.y)), cover);
     return { height, cover, realm };
   };
   /** The steepest the ground climbs on any ring a block's square reaches. */
@@ -205,7 +209,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
       const mats = farMaterials(species.maps, env, species.fill, {
         tint: varying(t.tint.div(vec3(...species.tone))),
         position: t.place(positionGeometry, 1 / v.height),
-        normal: t.turn(normalGeometry),
+        normal: t.rotate(normalGeometry),
       });
       return [{ geometry: meshes.bark, material: mats.bark }, { geometry: meshes.leaf, material: mats.leaf }];
     }
@@ -225,7 +229,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // The cheapest crowns have their own plain material.
     const material = hazed(new THREE.MeshLambertNodeMaterial());
     material.positionNode = t.place(positionGeometry);
-    material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.turn(normalGeometry).mul(0.5), 0)).xyz.add(up)));
+    material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.rotate(normalGeometry).mul(0.5), 0)).xyz.add(up)));
     material.colorNode = varying(t.tint).mul(attribute('color', 'vec3')).mul(env.shade).mul(0.92);
     return [{ geometry: shapes[ladder][level - 3], material }];
   };
@@ -238,32 +242,47 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
   parent.add(field.root);
 
   // ----------------------------------------------------------- the valley mask
-  let valleyMs = 0;
-  function buildValley() {
+  // The higher of the valley's ground and the continent's, and whether a
+  // valley tree or the Isen is already there. Built a few rows a frame.
+  let valleyRow = 0, valleyMs = 0, valleySlope = 0, valleySteepest = 0;
+  const sample = {};
+  function buildValley(budgetMs) {
     const t0 = performance.now();
-    let steepest = 0;
-    for (let j = 0; j < VALLEY_N; j++) for (let i = 0; i < VALLEY_N; i++) {
-      const x = -VALLEY_BOX + (i + 0.5) * VALLEY_CELL, z = -VALLEY_BOX + (j + 0.5) * VALLEY_CELL, k = (j * VALLEY_N + i) * 4;
-      valleyData[k] = valleySurface ? valleySurface(x, z) : -1e5;
-      const river = riverIsenDist ? riverIsenDist(x, z) < 52 + 9 + VALLEY_CELL * 0.5 : false;
-      valleyData[k + 1] = river || valleyWooded?.(x, z, 14) ? 0 : 1;
-      if (i) steepest = Math.max(steepest, Math.abs(valleyData[k] - valleyData[k - 4]));
-      if (j) steepest = Math.max(steepest, Math.abs(valleyData[k] - valleyData[k - VALLEY_N * 4]));
+    while (valleyRow < VALLEY_N && performance.now() - t0 < budgetMs) {
+      const j = valleyRow++;
+      for (let i = 0; i < VALLEY_N; i++) {
+        const x = -VALLEY_BOX + (i + 0.5) * VALLEY_CELL, z = -VALLEY_BOX + (j + 0.5) * VALLEY_CELL, k = (j * VALLEY_N + i) * 4;
+        const own = valleySurface ? valleySurface(x, z) : -Infinity;
+        const y = Math.max(sampleMiddleEarth(x, z, sample).y, Number.isFinite(own) ? own : -Infinity);
+        valleyData[k] = y;
+        const river = riverIsenDist ? riverIsenDist(x, z) < 52 + 9 + VALLEY_CELL * 0.5 : false;
+        valleyData[k + 1] = river || valleyWooded?.(x, z, 14) ? 0 : 1;
+        if (i) valleySteepest = Math.max(valleySteepest, Math.abs(y - valleyData[k - 4]));
+        if (j) valleySteepest = Math.max(valleySteepest, Math.abs(y - valleyData[k - VALLEY_N * 4]));
+      }
     }
+    valleyMs += performance.now() - t0;
+    if (valleyRow < VALLEY_N) return false;
+    valleySlope = valleySteepest * Math.SQRT2 / VALLEY_CELL;
     valleyTex.needsUpdate = true;
     h.valley.value = 1;
-    valleyMs = performance.now() - t0;
-    return steepest * Math.SQRT2 / VALLEY_CELL;
+    return true;
   }
-  let valleySlope = null;
 
   // ---------------------------------------------------------- each new ground
-  let ground = null;
+  let ground = null, ringSlopes = null;
+  // The valley's ground is drawn over the rings that reach it.
+  function valleyOnRings() {
+    if (!ground || !ringSlopes || !h.valley.value) return;
+    for (let L = 0; L < MAX_RINGS; L++) {
+      const reachM = ground.half * ground.step * 2 ** L;
+      h.slopes.array[L] = Math.max(ringSlopes[L], Math.max(Math.abs(ground.cx), Math.abs(ground.cz)) - reachM < VALLEY_BOX ? valleySlope : 0);
+    }
+  }
   function applyTerrain(data) {
     const { positions, biomes, field: cover, step, rings, request } = data;
     const half = data.half ?? request.half;
     if (!cover || !positions || half > MAX_HALF || rings > MAX_RINGS) { ground = null; return; }
-    valleySlope ??= buildValley();
     const stride = 2 * half + 1;
     const slopes = h.slopes.array;
     for (let L = 0; L < rings; L++) {
@@ -282,18 +301,18 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
         steepest = Math.max(steepest, (yb - ya) ** 2 + (yc - ya) ** 2, (yb - yd) ** 2 + (yc - yd) ** 2);
       }
       slopes[L] = Math.sqrt(steepest) / dx;
-      // The valley's ground is drawn over the rings that reach it.
-      const extent = half * dx;
-      if (Math.max(Math.abs(request.cx), Math.abs(request.cz)) - extent < VALLEY_BOX) slopes[L] = Math.max(slopes[L], valleySlope);
     }
     for (let L = rings; L < MAX_RINGS; L++) slopes[L] = slopes[rings - 1];
+    ringSlopes = slopes.slice();
     ringTex.needsUpdate = true;
     h.ring.value.set(half, step, rings, 0);
-    ground = { cx: request.cx, cz: request.cz, extent: half * step * 2 ** (rings - 1) };
+    ground = { cx: request.cx, cz: request.cz, extent: half * step * 2 ** (rings - 1), half, step };
+    valleyOnRings();
     field.setNear(request.cx, request.cz, request.alt, FIELD_NEAR_M);
   }
 
   function update(camera, viewportHeight) {
+    if (!h.valley.value && buildValley(3)) valleyOnRings();
     const origin = field.aim(camera, viewportHeight, !!ground);
     if (!origin) return;
     h.origin.value.set(origin.ox, origin.oz);
