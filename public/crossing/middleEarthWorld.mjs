@@ -2026,10 +2026,19 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
     } else forest?.replant();
     groves?.end();
   }
+  let fieldLevel = field ? 2 : 0;
   return {
     plant,
     /** 2 when the field carries every wood past the single trees, else 0. */
-    field: field ? 2 : 0,
+    get field() { return fieldLevel; },
+    /** Switch between the field and the grove cards without reloading, to
+     *  compare them; the next ground the worker sends follows the choice. */
+    setMode(mode) {
+      fieldLevel = field && mode !== 'cards' ? 2 : 0;
+      field?.enable(fieldLevel > 0);
+      this.onChange?.();
+      return fieldLevel ? 'field' : 'cards';
+    },
     ground(data) { field?.applyTerrain({ ...data, field: data.field ?? (data.request?.field ? forestFieldCover(data) : null) }); },
     update(camera, height) {
       const t0 = performance.now();
@@ -2370,6 +2379,7 @@ export function createUnifiedMiddleEarth({
     ENV_U,
     doomWorldXZ: POS.mountDoom,
   });
+  woodlands.onChange = () => { forceRefresh = true; };
   if (typeof window !== 'undefined') window.__regionalWoods = woodlands;
 
   // --- 4. Place Lookup & 1:1 Return of the King Cinema Poses ---

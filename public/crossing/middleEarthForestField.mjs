@@ -286,7 +286,9 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // The ground under a clearing is painted as canopy, so keep the field's own
     // clearings rare and let the forest cover make the glades.
     levelPx: LEVEL_PX, open: [0.04, 0.2], site, kind, build, near: h.near, slope,
-    payload: typeof location !== 'undefined' && new URLSearchParams(location.search).get('forestPayload') === '1',
+    // Drawing reads each visible tree as the search filed it (`?forestPayload=0`
+    // works every tree out again at each vertex instead, for comparison).
+    payload: typeof location === 'undefined' || new URLSearchParams(location.search).get('forestPayload') !== '0',
   });
   field.root.name = 'MiddleEarth_ForestField';
   parent.add(field.root);

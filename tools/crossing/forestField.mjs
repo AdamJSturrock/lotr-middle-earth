@@ -15,6 +15,7 @@
  *   --check          block search against every-tree search at each continent view
  *   --time           frame time, the field's GPU find time and the woods' CPU time at each continent view
  *   --diag           frame time with parts of the field turned off, at each continent view
+ *   --merge4         also pictures and checks of the continent views with trees merging below 4 px
  */
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -261,25 +262,61 @@ try {
       };
     };
     if (args.includes('--time')) {
-      entry.time = await timeIt('');
-      console.log('time', name, JSON.stringify(entry.time));
+      // The field and the grove cards in the same page, in turn, so both are timed under the same load.
+      const both = await page.evaluate(() => typeof window.__regionalWoods?.setMode === 'function' && !!window.__forestField);
+      if (!both) {
+        entry.time = await timeIt('');
+        console.log('time', name, JSON.stringify(entry.time));
+      } else {
+        const runs = { field: [], cards: [] };
+        for (const mode of ['field', 'cards', 'cards', 'field']) {
+          await page.evaluate((m) => window.__regionalWoods.setMode(m), mode);
+          await settle(6);
+          const t = await timeIt('');
+          runs[mode].push(t);
+          console.log('time', name, mode, JSON.stringify(t));
+        }
+        await page.evaluate(() => window.__regionalWoods.setMode('field'));
+        await settle(6);
+        const mid = (list, key) => round(median(list.map((t) => t[key])), 3);
+        entry.time = {
+          fieldFrameMs: mid(runs.field, 'frameMs'), cardsFrameMs: mid(runs.cards, 'frameMs'),
+          fieldGpuMs: mid(runs.field, 'fieldGpuMs'), drawn: mid(runs.field, 'drawn'),
+          cardsWoodsCpuMs: mid(runs.cards, 'woodsCpuMs'), fieldWoodsCpuMs: mid(runs.field, 'woodsCpuMs'), runs,
+        };
+        console.log('time', name, 'both', JSON.stringify({ ...entry.time, runs: undefined }));
+      }
     }
     if (args.includes('--diag') && (await page.evaluate(() => !!window.__forestField))) {
       const f = 'const f = window.__forestField; ';
       const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = false; f.tune({ minPx: 2.6, reachM: 48000 }); ';
       const variants = {
-        field: all, timed: all + 'f.field.timing = true;', drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
+        field: all, drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
         noCone: all + 'f.field.showLevel(4, false);', noCrown: all + 'f.field.showLevel(3, false);',
-        noCards: all + 'for (let l = 0; l < 3; l++) f.field.showLevel(l, false);', off: all + 'f.enable(false);',
-        merge4px: all + 'f.tune({ minPx: 4 });', reach32km: all + 'f.tune({ reachM: 32000 });',
+        off: all + 'f.enable(false);', merge4px: all + 'f.tune({ minPx: 4 });',
       };
       entry.diag = {};
-      for (const [key, code] of [...Object.entries(variants), ['field again', variants.field]]) {
+      for (const [key, code] of Object.entries(variants)) {
         entry.diag[key] = await timeIt(f + code);
         console.log('diag', name, key, JSON.stringify(entry.diag[key]));
       }
-      await page.evaluate(f + variants.field);
+      await page.evaluate((code) => { new Function(code)(); }, f + variants.field);
     }
+  }
+  if (args.includes('--merge4') && (await page.evaluate(() => !!window.__forestField))) {
+    await page.evaluate(() => window.__forestField.tune({ minPx: 4 }));
+    for (const name of order.filter((v) => VIEWS[v].camera)) {
+      await pose(VIEWS[name]);
+      await settle(8);
+      const shot = await page.evaluate(() => window.__lab.step(2, 1 / 60, true));
+      const file = join(out, `${name}-${label}-merge4.png`);
+      writeFileSync(file, Buffer.from(shot.slice(shot.indexOf(',') + 1), 'base64'));
+      const c = await page.evaluate(async () => { const r = await window.__forestField.field.check(); return r && { same: r.same, inView: [r.blocks.inView, r.every.inView], drawn: r.blocks.drawn }; });
+      results.views[name].merge4 = { picture: file, check: c };
+      console.log('merge4', name, file, JSON.stringify(c));
+      failed ||= c && !c.same;
+    }
+    await page.evaluate(() => window.__forestField.tune({ minPx: 2.6 }));
   }
 } catch (error) {
   failed = true;

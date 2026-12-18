@@ -22,7 +22,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
 const {
   Fn, If, Loop, uniform, uniformArray, storage, instancedArray, instanceIndex, workgroupId, localId,
-  atomicAdd, atomicStore, atomicLoad, uint, float, vec2, vec3, uvec2, ivec2, hash,
+  atomicAdd, atomicStore, atomicLoad, uint, float, vec2, vec3, vec4, uvec2, ivec2, hash,
   select, mix, max, min, ceil, clamp, log2, sqrt, cos, sin, dot, distance, smoothstep,
 } = THREE.TSL;
 
