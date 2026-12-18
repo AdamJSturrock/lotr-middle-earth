@@ -99,7 +99,17 @@ function instrument() {
   const lab = window.__lab = { held: false, queue: new Map(), clock: 0, id: 1e6, frames: [], last: 0 };
   window.requestAnimationFrame = (cb) => {
     // Every loop on the page gets the same time in one frame: count frames, not callbacks.
-    if (!lab.held) return real((t) => { if (t !== lab.last) { if (lab.last) lab.frames.push(t - lab.last); lab.last = t; } lab.clock = t; cb(t); });
+    // While timing, the camera turns a little each frame, as in flight, so the
+    // single trees' sweep runs every frame as it does when flying.
+    if (!lab.held) return real((t) => {
+      if (t !== lab.last) {
+        if (lab.last) lab.frames.push(t - lab.last);
+        lab.last = t;
+        if (lab.spin && window.__cam) window.__cam.rotateOnWorldAxis(lab.axis ??= new window.__cam.up.constructor(0, 1, 0), lab.spin * (lab.frames.length % 240 < 120 ? 1 : -1));
+      }
+      lab.clock = t;
+      cb(t);
+    });
     lab.queue.set(++lab.id, cb);
     return lab.id;
   };
@@ -217,7 +227,7 @@ try {
       if (r) { console.log('check', name, r.same ? 'same' : 'DIFFERENT', r.inView.join(' / '), '|', r.blocks); failed ||= !r.same; }
     }
     if (args.includes('--time')) {
-      await page.evaluate(() => { window.__lab.release(); window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
+      await page.evaluate(() => { window.__lab.spin = 0.0006; window.__lab.release(); window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
       await new Promise((r) => setTimeout(r, 4000));
       await page.evaluate(() => { window.__lab.frames.length = 0; window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
       await new Promise((r) => setTimeout(r, 6000));
@@ -228,6 +238,7 @@ try {
         const field = f?.stats() ?? null;
         const woods = window.__regionalWoods?.stats() ?? null;
         window.__lab.held = true;
+        window.__lab.spin = 0;
         return { frames, field, woods };
       });
       entry.time = {
