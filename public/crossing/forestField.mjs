@@ -114,10 +114,10 @@ export function createForestField({
   /** Everything about one tree, from its number and cell. A merged tree stands
    *  for a square of `side` trees a side, and may stand anywhere in it. */
   const treeOf = (id, cell, side = null) => {
-    const r0 = hash(id.mul(uint(4)));
-    const r1 = hash(id.mul(uint(4)).add(uint(1)));
-    const r2 = hash(id.mul(uint(4)).add(uint(2)));
-    const r3 = hash(id.mul(uint(4)).add(uint(3)));
+    const r0 = hash(id.mul(uint(4))).toVar();
+    const r1 = hash(id.mul(uint(4)).add(uint(1))).toVar();
+    const r2 = hash(id.mul(uint(4)).add(uint(2))).toVar();
+    const r3 = hash(id.mul(uint(4)).add(uint(3))).toVar();
     const middle = side ? side.sub(1).mul(SPACING * 0.5) : float(0);
     const stray = vec2(r0, r1).sub(0.5).mul(SPACING * STRAY).mul(side ?? 1);
     const at = fromCamera(cell).add(middle).add(stray).toVar();
@@ -125,7 +125,7 @@ export function createForestField({
     // Stands thin out into clearings; trees at a clearing's edge are young.
     const growth = smoothstep(OPEN[0], OPEN[1], lumpy(cell, 64, 11).mul(0.65).add(lumpy(cell, 16, 23).mul(0.35))).toVar();
     const grows = hash(id.bitXor(uint(0x9e3779b9))).lessThan(ground.cover.mul(growth));
-    const age = lumpy(cell, 32, 37);
+    const age = lumpy(cell, 32, 37).toVar();
     const tone = mix(r3.add(r0).mul(0.5), lumpy(cell, 24, 51), 0.55);
     const t = { id, cell, at, ground: ground.height, site: ground, grows, growth, age, tone, r: [r0, r1, r2, r3], turn: r2.mul(Math.PI * 2) };
     return Object.assign(t, kind(t));

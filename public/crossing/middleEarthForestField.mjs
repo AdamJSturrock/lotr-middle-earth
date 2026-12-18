@@ -146,22 +146,24 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     const q = max(abs(d.x), abs(d.y)).div(half.mul(step));
     return clamp(select(q.lessThan(1), float(0), floor(log2(q)).add(1)), 0, h.ring.z.sub(1));
   };
+  // Every value read more than once is held in a variable, so each texel is
+  // fetched once per call.
   const site = (p) => {
-    const d = p.add(h.shift);
+    const d = p.add(h.shift).toVar();
     const half = h.ring.x, step = h.ring.y;
     const span = max(abs(d.x), abs(d.y));
-    const level = ringOf(d);
-    const spacing = step.mul(exp2(level));
+    const level = ringOf(d).toVar();
+    const spacing = step.mul(exp2(level)).toVar();
     const g = d.div(spacing).add(half);
-    const ij = clamp(floor(g), 0, half.mul(2).sub(1));
-    const f = g.sub(ij);
-    const row = int(level).mul(MAX_STRIDE);
-    const at = (dx, dz) => textureLoad(ringTex, ivec2(int(ij.x).add(dx), int(ij.y).add(dz).add(row)));
+    const ij = clamp(floor(g), 0, half.mul(2).sub(1)).toVar();
+    const f = g.sub(ij).toVar();
+    const row = int(level).mul(MAX_STRIDE).toVar();
+    const at = (dx, dz) => textureLoad(ringTex, ivec2(int(ij.x).add(dx), int(ij.y).add(dz).add(row))).toVar();
     const A = at(0, 0), B = at(1, 0), C = at(0, 1), D = at(1, 1);
-    const lower = f.x.add(f.y).lessThanEqual(1);
-    const K = select(lower, A, D);
+    const lower = f.x.add(f.y).lessThanEqual(1).toVar();
+    const K = select(lower, A, D).toVar();
     const wb = select(lower, f.x, f.y.oneMinus()), wc = select(lower, f.y, f.x.oneMinus());
-    const v = K.add(B.sub(K).mul(wb)).add(C.sub(K).mul(wc));
+    const v = K.add(B.sub(K).mul(wb)).add(C.sub(K).mul(wc)).toVar();
     const sx = B.x.sub(K.x), sz = C.x.sub(K.x);
     const steep = sx.mul(sx).add(sz.mul(sz)).greaterThan(spacing.mul(spacing).mul(0.64));
     const wet = B.w.add(C.w).add(K.w).greaterThan(0);
@@ -171,18 +173,18 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     let cover = select(within.and(steep.not()).and(wet.not()), v.y, float(0));
     // Near Isengard the valley's own ground and trees win. Until its mask is
     // ready the field leaves the valley alone.
-    const w = p.add(h.origin);
-    const inBox = max(abs(w.x), abs(w.y)).lessThan(VALLEY_BOX - VALLEY_CELL);
-    const gv = clamp(w.add(VALLEY_BOX).div(VALLEY_CELL).sub(0.5), 0, VALLEY_N - 2);
-    const vij = floor(gv), vf = gv.sub(vij);
+    const w = p.add(h.origin).toVar();
+    const inBox = max(abs(w.x), abs(w.y)).lessThan(VALLEY_BOX - VALLEY_CELL).toVar();
+    const gv = clamp(w.add(VALLEY_BOX).div(VALLEY_CELL).sub(0.5), 0, VALLEY_N - 2).toVar();
+    const vij = floor(gv).toVar(), vf = gv.sub(vij).toVar();
     const vat = (dx, dz) => textureLoad(valleyTex, ivec2(int(vij.x).add(dx), int(vij.y).add(dz)));
-    const valley = mix(mix(vat(0, 0), vat(1, 0), vf.x), mix(vat(0, 1), vat(1, 1), vf.x), vf.y);
+    const valley = mix(mix(vat(0, 0), vat(1, 0), vf.x), mix(vat(0, 1), vat(1, 1), vf.x), vf.y).toVar();
     const nearer = vec3(p.x, 0, p.y).distance(h.near.xyz).lessThan(17000);
     const circle = w.dot(w).lessThan(VALLEY_M * VALLEY_M).and(nearer);
     const ready = h.valley.greaterThan(0);
-    height = select(inBox.and(ready), max(height, valley.x), height);
-    cover = select(inBox, select(circle.or(ready.not()), float(0), cover.mul(valley.y)), cover);
-    return { height, cover, realm };
+    height = select(inBox.and(ready), max(height, valley.x), height).toVar();
+    cover = select(inBox, select(circle.or(ready.not()), float(0), cover.mul(valley.y)), cover).toVar();
+    return { height, cover, realm: realm.toVar() };
   };
   /** The steepest the ground climbs on any ring a block's square reaches. */
   const slope = (c, halfM) => {
@@ -209,21 +211,21 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
   const shadesU = uniformArray(shades, 'vec4'), realmsU = uniformArray(realms, 'vec4');
   const kind = (t) => {
     const salt = (n) => hash(t.id.bitXor(uint(n)));
-    const seed = salt(0x2545f491);
-    const realm = uint(clamp(t.site.realm.add(0.5), 0, KINDS - 1));
+    const seed = salt(0x2545f491).toVar();
+    const realm = uint(clamp(t.site.realm.add(0.5), 0, KINDS - 1)).toVar();
     // Firs take over up the slopes, each tree at its own height.
     const high = realm.notEqual(uint(FOREST_GOLD)).and(t.ground.greaterThan(seed.mul(450).add(300)));
-    const own = select(high, uint(FIR), realm);
-    const fir = salt(0x68e31da4).lessThan(realmsU.element(own).x);
+    const own = select(high, uint(FIR), realm).toVar();
+    const fir = salt(0x68e31da4).lessThan(realmsU.element(own).x).toVar();
     // Firs stay dark among oaks and beeches. In Mirkwood everything already is.
     const palette = select(fir.and(realm.notEqual(uint(MIRK))), uint(FIR), own);
     const shade = shadesU.element(palette.mul(uint(4)).add(uint(min(floor(seed.mul(4)), 3)))).xyz;
-    const beech = salt(0xb5297a4d).lessThan(realmsU.element(own).y);
+    const beech = salt(0xb5297a4d).lessThan(realmsU.element(own).y).toVar();
     const species = select(fir, uint(1), select(beech, uint(2), uint(0)));
     const ladder = species.mul(uint(2)).add(select(salt(0x1b56c4e9).lessThan(0.5), uint(0), uint(1)));
     const nominal = select(fir, float(FANGORN_SPECIES[1].height), select(beech, float(FANGORN_SPECIES[2].height), float(FANGORN_SPECIES[0].height)));
-    const tall = nominal.mul(t.r[3].mul(0.68).add(0.79)).mul(mix(0.9, 1.1, t.age)).mul(mix(0.82, 1, t.growth));
-    return { ladder, tall, tint: shade.mul(seed.mul(0.36).add(0.82)), seed };
+    const tall = nominal.mul(t.r[3].mul(0.68).add(0.79)).mul(mix(0.9, 1.1, t.age)).mul(mix(0.82, 1, t.growth)).toVar();
+    return { ladder: ladder.toVar(), tall, tint: shade.mul(seed.mul(0.36).add(0.82)), seed };
   };
 
   // ------------------------------------------------------------- the ladders
