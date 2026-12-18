@@ -36,8 +36,9 @@ const TALLEST = 38;
  *  crown take over. Below the last a tree is a cone; merged trees are always
  *  below it, since they merge under 2.6 px at the typical height. */
 const LEVEL_PX = [170, 34, 12, 6];
-/** Room per ladder for each level, in thousands of trees. */
-const ROOM = [2, 24, 96, 192, 320];
+/** Room per ladder for each level, in units of 1,024 trees: about twice the
+ *  most seen in any view. */
+const ROOM = [1, 8, 24, 48, 192];
 const MAX_HALF = 72, MAX_STRIDE = 2 * MAX_HALF + 1, MAX_RINGS = 8;
 // Isengard plants its own trees. Its ground and woods are known on this side.
 const VALLEY_CELL = 32, VALLEY_N = 336, VALLEY_BOX = VALLEY_CELL * VALLEY_N / 2;
@@ -47,6 +48,8 @@ const KINDS = 6;
 // outside, with a grey shade per vertex that the tint colours.
 function shapeGeometry(rings, sides) {
   const position = [], normal = [], color = [], index = [];
+  const [ty, , tshade] = rings[rings.length - 1];
+  rings = rings.slice(0, -1);
   rings.forEach(([y, r, shade, slope = 0], j) => {
     for (let i = 0; i < sides; i++) {
       const a = (i + (j % 2) * 0.5) / sides * Math.PI * 2;
@@ -60,6 +63,12 @@ function shapeGeometry(rings, sides) {
     const a = j * sides + i, b = j * sides + (i + 1) % sides, c = a + sides, d = b + sides;
     index.push(a, c, b, b, c, d);
   }
+  // The last ring is one point: the tip.
+  const tip = position.length / 3, top = (rings.length - 1) * sides;
+  position.push(0, ty, 0);
+  normal.push(0, 1, 0);
+  color.push(tshade, tshade, tshade);
+  for (let i = 0; i < sides; i++) index.push(top + i, tip, top + (i + 1) % sides);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
@@ -73,12 +82,12 @@ function shapesOf(conifer, { base, radius }) {
   if (conifer) return [
     // Two tiers of spire on a short trunk, then one cone.
     shapeGeometry([[0, r * 0.08, 0.4, 0], [b * 0.9, r * 0.08, 0.45, 0], [b, r, 0.76, 0.4], [b + (1 - b) * 0.45, r * 0.55, 0.96, 0.5], [1, 0.01, 1.14, 1]], 6),
-    shapeGeometry([[b * 0.6, r * 0.95, 0.8, 0.35], [1, 0.01, 1.12, 1]], 5),
+    shapeGeometry([[b * 0.6, r * 0.95, 0.8, 0.35], [1, 0, 1.12, 1]], 4),
   ];
   return [
     shapeGeometry([[0, r * 0.07, 0.4, 0], [b, r * 0.07, 0.45, 0], [b, r * 0.62, 0.74, -0.6], [b + (1 - b) * 0.38, r, 0.92, 0],
       [b + (1 - b) * 0.78, r * 0.78, 1.04, 0.6], [1, 0.02, 1.14, 1]], 6),
-    shapeGeometry([[b * 0.75, r * 0.9, 0.82, 0], [b + (1 - b) * 0.55, r * 0.8, 1, 0.5], [1, 0.02, 1.12, 1]], 5),
+    shapeGeometry([[b * 0.7, r * 0.92, 0.82, 0.3], [1, 0, 1.1, 1]], 5),
   ];
 }
 
@@ -231,6 +240,8 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
   // Lit from above as the view cards are, with a little of the crown's form.
   const up = cameraViewMatrix.mul(vec4(0.08, 1, 0.12, 0)).xyz;
   const tones = variants.map((v) => sheetShade(v.sheet, v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf));
+  // Cloud shadow and air, worked out at the corners: a far tree is a few pixels.
+  const shadeV = varying(env.shade.mul(1.12));
   const build = (ladder, level, t) => {
     const v = variants[ladder], species = library.species[v.species];
     const recipe = v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
@@ -246,7 +257,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     if (level < 3) {
       const sheet = v.sheet, s = t.tall.div(sheet.height);
       const material = forestCardMaterial(sheet, level === 2, {
-        shade: env.shade.mul(1.12), haze: env.haze, clock: level === 1 ? env.clock : null,
+        shade: shadeV, haze: env.haze, clock: level === 1 ? env.clock : null,
         source: {
           center: vec3(t.at.x, t.ground.add(t.tall.mul(0.5)), t.at.y),
           frame: vec4(cos(t.turn), sin(t.turn), s.mul(sheet.radius), s.mul(sheet.radius)),
@@ -260,7 +271,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     const material = hazed(new THREE.MeshLambertNodeMaterial());
     material.positionNode = t.place(positionGeometry);
     material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.rotate(normalGeometry).mul(0.3), 0)).xyz.add(up)));
-    material.colorNode = varying(t.tint.mul(vec3(...tones[ladder]))).mul(attribute('color', 'vec3')).mul(env.shade.mul(1.12));
+    material.colorNode = varying(t.tint.mul(vec3(...tones[ladder])).mul(attribute('color', 'vec3'))).mul(shadeV);
     return [{ geometry: shapes[ladder][level - 3], material }];
   };
 
@@ -343,19 +354,23 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     field.setNear(request.cx, request.cz, request.alt, FIELD_NEAR_M);
   }
 
+  let enabled = true;
   function update(camera, viewportHeight) {
     if (!h.valley.value && buildValley(3)) valleyOnRings();
-    const origin = field.aim(camera, viewportHeight, !!ground);
+    const origin = field.aim(camera, viewportHeight, !!ground && enabled);
     if (!origin) return;
     h.origin.value.set(origin.ox, origin.oz);
     h.shift.value.set(origin.ox - ground.cx, origin.oz - ground.cz);
     // Stay inside the ground that is drawn.
     const off = Math.max(Math.abs(camera.position.x - ground.cx), Math.abs(camera.position.z - ground.cz));
-    field.run({ far: Math.max(0, ground.extent - off - 2 * SPACING * 16) });
+    const below = sampleMiddleEarth(camera.position.x, camera.position.z, sample).y;
+    if (enabled) field.run({ far: Math.max(0, ground.extent - off - 2 * SPACING * 16), below });
   }
 
   return {
     field, applyTerrain, update,
+    /** Turn the whole field off and on, to compare frame times. */
+    enable(on) { enabled = on; },
     stats: () => ({ ...field.stats(), valleyMs }),
     dispose() {
       field.dispose();

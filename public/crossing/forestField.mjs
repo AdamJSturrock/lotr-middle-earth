@@ -89,6 +89,9 @@ export function createForestField({
     far: uniform(reach),
     // The steepest the ground climbs, so a block's few samples bound all of it.
     slope: uniform(1),
+    // The ground under the camera. Blocks merge by their distance from the eye
+    // over this level, so a merged tree's drawing need not look the ground up.
+    below: uniform(0),
   };
 
   // ------------------------------------------------------------ the formulas
@@ -131,7 +134,7 @@ export function createForestField({
   /** How far a block merges: 2^level trees a side become one. */
   const levelOf = (block) => {
     const c = fromCamera(block.mul(uint(BLOCK)).add(uint(BLOCK / 2)));
-    const d = distance(vec3(c.x, site(c).height.add(5), c.y), u.eye);
+    const d = distance(vec3(c.x, u.below.add(5), c.y), u.eye);
     return uint(clamp(ceil(log2(max(u.minPx.mul(d).div(u.focal.mul(TREE)), 1e-4))), 0, 4));
   };
 
@@ -413,14 +416,19 @@ export function createForestField({
       u.near.value.set(nearWorld[0] - origin.ox, nearWorld[2], nearWorld[1] - origin.oz, nearWorld[3]);
       return origin;
     },
-    /** Run this frame's search, out to `far` metres. */
-    run({ far = reach, slope = 1 } = {}) {
+    /** Run this frame's search, out to `far` metres, over ground at `below`
+     *  metres under the camera. */
+    run({ far = reach, slope = 1, below = 0 } = {}) {
       if (!shown || checking) return;
       u.far.value = Math.min(reach, far);
       u.slope.value = slope;
-      timed(timing.compute, steps());
+      u.below.value = below;
+      if (this.timing === false) for (const step of steps()) step();
+      else timed(timing.compute, steps());
       push(timing.cpu, performance.now() - t0);
     },
+    /** Show or hide one level of every ladder, to see what each costs. */
+    showLevel(level, on) { for (const m of drawn) if (m.name.endsWith('_' + level)) m.visible = on; },
     async counts() { counts = await readCounts(); return counts; },
     stats() {
       return { ...counts, computeMs: middle(timing.compute), cpuMs: middle(timing.cpu), samples: timing.compute.length,

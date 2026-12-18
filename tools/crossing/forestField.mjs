@@ -14,6 +14,7 @@
  *   --views a,b      a subset of: fangorn-500, fangorn-5km, mirkwood-500, mirkwood-5km, horizon, valley, muster
  *   --check          block search against every-tree search at each continent view
  *   --time           frame time, the field's GPU find time and the woods' CPU time at each continent view
+ *   --diag           frame time with parts of the field turned off, at each continent view
  */
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -148,6 +149,7 @@ function instrument() {
 }
 
 const median = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : NaN; };
+const mean = (list) => list.length ? list.reduce((a, b) => a + b, 0) / list.length : NaN;
 const round = (x, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
 
 const browser = await puppeteer.launch({
@@ -226,11 +228,16 @@ try {
       entry.check = r;
       if (r) { console.log('check', name, r.same ? 'same' : 'DIFFERENT', r.inView.join(' / '), '|', r.blocks); failed ||= !r.same; }
     }
-    if (args.includes('--time')) {
-      await page.evaluate(() => { window.__lab.spin = 0.0006; window.__lab.release(); window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
-      await new Promise((r) => setTimeout(r, 4000));
+    // Real frames with no frame cap, the camera turning a little each frame.
+    const timeIt = async (setup) => {
+      await page.evaluate((code) => {
+        new Function(code)();
+        window.__lab.spin = 0.0006;
+        window.__lab.release();
+      }, setup);
+      await new Promise((r) => setTimeout(r, 3000));
       await page.evaluate(() => { window.__lab.frames.length = 0; window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
-      await new Promise((r) => setTimeout(r, 6000));
+      await new Promise((r) => setTimeout(r, 5000));
       const t = await page.evaluate(async () => {
         const frames = window.__lab.frames.slice();
         const f = window.__forestField;
@@ -241,14 +248,31 @@ try {
         window.__lab.spin = 0;
         return { frames, field, woods };
       });
-      entry.time = {
-        frames: t.frames.length, frameMs: round(median(t.frames)),
-        fieldGpuMs: t.field ? round(t.field.computeMs, 3) : 0, fieldSamples: t.field?.samples ?? 0, fieldCpuMs: t.field ? round(t.field.cpuMs, 3) : 0,
-        woodsCpuMs: t.woods ? round(t.woods.cpuMs, 3) : null, nearTrees: t.woods?.trees ?? null, groves: t.woods?.groves ?? null,
-      };
-      console.log('time', name, JSON.stringify(entry.time));
-      // Let the held queue fill again before the next still.
       await new Promise((r) => setTimeout(r, 500));
+      return {
+        frames: t.frames.length, frameMs: round(mean(t.frames)), medianMs: round(median(t.frames)),
+        fieldGpuMs: t.field ? round(t.field.computeMs, 3) : 0, fieldSamples: t.field?.samples ?? 0, fieldCpuMs: t.field ? round(t.field.cpuMs, 3) : 0,
+        drawn: t.field?.drawn ?? 0, woodsCpuMs: t.woods ? round(t.woods.cpuMs, 3) : null, nearTrees: t.woods?.trees ?? null, groves: t.woods?.groves ?? null,
+      };
+    };
+    if (args.includes('--time')) {
+      entry.time = await timeIt('');
+      console.log('time', name, JSON.stringify(entry.time));
+    }
+    if (args.includes('--diag') && (await page.evaluate(() => !!window.__forestField))) {
+      const f = 'const f = window.__forestField; ';
+      const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = true; ';
+      const variants = {
+        field: all, untimed: all + 'f.field.timing = false;', drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
+        noCone: all + 'f.field.showLevel(4, false);', noCrown: all + 'f.field.showLevel(3, false);',
+        noCards: all + 'for (let l = 0; l < 3; l++) f.field.showLevel(l, false);', off: all + 'f.enable(false);',
+      };
+      entry.diag = {};
+      for (const [key, code] of [...Object.entries(variants), ['field again', variants.field]]) {
+        entry.diag[key] = await timeIt(f + code);
+        console.log('diag', name, key, JSON.stringify(entry.diag[key]));
+      }
+      await page.evaluate(f + variants.field);
     }
   }
 } catch (error) {
