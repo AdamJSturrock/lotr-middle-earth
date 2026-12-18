@@ -171,7 +171,8 @@ export function createForestField({
     const half = tree.tall.mul(0.5).toVar();
     const centre = vec3(tree.at.x, tree.ground.add(half), tree.at.y).toVar();
     const near = nearDistance(tree.at).greaterThan(u.near.w.mul(edgeOf(id)));
-    const far = distance(centre, u.eye).lessThan(u.far);
+    // The field thins out over the last quarter of its reach rather than stop at a line.
+    const far = distance(centre, u.eye).lessThan(u.far.mul(hash(id.bitXor(uint(0x27d4eb2d))).mul(0.25).add(0.75)));
     If(tree.grows.and(near).and(far).and(inside(centre, half.mul(max(side, 1.15)))), () => {
       const px = tree.tall.mul(u.focal).div(distance(centre, u.eye)).toVar();
       const detail = select(px.greaterThan(LEVEL_PX[0]), uint(0), select(px.greaterThan(LEVEL_PX[1]), uint(1),

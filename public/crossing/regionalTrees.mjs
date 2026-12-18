@@ -149,7 +149,9 @@ export function forestFieldCover(terrain) {
     const forest = canopy[a * 4 + 3];
     if (!(forest > 0) || biomes[a * 4 + 3] > 0 || biomes[a * 4 + 2] > .6 || biomes[a * 4 + 1] > .4) continue;
     const ax = positions[a * 3] / WORLD_KM_TO_M, az = positions[a * 3 + 2] / WORLD_KM_TO_M;
-    let cover = Math.min(forest, forestDensity(ax, az, .1));
+    // Thin out on pale snowy or ashen ground rather than stop at the line.
+    const pale = Math.max(0, biomes[a * 4 + 1] - .15) / .25 + Math.max(0, biomes[a * 4 + 2] - .3) / .3;
+    let cover = Math.min(forest, forestDensity(ax, az, .1)) * Math.max(0, 1 - pale);
     if (!(cover > 0)) continue;
     // A road between two vertices still opens the wood, so widen it to the grid.
     const wide = .045 + .5 * step * 2 ** Math.floor(a / area) / WORLD_KM_TO_M;
