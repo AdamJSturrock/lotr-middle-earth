@@ -225,7 +225,8 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     const ladder = species.mul(uint(2)).add(select(salt(0x1b56c4e9).lessThan(0.5), uint(0), uint(1)));
     const nominal = select(fir, float(FANGORN_SPECIES[1].height), select(beech, float(FANGORN_SPECIES[2].height), float(FANGORN_SPECIES[0].height)));
     const tall = nominal.mul(t.r[3].mul(0.68).add(0.79)).mul(mix(0.9, 1.1, t.age)).mul(mix(0.82, 1, t.growth)).toVar();
-    return { ladder: ladder.toVar(), tall, tint: shade.mul(seed.mul(0.36).add(0.82)), seed };
+    const tint = shade.mul(seed.mul(0.36).add(0.82)).toVar();
+    return { ladder: ladder.toVar(), tall, tint, carry: tint, seed };
   };
 
   // ------------------------------------------------------------- the ladders
@@ -245,6 +246,9 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
   // Cloud shadow and air, worked out at the corners: a far tree is a few pixels.
   const shadeV = varying(env.shade.mul(1.12));
   const build = (ladder, level, t) => {
+    // With the payload the tint comes back as what the search carried.
+    t.tint ??= t.carry;
+    t.seed ??= t.turn.mul(0.159);
     const v = variants[ladder], species = library.species[v.species];
     const recipe = v.conifer ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
     if (level === 0) {
@@ -282,6 +286,7 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
     // The ground under a clearing is painted as canopy, so keep the field's own
     // clearings rare and let the forest cover make the glades.
     levelPx: LEVEL_PX, open: [0.04, 0.2], site, kind, build, near: h.near, slope,
+    payload: typeof location !== 'undefined' && new URLSearchParams(location.search).get('forestPayload') === '1',
   });
   field.root.name = 'MiddleEarth_ForestField';
   parent.add(field.root);
