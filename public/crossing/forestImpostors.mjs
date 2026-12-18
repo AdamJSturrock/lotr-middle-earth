@@ -27,12 +27,15 @@ export function loadForestSheets() {
 
 // The plane lives in tree space. Inverse rotation and scale preserve
 // asymmetry and aspect as the camera flies straight over a crown.
-export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = null, clock = null, clear = false } = {}) {
+// The forest field passes each tree's centre, frame and tint as nodes worked
+// out from its number, and the camera in the field's own frame.
+export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = null, clock = null, clear = false, source = {} } = {}) {
   const mat = new THREE.MeshLambertNodeMaterial({ fog: !haze, alphaToCoverage: true });
-  const center = attribute('aTreeCenter', 'vec3');
-  const frame = attribute('aTreeFrame', 'vec4'); // cos yaw, sin yaw, radius XZ, radius Y
-  const tint = attribute('aTreeTint', 'vec4');
-  const off = cameraPosition.sub(center);
+  const center = source.center ?? attribute('aTreeCenter', 'vec3');
+  const frame = source.frame ?? attribute('aTreeFrame', 'vec4'); // cos yaw, sin yaw, radius XZ, radius Y
+  const tint = source.tint ?? attribute('aTreeTint', 'vec4');
+  const eye = source.eye ?? cameraPosition;
+  const off = eye.sub(center);
   const ray = normalize(vec3(
     off.x.mul(frame.x).sub(off.z.mul(frame.y)).div(frame.z),
     off.y.div(frame.w),
@@ -55,7 +58,7 @@ export function forestCardMaterial(sheet, horizon, { shade = float(1), haze = nu
   // A grove is wide. Slide its plane along the rays to the near side of its
   // sphere, or the ground in front of the centre would hide half the trees.
   // Every point stays at the same place on screen.
-  mat.positionNode = clear ? mix(placed, cameraPosition, clamp(frame.z.max(frame.w).div(length(off)), 0, .7)) : placed;
+  mat.positionNode = clear ? mix(placed, eye, clamp(frame.z.max(frame.w).div(length(off)), 0, .7)) : placed;
   // A stable, upward-facing diffuse lobe avoids rotating the lighting with
   // the plane. Per-leaf occlusion and height variation live in the bake.
   mat.normalNode = normalize(cameraViewMatrix.mul(vec4(.08, 1, .12, 0)).xyz);

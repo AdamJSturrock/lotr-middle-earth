@@ -247,19 +247,21 @@ function leafMaterial({ leaf }, env, fill) {
 
 // The farthest meshes are a few hundred pixels tall. Flecks of sun, veins and
 // moss are gone by then, so they only keep colour, sky and the mean sunlight.
-function farMaterials({ bark, leaf }, env, fill) {
+// The forest field draws the same far meshes, placed and tinted from each
+// tree's number instead of its instance attributes.
+export function farMaterials({ bark, leaf }, env, fill, { tint = attribute('aTreeTint', 'vec4').rgb, position = null, normal = normalLocal } = {}) {
   const meta = attribute('aLeafMeta', 'vec4'), up = cameraViewMatrix.mul(vec4(.07, .78, .1, 0)).xyz;
   const open = smoothstep(float(.1), float(.75), meta.x.mul(mix(float(.62), float(1), meta.y)));
   const leaves = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide, alphaToCoverage: true });
   const map = texture(leaf.albedo, uv());
   cutLeaves(leaves, map, leaf.albedo.image.width, fill);
-  leaves.colorNode = map.rgb.mul(attribute('color', 'vec3')).mul(attribute('aTreeTint', 'vec4').rgb).mul(env.shade)
+  leaves.colorNode = map.rgb.mul(attribute('color', 'vec3')).mul(tint).mul(env.shade)
     .mul(varying(mix(float(.74), float(1.06), open).mul(mix(float(.82), float(1), meta.x))));
-  leaves.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(normalLocal.mul(.5), 0)).xyz.add(up)));
+  leaves.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(normal.mul(.5), 0)).xyz.add(up)));
   const wood = new THREE.MeshLambertNodeMaterial();
   wood.colorNode = texture(bark.albedo, uv()).rgb.mul(attribute('color', 'vec3')).mul(env.shade)
     .mul(varying(mix(float(.38), float(.72), open)));
-  for (const mat of [leaves, wood]) mat.positionNode = sway(env, false);
+  for (const mat of [leaves, wood]) mat.positionNode = position ?? sway(env, false);
   return { leaf: hazed(leaves, env), bark: hazed(wood, env) };
 }
 

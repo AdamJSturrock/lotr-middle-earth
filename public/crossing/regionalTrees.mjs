@@ -2,7 +2,7 @@
 // is a tree. Farther out the same grids carry whole groves, each drawn from one
 // sheet, so a wood stays closed from the ground to high above the mountains.
 // Past the last grove the ground wears the canopy's own colour.
-import { FIR, hash, forestDensity, forestPalette, grovePalette, FOREST_GOLD, OLD, MIRK } from './atlasWoodlands.mjs';
+import { FIR, LEAF, hash, forestBiome, forestDensity, forestPalette, grovePalette, FOREST_GOLD, OLD, MIRK } from './atlasWoodlands.mjs';
 import { roadDistance } from './atlasRoads.mjs';
 import { WORLD_KM_TO_M, sampleMiddleEarth } from './middleEarthTerrain.mjs';
 
@@ -13,7 +13,10 @@ const FIRST_CLUMP = 6;
 // [spacing, reach, reach of single trees, grove: 0 small or 1 large, its scale]
 const bands = [[17, 1280, 1280], [43, 3100, 1180, 0, 1.12], [104, 7400, 2700, 1, 1], [262, 27000, 0, 1, 2.45]];
 const CLUMPS_FROM = 6200;
-const VALLEY_M = 2050;
+export const VALLEY_M = 2050;
+// With the forest field on, single trees stop here and the field carries the
+// woods on to the horizon. `field: 1` keeps the farthest groves as cards.
+export const FIELD_NEAR_M = 1280;
 
 // Leave room for larger crowns even when their band streams out. Checking
 // the fixed grid instead of the accepted sites keeps neighbours deterministic.
@@ -64,10 +67,10 @@ function rise(terrain, dx, dz, r, y) {
   return high - low;
 }
 
-export function regionalTreeSites({ cx, cz, alt }, terrain) {
+export function regionalTreeSites({ cx, cz, alt, field = 0 }, terrain) {
   const records = [], s = {};
   for (const [step, reach, single, size, spread] of bands) {
-    if (alt >= reach) continue;
+    if (alt >= reach || field > 1 && step > 200) continue;
     const inner = step > 200 ? CLUMPS_FROM : 0;
     const firstX = Math.floor((cx-reach)/step), lastX = Math.ceil((cx+reach)/step);
     const firstZ = Math.floor((cz-reach)/step), lastZ = Math.ceil((cz+reach)/step);
@@ -78,6 +81,7 @@ export function regionalTreeSites({ cx, cz, alt }, terrain) {
       const edge = .86 + .14 * hash(i,j,step+31), far = Math.sqrt(dx*dx + dz*dz + alt*alt) / edge;
       if (far > reach || far < inner) continue;
       const clump = far > single;
+      if (field && step < 200 && (clump || far > FIELD_NEAR_M)) continue;
       // Isengard plants its own trees, until they leave the view. The streamed
       // wood closes in around them from the east.
       if (x*x + z*z < VALLEY_M * VALLEY_M && far < 17000) continue;
@@ -130,4 +134,29 @@ export function regionalTreeSites({ cx, cz, alt }, terrain) {
     }
   }
   return Float32Array.from(records);
+}
+
+// The forest field's share of each ground vertex: the chance a tree grows
+// there, by the same rules the single trees follow (cover, water, ash, snow
+// and roads), and the realm whose trees grow there. Rivers and steep ground
+// are read from the ground itself, as rootHeight does.
+export function forestFieldCover(terrain) {
+  const { positions, biomes, canopy, half, rings, step } = terrain;
+  const stride = 2 * half + 1, area = stride * stride, count = rings * area;
+  const out = new Float32Array(count * 2);
+  for (let a = 0; a < count; a++) {
+    out[a * 2 + 1] = LEAF;
+    const forest = canopy[a * 4 + 3];
+    if (!(forest > 0) || biomes[a * 4 + 3] > 0 || biomes[a * 4 + 2] > .6 || biomes[a * 4 + 1] > .4) continue;
+    const ax = positions[a * 3] / WORLD_KM_TO_M, az = positions[a * 3 + 2] / WORLD_KM_TO_M;
+    let cover = Math.min(forest, forestDensity(ax, az, .1));
+    if (!(cover > 0)) continue;
+    // A road between two vertices still opens the wood, so widen it to the grid.
+    const wide = .045 + .5 * step * 2 ** Math.floor(a / area) / WORLD_KM_TO_M;
+    const road = roadDistance(ax, az);
+    if (road < wide) { const t = Math.max(0, (road - .02) / (wide - .02)); cover *= t * t * (3 - 2 * t); }
+    out[a * 2] = cover;
+    out[a * 2 + 1] = forestBiome(ax, az);
+  }
+  return out;
 }

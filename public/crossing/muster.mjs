@@ -1726,7 +1726,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   //    mounted directly in the single HD WebGPU scene — completely hidden during Film Script mode!)
   const middleEarth = createUnifiedMiddleEarth({
     grown, atmosphere, renderDistU, sheets, valleySurface, valleyWooded: forestGroup.userData.wooded, riverIsenDist,
-    scene, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
+    scene, renderer, clock, alpineAlb, alpineNrm, earthAlb, earthNrm, smokeTex, ENV_U, water,
   });
   let latestWorldInfo = null;
   let inIsengardHD = true;

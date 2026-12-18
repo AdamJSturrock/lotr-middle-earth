@@ -25,7 +25,8 @@ import {
   reflectedFire,
   socket as BARAD_EYE_SOCKET,
 } from './atlasModels.mjs';
-import { CLUMP_KINDS, regionalTreeSites, TREE_STRIDE } from './regionalTrees.mjs';
+import { CLUMP_KINDS, forestFieldCover, regionalTreeSites, TREE_STRIDE } from './regionalTrees.mjs';
+import { createMiddleEarthForestField, forestMode } from './middleEarthForestField.mjs';
 import { FANGORN_SPECIES } from './forestSpecies.mjs';
 import { FIR, forestPalette } from './atlasWoodlands.mjs';
 import { buildClumps, buildGrownForest, realmTint } from './grownTrees.mjs';
@@ -1927,13 +1928,18 @@ export function forestAtmosphere({ renderDistU, ENV_U, clock, cloudShadow = null
   };
 }
 
-export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ, clock, grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist }) {
+export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldXZ, clock, grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, renderer = null }) {
   const { horizonCol, aerialAmt, nightU } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
   const lighting = grown ? atmosphere ?? forestAtmosphere({ renderDistU, ENV_U, clock }) : {
     sheets, timeU: clock, gustStrengthU: uniform(.45), nightUniform: nightU,
     sunU: ENV_U?.sunDirU || uniform(new THREE.Vector3(-.34, .16, -.92).normalize()),
     cShad: aerialAmt.oneMinus(), haze: horizonCol.mul(aerialAmt), barkTex: null,
   };
+  // Past the single trees the woods are a forest field on the GPU, unless the
+  // page asks for the grove cards (`?forest=cards`) or cannot run compute.
+  const field = grown && renderer?.backend?.isWebGPUBackend && forestMode() === 'field'
+    ? createMiddleEarthForestField({ renderer, parent, library: grown, lighting, valleySurface, valleyWooded, riverIsenDist }) : null;
+  if (field && typeof window !== 'undefined') window.__forestField = field;
   const groves = grown ? buildClumps(grown, lighting) : null;
   if (groves) parent.add(groves.root);
   const size = new THREE.Vector3();
@@ -1944,6 +1950,7 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
   }));
   // Room for a full wood from the start saves rebuilding while flying into one.
   const roomy = grown ? 4096 : 256;
+  const spent = [];
   let forest;
   // Isengard's own ground and trees are known here, not on the worker. Fit the
   // streamed wood around them. A dropped record has no kind.
@@ -2021,8 +2028,24 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
   }
   return {
     plant,
-    update(camera, height) { forest?.update(camera, height); },
-    dispose() { if (forest) releaseObjectTree(forest.root); groves?.dispose(); },
+    /** 2 when the field carries every wood past the single trees, else 0. */
+    field: field ? 2 : 0,
+    ground(data) { field?.applyTerrain({ ...data, field: data.field ?? (data.request?.field ? forestFieldCover(data) : null) }); },
+    update(camera, height) {
+      const t0 = performance.now();
+      forest?.update(camera, height);
+      spent.push(performance.now() - t0);
+      if (spent.length > 120) spent.shift();
+      field?.update(camera, height);
+    },
+    /** The single trees' level sweep on the CPU, and what they and the groves draw. */
+    stats: () => ({
+      cpuMs: spent.length ? [...spent].sort((a, b) => a - b)[spent.length >> 1] : 0,
+      trees: forest ? forest.counts.reduce((a, b) => a + b, 0) : 0,
+      groves: groves ? groves.counts.reduce((a, b) => a + b, 0) : 0,
+    }),
+    clearTimes() { spent.length = 0; },
+    dispose() { if (forest) releaseObjectTree(forest.root); groves?.dispose(); field?.dispose(); },
   };
 }
 
@@ -2032,7 +2055,7 @@ export function createRegionalWoodlands({ parent, renderDistU, ENV_U, doomWorldX
 
 export function createUnifiedMiddleEarth({
   grown = null, atmosphere = null, renderDistU: sharedDistU = null, sheets, valleySurface, valleyWooded, riverIsenDist,
-  scene,
+  scene, renderer = null,
   clock: callerClock,
   alpineAlb = null,
   alpineNrm = null,
@@ -2122,6 +2145,7 @@ export function createUnifiedMiddleEarth({
     geo.setAttribute('aCanopy', new THREE.BufferAttribute(data.canopy ?? new Float32Array(data.positions.length / 3 * 4), 4));
     geo.setIndex(new THREE.BufferAttribute(data.indices, 1));
     woodlands.plant(data.trees ?? regionalTreeSites(data.request, data));
+    woodlands.ground(data);
     beacons.fitSummits(data.positions, data.step, data.request?.half);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
@@ -2176,7 +2200,7 @@ export function createUnifiedMiddleEarth({
     // Quantise only the mesh origin, never the camera or its speed.
     const snap = 384;
     const request = { seq, cx: Math.round(cx / snap) * snap, cz: Math.round(cz / snap) * snap,
-      alt: clampedAlt, renderDistM, half };
+      alt: clampedAlt, renderDistM, half, field: woodlands.field };
 
     if (worker && !workerFailed) {
       inFlightSeq = seq;
@@ -2340,12 +2364,13 @@ export function createUnifiedMiddleEarth({
 
   // --- 3. Streamed Regional Woodlands ---
   const woodlands = createRegionalWoodlands({
-    grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock,
+    grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock, renderer,
     parent: worldGroup,
     renderDistU,
     ENV_U,
     doomWorldXZ: POS.mountDoom,
   });
+  if (typeof window !== 'undefined') window.__regionalWoods = woodlands;
 
   // --- 4. Place Lookup & 1:1 Return of the King Cinema Poses ---
   const normalizedPlaces = Array.isArray(WORLD_PLACES) ? WORLD_PLACES : [];
