@@ -238,16 +238,21 @@ try {
       await new Promise((r) => setTimeout(r, 3000));
       await page.evaluate(() => { window.__lab.frames.length = 0; window.__forestField?.field.clearTimes(); window.__regionalWoods?.clearTimes(); });
       await new Promise((r) => setTimeout(r, 5000));
-      const t = await page.evaluate(async () => {
-        const frames = window.__lab.frames.slice();
+      // Frame time as players get it; then the field's own passes, timed one by one.
+      const frames = await page.evaluate(() => window.__lab.frames.slice());
+      const timers = await page.evaluate(() => { const f = window.__forestField?.field; if (!f || f.timing) return false; f.timing = true; f.clearTimes(); return true; });
+      if (timers) await new Promise((r) => setTimeout(r, 2500));
+      const t = await page.evaluate(async (off) => {
         const f = window.__forestField;
         if (f) await f.field.counts();
         const field = f?.stats() ?? null;
+        if (f && off) f.field.timing = false;
         const woods = window.__regionalWoods?.stats() ?? null;
         window.__lab.held = true;
         window.__lab.spin = 0;
-        return { frames, field, woods };
-      });
+        return { field, woods };
+      }, timers);
+      t.frames = frames;
       await new Promise((r) => setTimeout(r, 500));
       return {
         frames: t.frames.length, frameMs: round(mean(t.frames)), medianMs: round(median(t.frames)),
@@ -261,9 +266,9 @@ try {
     }
     if (args.includes('--diag') && (await page.evaluate(() => !!window.__forestField))) {
       const f = 'const f = window.__forestField; ';
-      const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = true; ';
+      const all = 'for (let l = 0; l < 5; l++) f.field.showLevel(l, true); f.enable(true); f.field.timing = false; ';
       const variants = {
-        field: all, untimed: all + 'f.field.timing = false;', drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
+        field: all, timed: all + 'f.field.timing = true;', drawNone: all + 'for (let l = 0; l < 5; l++) f.field.showLevel(l, false);',
         noCone: all + 'f.field.showLevel(4, false);', noCrown: all + 'f.field.showLevel(3, false);',
         noCards: all + 'for (let l = 0; l < 3; l++) f.field.showLevel(l, false);', off: all + 'f.enable(false);',
       };

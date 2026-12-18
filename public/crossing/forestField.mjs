@@ -401,6 +401,8 @@ export function createForestField({
 
   let shown = false, checking = false, nearWorld = [0, 0, 0, 0], t0 = 0;
   return {
+    /** Time each compute pass on the GPU (see `stats().computeMs`). */
+    timing: false,
     root, uniforms: u, cellOf, fromCamera, SPACING, BLOCKS, CELLS, LISTS,
     /** Where single trees stand: around world (x, z), as seen from `alt`
      *  metres up, out to `reach`. */
@@ -423,8 +425,9 @@ export function createForestField({
       u.far.value = Math.min(reach, far);
       u.slope.value = slope;
       u.below.value = below;
-      if (this.timing === false) for (const step of steps()) step();
-      else timed(timing.compute, steps());
+      // GPU timers cost a readback every frame, so they run only when asked for.
+      if (this.timing) timed(timing.compute, steps());
+      else for (const step of steps()) step();
       push(timing.cpu, performance.now() - t0);
     },
     /** Show or hide one level of every ladder, to see what each costs. */
