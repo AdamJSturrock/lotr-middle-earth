@@ -14,6 +14,10 @@ import {
 } from './waterSettings';
 import type { NavigationMode } from './IsengardMinimap';
 import type { WaterSettings, WaterStyle } from './waterSettings';
+import { DEFAULT_WEATHER, WEATHER_OPTIONS, readWeatherParam, writeWeatherParam } from './weatherSettings';
+import type { WeatherMode } from './weatherSettings';
+import { createWeatherSound } from './weatherSound';
+import type { WeatherReport, WeatherStrike } from './weatherSound';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const ASSET_CDN_BASE = (process.env.NEXT_PUBLIC_ASSET_BASE_URL || 'https://assets.shardsofstone.com').replace(/\/+$/, '');
@@ -79,6 +83,7 @@ type ActiveChantVoice = {
 type ChantEngineHandle = {
   unlock: () => void;
   onWave: (payload: ChantWavePayload) => void;
+  onWeather: (report: WeatherReport | null, strikes: WeatherStrike[]) => void;
   fadeOutAll: (durationSec?: number) => void;
   syncState: () => void;
   dispose: () => void;
@@ -391,6 +396,15 @@ type MusterControls = Controls & {
   getWorldState?: () => WorldState | null;
   setWater?: (opts: Partial<WaterSettings>) => WaterSettings | null;
   getWater?: () => WaterSettings | null;
+  setWeather?: (opts: WeatherOpts) => WeatherOpts | null;
+  getWeather?: () => WeatherOpts | null;
+  setSky?: (id: string) => { sky: string; ready: boolean } | null;
+};
+
+/** `mode` is the control. The rest pin a storm in place for captures and timings. */
+type WeatherOpts = {
+  mode?: WeatherMode; seed?: number; seconds?: number; calm?: number; hold?: number | null; instant?: boolean;
+  strike?: { age?: number; strength?: number; target?: 'orthanc' | 'peak' } | null;
 };
 
 type WaterPatch = { style?: WaterStyle; clarityPct?: number; windPct?: number };
@@ -489,6 +503,7 @@ function MusterCinema() {
   const [road, setRoad] = useState<RoadProgress | null>(null);
   const [renderDistKm, setRenderDistKm] = useState(RENDER_DIST_DEFAULT_KM);
   const [waterLook, setWaterLook] = useState<WaterSettings>(DEFAULT_WATER);
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>(DEFAULT_WEATHER);
   const waterRef = useRef<WaterSettings>(DEFAULT_WATER);
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const worldPollTickRef = useRef(0);
@@ -718,6 +733,13 @@ function MusterCinema() {
     history.replaceState(history.state, '', url);
     return next;
   }, [syncWater]);
+  const commitWeather = useCallback((opts: WeatherOpts) => {
+    const applied = controls.current?.setWeather?.(opts);
+    const mode = applied?.mode ?? opts.mode ?? DEFAULT_WEATHER;
+    setWeatherMode(mode);
+    history.replaceState(history.state, '', writeWeatherParam(new URL(location.href), mode));
+    return applied;
+  }, []);
   const clock = useCallback(() => {
     if (scrubAt.current !== null) return scrubAt.current;
     if (silentFrom.current !== null) return Math.min(FILM, (performance.now() - silentFrom.current) / 1000);
@@ -814,6 +836,12 @@ function MusterCinema() {
           try { g.disconnect(); } catch {}
         };
       };
+
+      // Rain, wind and thunder share this context, and follow the same switch and mute as the chants.
+      const weatherSound = createWeatherSound({
+        soundUrl: basePath + '/crossing/allweather/sound.js',
+        allowed: () => isAllowed(),
+      });
 
       const ensureThemeRunning = () => {
         if (!ctx || ctx.state !== 'running' || !themeBuffer || !isAllowed()) return;
@@ -1009,8 +1037,9 @@ function MusterCinema() {
             return;
           }
         }
+        weatherSound.attach(ctx);
         if (ctx.state === 'suspended') {
-          void ctx.resume().then(() => maybeStartPending()).catch(() => {});
+          void ctx.resume().then(() => { maybeStartPending(); weatherSound.sync(); }).catch(() => {});
         } else {
           maybeStartPending();
         }
@@ -1093,6 +1122,7 @@ function MusterCinema() {
       };
 
       const syncState = () => {
+        weatherSound.sync();
         if (!isAllowed()) {
           fadeOutAll(0.5);
           stopTheme(0.6);
@@ -1102,8 +1132,15 @@ function MusterCinema() {
         maybeStartPending();
       };
 
+      const onWeather = (report: WeatherReport | null, strikes: WeatherStrike[]) => {
+        if (disposed) return;
+        weatherSound.report(report);
+        for (const strike of strikes) weatherSound.strike(strike);
+      };
+
       const dispose = () => {
         disposed = true;
+        weatherSound.dispose();
         lastWave = null;
         playedWaveId = null;
         if (themeSource) {
@@ -1132,13 +1169,16 @@ function MusterCinema() {
         }
       };
 
-      return { unlock, onWave, fadeOutAll, syncState, dispose };
+      return { unlock, onWave, onWeather, fadeOutAll, syncState, dispose };
     })();
     chantEngineRef.current = chantEngine;
 
     const winGlobal = window as unknown as Record<string, unknown>;
     winGlobal.__onMusterChantWave = (payload: ChantWavePayload) => {
       chantEngine.onWave(payload);
+    };
+    winGlobal.__onMusterWeather = (report: WeatherReport | null, strikes: WeatherStrike[]) => {
+      chantEngine.onWeather(report, strikes);
     };
 
     const onGesture = () => { chantEngine.unlock(); };
@@ -1254,6 +1294,7 @@ function MusterCinema() {
           return env;
         };
         if (params.get('sky') === 'night') musterHandle.env?.({ mode: 'night', cycle: false });
+        if (params.get('sky') === 'allweather') musterHandle.setSky?.('allweather');
         const initialEnv = restoreDensity();
         window.addEventListener('popstate', restoreDensity, { signal });
         const restoreWater = () => {
@@ -1262,6 +1303,13 @@ function MusterCinema() {
         };
         restoreWater();
         window.addEventListener('popstate', restoreWater, { signal });
+        const restoreWeather = () => {
+          const mode = readWeatherParam(location.search);
+          if (mode !== DEFAULT_WEATHER || musterHandle.getWeather?.()?.mode !== DEFAULT_WEATHER) musterHandle.setWeather?.({ mode });
+          setWeatherMode(mode);
+        };
+        restoreWeather();
+        window.addEventListener('popstate', restoreWeather, { signal });
         if (initialEnv) {
           if (typeof initialEnv.hour === 'number') setSkyHour(initialEnv.hour);
           if (typeof initialEnv.clouds === 'number') setCloudsPct(Math.round(initialEnv.clouds * 100));
@@ -1313,6 +1361,9 @@ function MusterCinema() {
             windPct: typeof opts.wind === 'number' ? opts.wind * 100 : undefined,
           });
         };
+
+        win.__musterSky = (id: string) => controls.current?.setSky?.(id) ?? null;
+        win.__musterWeather = (opts?: WeatherOpts) => opts ? commitWeather(opts) : controls.current?.getWeather?.() ?? null;
 
         const initialWorldState = musterHandle.getWorldState?.();
         if (initialWorldState) {
@@ -1394,10 +1445,13 @@ function MusterCinema() {
       delete winGlobal.__musterWorldPlace;
       delete winGlobal.__musterRenderDist;
       delete winGlobal.__musterWater;
+      delete winGlobal.__musterWeather;
+      delete winGlobal.__musterSky;
+      delete winGlobal.__onMusterWeather;
       controls.current?.dispose();
       controls.current = undefined;
     };
-  }, [clock, applyEnv, goWorldPlace, syncTorches, syncWater]);
+  }, [clock, applyEnv, commitWeather, goWorldPlace, syncTorches, syncWater]);
 
   // React only needs coarse HUD updates. The renderer and the HD clip read the
   // same soundtrack clock independently of that timer, including silent playback.
@@ -1913,9 +1967,12 @@ function MusterCinema() {
 
   function chooseSky(preset: Exclude<SkyPreset, 'custom'>) {
     const url = new URL(location.href);
-    if (preset === 'night') url.searchParams.set('sky', 'night');
-    else url.searchParams.delete('sky');
-    history.replaceState(history.state, '', url);
+    // The comparison sky is a lab link of its own and stays in the address while its hour changes.
+    if (url.searchParams.get('sky') !== 'allweather') {
+      if (preset === 'night') url.searchParams.set('sky', 'night');
+      else url.searchParams.delete('sky');
+      history.replaceState(history.state, '', url);
+    }
     skyPresetRef.current = preset;
     setSkyPreset(preset);
     if (preset === 'lotr') {
@@ -1933,7 +1990,7 @@ function MusterCinema() {
 
   function changeHour(hour: number) {
     const url = new URL(location.href);
-    if (url.searchParams.has('sky')) {
+    if (url.searchParams.get('sky') === 'night') {
       url.searchParams.delete('sky');
       history.replaceState(history.state, '', url);
     }
@@ -2382,7 +2439,7 @@ function MusterCinema() {
                         type="button"
                         className={`${styles.btn} ${styles.btnChant} ${chantsEnabled ? (free && chantWaveActive ? styles.btnChantWave : styles.btnChantArmed) : ''}`}
                         onClick={toggleChants}
-                        title={chantsEnabled ? 'Free-fly Uruk-hai chants enabled (click to mute)' : 'Free-fly Uruk-hai chants muted (click to enable)'}
+                        title={chantsEnabled ? 'Free-fly chants and weather sound on (click to mute)' : 'Free-fly chants and weather sound muted (click to enable)'}
                       >
                         <span
                           className={`${styles.chantDot} ${chantsEnabled ? (free && chantWaveActive ? styles.chantDotLive : styles.chantDotOn) : ''}`}
@@ -2803,6 +2860,27 @@ function MusterCinema() {
                           onClick={() => chooseSky(p.id)}
                         >
                           {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className={styles.section}>
+                    <div className={styles.sectionHead}>
+                      <span className={styles.sectionTitle} id="world-weather">Weather</span>
+                      <span className={styles.sectionMeta}>While exploring</span>
+                    </div>
+                    <div className={styles.grid2} role="group" aria-labelledby="world-weather">
+                      {WEATHER_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.title}
+                          className={`${styles.btn} ${weatherMode === opt.id ? styles.btnOn : ''}`}
+                          aria-pressed={weatherMode === opt.id}
+                          onClick={() => { commitWeather({ mode: opt.id }); blurActive(); }}
+                        >
+                          {opt.label}
                         </button>
                       ))}
                     </div>

@@ -49,6 +49,7 @@ const {
   createCavernGroundScorchAndGlow,
   buildIsengardCaverns,
   createFurnaceCooling,
+  isPointClearOfCaverns,
 } = isengardCaverns;
 
 const {
@@ -2005,6 +2006,72 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   // Initialize shared environment uniforms cleanly to default LOTR state on dress()
   applyEnvUniforms();
 
+  // Live weather for exploring. Its modules are fetched the first time it is switched on. Until then, and
+  // whenever the film is playing, this is a null check.
+  let worldWeather = null, weatherLoad = null, weatherDisposed = false;
+  const weatherWanted = { mode: 'off' };
+  function setWeather(opts = {}) {
+    if (typeof opts.mode === 'string') weatherWanted.mode = opts.mode;
+    if (worldWeather) worldWeather.set(opts);
+    else if (weatherWanted.mode !== 'off') {
+      Object.assign(weatherWanted, opts);
+      weatherLoad ??= import('./weather.mjs').then(({ createWorldWeather }) => {
+        if (weatherDisposed) return;
+        worldWeather = createWorldWeather({
+          scene, camera, grade, tower: orthanc,
+          calmLight: !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+          surfaces: {
+            valley: valleySurface, road: fordHeight,
+            tower: { half: FACE_Z, height: TOWER_H, ledgeY: LEDGE_Y, balconyZ: BALC_FRONT_Z, balconyHalf: 8 },
+            openAt: (x, z) => !isPointClearOfCaverns(x, z, 0),
+          },
+        });
+        worldWeather.set(weatherWanted);
+      }).catch((error) => {
+        weatherLoad = null;
+        console.error('[muster] Weather could not load', error);
+      });
+    }
+    return getWeather();
+  }
+  function getWeather() {
+    return worldWeather ? worldWeather.director.settings() : { ...weatherWanted, live: false };
+  }
+
+  // Lab only (?sky=allweather): AllWeatherJS's whole sky in place of ours, at the same camera, hour and weather.
+  const ownSky = scene.backgroundNode;
+  let otherSky = null, otherSkyLoad = null, skyChoice = 'ours';
+  function setSky(id) {
+    skyChoice = id === 'allweather' ? id : 'ours';
+    if (skyChoice === 'allweather') {
+      otherSkyLoad ??= import('./skyAllWeather.mjs')
+        .then(({ createAllWeatherSky }) => createAllWeatherSky({ scene, camera, renderer }))
+        .then((made) => {
+          if (weatherDisposed) made.dispose();
+          else otherSky = made;
+        }).catch((error) => {
+          otherSkyLoad = null;
+          console.error('[muster] The comparison sky could not load', error);
+        });
+    }
+    return { sky: skyChoice, ready: skyChoice === 'ours' || !!otherSky };
+  }
+  function drawOtherSky(exploring) {
+    const on = exploring && skyChoice === 'allweather';
+    if (otherSky.enabled !== on) otherSky.setEnabled(on);
+    scene.backgroundNode = on ? null : ownSky;
+    if (!on) return;
+    const w = worldWeather?.shown ? worldWeather.state : null;
+    otherSky.update({
+      time: clock.value, sunDir: ENV_U.sunDirU.value, night: ENV_U.nightU.value, clouds: ENV_U.cloudCoverU.value,
+      rain: w?.rain, snow: w?.snow, storm: w?.storm, haze: w ? 0.1 * w.haze : 0, wind: w?.speed,
+      windX: w?.windX, windZ: w?.windZ,
+      // The LOTR preset lights a 15:00 scene from 9 degrees up. Their colours need the height that hour really has.
+      elevation: envState.mode === 'lotr' && !envState.cycle ? 0.79 : undefined,
+      eyeY: latestWorldInfo?.altitudeM ?? camera.position.y, front: w?.front ?? null, strike: w?.strike ?? null,
+    });
+  }
+
   const _chamberHemiSky = new THREE.Color(0x59677e);
   const _chamberKey = new THREE.Color(0xcfd9f1);
   const _chamberHemiGnd = new THREE.Color(0x162229);
@@ -2069,6 +2136,9 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     // roster separately from the continuous terrain and landmarks.
     const isFreeMode = (plan?.freeMode?.value ?? 0) > 0.5;
     const isFilmMode = !isFreeMode;
+    // The film has no weather of its own: overcast daylight, by design.
+    const weather = worldWeather ? worldWeather.advance(sceneDt, isFreeMode && !focus.immersed) : null;
+    if (weather) worldWeather.paintSky(ENV_U);
     // Select the roster spatially. A camera following the road and a
     // manual flight through the same pass see the very same march.
     const inMarch = !isFilmMode && !envState.ents &&
@@ -2206,7 +2276,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     }
 
     const ind = film ? pose.indoor ?? 0 : 0;
-    const clouds = envState.clouds;
+    const clouds = weather ? worldWeather.clouds(envState.clouds) : envState.clouds;
     // Cloud attenuation equals exact 1.0 at LOTR default 0.72; brighter under clear skies, dimmer under storm deck
     const cloudSunMul = clouds <= 0.72
       ? lerp(1.16, 1.0, clouds / 0.72)
@@ -2282,6 +2352,10 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     if (mordorAsh > 0.01) {
       light.color.lerp(_mordorKey, mordorAsh * 0.55);
       hemisphere.color.lerp(_mordorHemi, mordorAsh * 0.55);
+    }
+    if (weather) {
+      worldWeather.paintLight({ light, hemisphere, rim, armyLight });
+      targetEnvIntensity *= worldWeather.ambient;
     }
     skyGain.value = (pose.sky ?? 1) * (1 + 1.8 * ramp(t, 4.7, 7.2) * (1 - ramp(t, 10.8, 14)));
 
@@ -2411,7 +2485,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     if (!inMarch) plan?.view.torchField.update(nightTorches.torchBearers, nightTorches.intensityU.value, armyMarchDist, undefined, nightTorches.denseSources);
 
     if (inMarch) {
-      helmsDeepMarch.update(envT, camera, corridorIntensity(), envState.march === 'night' ? 1 : 0);
+      // The Night March has its own torchlit rain. Weather drives those streaks there instead of adding a second set.
+      helmsDeepMarch.update(envT, camera, corridorIntensity(), envState.march === 'night' ? (weather ? worldWeather.marchRain : 1) : 0);
       const marchLights = helmsDeepMarch.torchSystem.lights;
       for (let i = 0; i < marchLights.length; i++) {
         const source = marchLights[i], active = nightTorches.lights[i];
@@ -2421,7 +2496,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     }
 
     ending.value = film ? ramp(t, FILM - 1.2, FILM - 0.05) : 0;
-    return 0;
+    return weather ? worldWeather.flash : 0;
   }
 
   let pose = null, customPose = false;
@@ -2434,13 +2509,15 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       forestGroup.userData.updateLod(camera, renderer.domElement.height * (envState.ents === 'march' ? 0.5 : 1));
     }
     const filmed = pose && plan?.freeMode.value !== 1;
+    if (otherSky) drawOtherSky(!filmed);
     if (filmed) {
       grade.lens(pose.focus ?? Math.hypot(...pose.pos.map((v, i) => v - pose.look[i])),
         pose.blur ?? 0, pose.indoor ?? pose.balcFacade ?? 0);
       grade.render();
     } else {
       // Free Camera: ultra-lean 1-sample zero-depth cinema grade (gives the exact Two Towers HDR teal mood at ~55 FPS!)
-      grade.renderFast();
+      if (worldWeather?.shown) worldWeather.render({ streaks: !(columnMode && envState.march === 'night') });
+      else grade.renderFast();
     }
     if (drawLips) {
       const sample = read => {
@@ -2472,6 +2549,10 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     /** Water look for Isengard and the continent: { style: 'original' | 'sierra', clarity, wind }. */
     setWater(opts) { return water.set(opts); },
     getWater() { return water.get(); },
+    /** Weather for exploring: { mode: 'off' | 'rain' | 'storm' | 'snow' }. The film never has any. */
+    setWeather, getWeather, setSky,
+    /** Sound cues: the state now, and the strikes whose light reached the viewer this frame. */
+    get weatherSound() { return worldWeather?.shown ? worldWeather : null; },
     getWorldState() {
       return {
         ...(latestWorldInfo ?? {
@@ -2506,6 +2587,11 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       return groundYAt(x, z) + 1.85;
     },
     dispose() {
+      weatherDisposed = true;
+      worldWeather?.dispose();
+      worldWeather = null;
+      otherSky?.dispose();
+      otherSky = null;
       if (!middleEarthDisposed) {
         middleEarthDisposed = true;
         mountainsGroup.material = filmMountainMaterial;
@@ -6380,16 +6466,21 @@ function graded(renderer, scene, camera, clock, ending, edge) {
   // Gives the exact rich Two Towers 35mm dark cyan-slate HDR contrast & vignette WITHOUT the MSAA depth/bloom tax!
   const fastPipeline = new THREE.RenderPipeline(renderer);
   const fastPass = pass(scene, camera, { samples: 0 });
-  const fastCol = renderOutput(vec4(fastPass.getTextureNode('output').rgb.mul(1.08), 1)).rgb;
-  const fx = applyTwoTowersFilmGrade(fastCol, screenUV, clock, {
-    gradeTintU: ENV_U.gradeTintU,
-    gradeSatU: ENV_U.gradeSatU,
-    nightU: ENV_U.nightU,
-  });
-  const offset = screenUV.sub(0.5).mul(vec2(1.16, 1.0));
-  const darken = smoothstep(0.035, 0.38, dot(offset, offset)).mul(edge);
-  fastPipeline.outputNode = vec4(fx.mul(mix(vec3(1), vec3(0.095, 0.038, 0.028), darken)), 1);
+  const finishFast = (linear) => {
+    const fastCol = renderOutput(vec4(linear.mul(1.08), 1)).rgb;
+    const fx = applyTwoTowersFilmGrade(fastCol, screenUV, clock, {
+      gradeTintU: ENV_U.gradeTintU,
+      gradeSatU: ENV_U.gradeSatU,
+      nightU: ENV_U.nightU,
+    });
+    const offset = screenUV.sub(0.5).mul(vec2(1.16, 1.0));
+    const darken = smoothstep(0.035, 0.38, dot(offset, offset)).mul(edge);
+    return vec4(fx.mul(mix(vec3(1), vec3(0.095, 0.038, 0.028), darken)), 1);
+  };
+  fastPipeline.outputNode = finishFast(fastPass.getTextureNode('output').rgb);
   fastPipeline.outputColorTransform = false;
+  // The same picture with weather between the scene and the grade. Built on first use.
+  let weatherPipeline = null;
 
   const frame = new THREE.Vector2();
   const sunWorld = new THREE.Vector3();
@@ -6408,8 +6499,16 @@ function graded(renderer, scene, camera, clock, ending, edge) {
       balance.value.set(1 - chamber * (0.09 + 0.14 * walk),
         1 - chamber * (0.10 + 0.11 * walk), 1 - chamber * (0.02 + 0.07 * walk));
     },
-    dispose() { fastPipeline.dispose(); pipeline.dispose(); },
+    dispose() { fastPipeline.dispose(); pipeline.dispose(); weatherPipeline?.dispose(); },
     renderFast() { fastPipeline.render(); },
+    renderWeather(air) {
+      if (!weatherPipeline) {
+        weatherPipeline = new THREE.RenderPipeline(renderer);
+        weatherPipeline.outputNode = finishFast(air(fastPass.getTextureNode('output'), fastPass.getTextureNode('depth')).rgb);
+        weatherPipeline.outputColorTransform = false;
+      }
+      weatherPipeline.render();
+    },
     render() {
       camNearU.value = camera.near;
       camFarU.value = camera.far;

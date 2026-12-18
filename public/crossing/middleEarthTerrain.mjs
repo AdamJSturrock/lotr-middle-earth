@@ -114,6 +114,11 @@ function ridgedCrags(ax, az) {
   return r1 * r1 * 0.44 + r2 * r2 * 0.29 + r3 * r3 * 0.18 + r4 * r4 * 0.09;
 }
 
+/** Height where lying snow begins, in metres, at atlas latitude `az`. Sharp crags hold it lower. */
+export function snowLineAt(az, crag = 0.35) {
+  return 1520 + az * 0.45 - (crag - 0.35) * 340 - 880 * smooth(-950, -1350, az);
+}
+
 // Reusable scratch struct for single-threaded terrain sampling.
 const _atlasTmp = { height: 0, water: -1, wet: 0, isWater: false, y: 0, forest: 0 };
 
@@ -571,7 +576,7 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
     // Alpine snowpack: high altitude modulated by latitude (-az) and ridge noise,
     // suppressed in volcanic Mordor / Mount Doom / Barad-dur.
     if (y > 900 && ash < 0.92) {
-      const snowLine = 1520 + az * 0.45 - (cragVal - 0.35) * 340 - 880 * smooth(-950, -1350, az);
+      const snowLine = snowLineAt(az, cragVal);
       const baseSnow = smooth(snowLine, snowLine + 620, y);
       snow = clamp(
         max(baseSnow, mindolluinSnow) * (1 - clamp(ash * 1.15, 0, 1)) * (1 - doomCaldera),

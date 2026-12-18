@@ -2369,6 +2369,19 @@ export async function mount(canvas, settings, report, signal, fail) {
     const x = Math.sin((n + 1) * 127.1 + salt * 311.7) * 43758.5453;
     return x - Math.floor(x);
   };
+  // The page owns the audio context. Tell it what the weather sounds like, and of each strike as it lands.
+  let weatherHeard = false, weatherNext = 0;
+  const notifyWeather = (time) => {
+    const source = dressed?.weatherSound;
+    if (!source && !weatherHeard) return;
+    const strikes = source ? source.strikes() : [];
+    if (source && weatherHeard && !strikes.length && time < weatherNext) return;
+    weatherNext = time + 100;
+    weatherHeard = !!source;
+    try {
+      window.__onMusterWeather?.(source ? source.report() : null, strikes);
+    } catch { /* ignore listener errors */ }
+  };
   const armyCamDist = () => {
     if (!plan) return 0;
     const { front, back, width } = plan.layout;
@@ -2596,6 +2609,7 @@ export async function mount(canvas, settings, report, signal, fail) {
       } else flyStep(filming ? delta : realDt);
       dressed?.updateHorizon(realDt, !filming && flyNav !== 'crow');
       const showArmy = drawFrame();
+      if (plan) notifyWeather(time);
       // Sample independently of the HUD refresh. Only one read can be in flight.
       if (plan && !showArmy) {
         if (lastCountRead !== -Infinity) tally.fill(0);
@@ -2886,6 +2900,17 @@ export async function mount(canvas, settings, report, signal, fail) {
     },
     getWater() {
       return dressed?.getWater?.() ?? null;
+    },
+    /** Weather while exploring: { mode: 'off' | 'rain' | 'storm' | 'snow' }. Returns the applied settings. */
+    setWeather(opts) {
+      return dressed?.setWeather?.(opts) ?? null;
+    },
+    getWeather() {
+      return dressed?.getWeather?.() ?? null;
+    },
+    /** Lab comparison: 'ours' or 'allweather'. */
+    setSky(id) {
+      return dressed?.setSky?.(id) ?? null;
     },
     /** Live 35mm cinema lens / vertical FOV control for Explore Mode (10°..78°). */
     setFov(fovDeg) {
