@@ -274,10 +274,13 @@ export function createMiddleEarthForestField({ renderer, parent, library, lighti
       return [{ geometry: plane, material }];
     }
     // The cheapest crowns have their own plain material.
+    // Matched by eye and by mean colour to the woods they replace: the cones a
+    // little lighter, the crowns a little darker.
+    const gain = level === 3 ? 0.94 : 1.12;
     const material = hazed(new THREE.MeshLambertNodeMaterial());
     material.positionNode = t.place(positionGeometry);
     material.normalNode = normalize(varying(cameraViewMatrix.mul(vec4(t.rotate(normalGeometry).mul(0.3), 0)).xyz.add(up)));
-    material.colorNode = varying(t.tint.mul(vec3(...tones[ladder])).mul(attribute('color', 'vec3'))).mul(shadeV);
+    material.colorNode = varying(t.tint.mul(vec3(...tones[ladder])).mul(attribute('color', 'vec3')).mul(gain)).mul(shadeV);
     return [{ geometry: shapes[ladder][level - 3], material }];
   };
 
