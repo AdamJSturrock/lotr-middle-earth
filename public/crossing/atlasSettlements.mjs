@@ -70,6 +70,9 @@ function miniature(site, build, material, units, terrain) {
     for (let i = 0; i < count; i++) {
       const a = i*2.4+x*.02, r = Math.sqrt((i+.5)/count);
       const u = x+w*sin(a)*r, v = z+d*cos(a)*r, y = ground(u,v);
+      // Above the court shelf the cliff is steeper than a tree can root on.
+      if (autumn && (Math.abs(y) > 65 || Math.abs(ground(u-6,v)-ground(u+6,v)) > 10 ||
+          Math.abs(ground(u,v-6)-ground(u,v+6)) > 10)) continue;
       const h = height*(.84+.28*sin(i*38+x)+.16*cos(i));
       const shade = autumn ? [0xc09038,0x465c3c,0x344534,0xa74620,0xe8b24c][i%5] : leaves[i%4];
       if (i%5 === 0) {
@@ -89,6 +92,32 @@ function miniature(site, build, material, units, terrain) {
     for (let j = 0; j <= w; j+=5) {
       const u = x+j-w/2, v = z-d/2;
       lathe(u,v,ground(u,v),3.4,2,[[-1,1,.4],[1.9,.81],[3+sin(j),0]],leaves[j%4],6);
+    }
+  }
+  // One continuous ribbon per bank keeps the inside of each bend closed.
+  // Ease the stream into a spring or pool on the edge of the village.
+  function brook(start, end, course, breadth, water, bank, across = false) {
+    for (const border of [true, false]) {
+      let last;
+      for (let u = start; u <= end; u += 4) {
+        const edge = Math.min(u - start, end - u);
+        const v = course(u);
+        const half = (breadth(u)/2 + (border ? 1.35 : 0) + 10*Math.exp(-(((edge-19)/13)**2)))
+          * Math.sqrt(Math.min(1, edge/12));
+        const row = [-1,1].map(k => {
+          const x = across ? u : v + half*k;
+          const z = across ? v + half*k : u;
+          return point(x, ground(x,z) + (border ? .22 : .34), z, border ? bank : water,
+            .93 + .055*sin(u*.32+k));
+        });
+        if (last) quad(last[0], last[1], row[1], row[0]);
+        last = row;
+        if (border && edge < 45 && edge % 16 === 0) {
+          const t = v + (half+2.8)*(edge%16 ? -1 : 1);
+          const x = across ? u : t, z = across ? t : u;
+          tree(x,z,8+edge%9,leaves[edge/8%4]);
+        }
+      }
     }
   }
   function lane(x,z,u,v,width,color,lift = .18) {
@@ -143,7 +172,7 @@ function miniature(site, build, material, units, terrain) {
     lathe(x,z,y+h+r*2,r*.105,r*.105,[[0,1],[r*1.21,0]],gilding);
   }
 
-  build({ground, box, lathe, tree, lane, hall, tower, point, quad, copse, crop}, site.id);
+  build({brook, ground, box, lathe, tree, lane, hall, tower, point, quad, copse, crop}, site.id);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
@@ -295,7 +324,7 @@ function dale({ ground, hall, lane, tower, box, tree, copse }) {
   }
 }
 
-function rivendell({ ground, box, lathe, tower, hall, tree, copse, lane }) {
+function rivendell({ ground, box, lathe, tower, hall, tree, copse, brook }) {
   copse(-155,-129,84,77,63,32,true);
   copse(135,-142,98,73,68,36,true);
   copse(-37,-182,73,31,34,29,true);
@@ -303,11 +332,9 @@ function rivendell({ ground, box, lathe, tower, hall, tree, copse, lane }) {
   copse(179,31,45,68,34,25,true);
   // A tree-lined cascade from the upper valley into a reflecting pool.
   const stream = z => -45+7*sin(z*.04);
-  for (let z = -220; z < 180; z += 8) {
-    const width = 9 + 27*Math.exp(-(((z-38)/32)**2));
-    lane(stream(z),z,stream(z+8),z+8,width+2,0xd1dbc3);
-    lane(stream(z),z,stream(z+8),z+8,width,0x498988,.33);
-  }
+  brook(-220, 180, stream, z => 9 + 27*Math.exp(-(((z-38)/32)**2)), 0x498988, 0xb5c6a2);
+  copse(-16, 178, 20, 42, 22, 19, true);
+  copse(-74, 155, 20, 34, 21, 16, true);
   for (let i = 0; i < 24; i++) {
     const a = i*2.4, r = 11+i*.8;
     tree(17+r*cos(a),49+r*sin(a),14+i%12,[0xbc5f31,0xdaa733,0x8c8e35][i%3]);
@@ -365,7 +392,7 @@ function rivendell({ ground, box, lathe, tower, hall, tree, copse, lane }) {
   }
 }
 
-function shire({ ground, tree, hall, lane, lathe, box, point, quad, copse, crop }, village) {
+function shire({ brook, ground, tree, hall, lane, lathe, box, point, quad, copse, crop }, village) {
   // Layer the back of the Hill with pasture, mixed orchards and oaks.
   for (const [x,z,w,d,h] of [[-124,-116,66,52,22],[2,-94,63,48,26],[102,-154,71,43,19]]) {
     const y = ground(x,z);
@@ -435,13 +462,12 @@ function shire({ ground, tree, hall, lane, lathe, box, point, quad, copse, crop 
       for (const offset of [-1.2,1.2]) box(u+offset,v,ground(u,v)-.1,.34,.73,.8,timber);
     }
     hall(-56,60,ground(-56,60),15,22,9,lime,cedar,.24);
-    lane(-56,64,72,41,5,0xb49866);
+    lane(-56,64,44,49,5,0xb49866);
     // Follow the contour below the mill and cross on two stone arches.
     const bank = x => 84 + .13*x + 5*sin(.05*x) + 13*sin(.029*(x+52));
+    brook(-216,216,bank,x => 13 + 17*Math.exp(-((x/31)**2)),0x447881,0x928450,true);
     for (let x = -216; x < 216; x+=8) {
       const width = 13 + 17*Math.exp(-((x/31)**2));
-      lane(x,bank(x),x+8,bank(x+8),width+4,0x928450);
-      lane(x,bank(x),x+8,bank(x+8),width,0x447881,.29);
       if (Math.abs(x-44) > 14) {
         const z = bank(x)+width/2+2.3;
         lathe(x,z,ground(x,z),4.1,2.6,[[-1,1],[1.35,.71],[2.3,0]],leaves[Math.abs(x/8)%4],6);
@@ -451,7 +477,11 @@ function shire({ ground, tree, hall, lane, lathe, box, point, quad, copse, crop 
     copse(-205,62,30,48,16,17);
     copse(200,131,32,47,19,18);
     copse(-87,109,41,29,15,14);
-    lane(44,49,44,133,4,0xb79b66);
+    lane(44,49,44,136,4,0xb79b66);
+    lane(44,136,25,157,4,0xb79b66);
+    lane(25,157,14,191,3,0xb79b66);
+    copse(-1,184,19,36,13,17);
+    copse(39,171,17,21,9,14);
     for (let i=-12; i<=12; i++) {
       const z = bank(44)+i, y = ground(44,z);
       const top = y + .35 + 3.7*cos(i*PI/24);

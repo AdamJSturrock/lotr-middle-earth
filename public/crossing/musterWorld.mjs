@@ -16,7 +16,7 @@ import { createSites, releaseTree } from './atlasSites.mjs';
 export const places = [...majorPlaces, ...extraPlaces];
 export { journeys };
 const byId = new Map(places.map(p => [p.id, p]));
-const itinerary = new Map(journeys.map(j => [j.id, j]));
+const itinerary = new Set(journeys.map(j => j.id));
 
 const { sin, cos, min, max, hypot } = Math;
 const { uniform, positionWorldDirection, smoothstep, mix, mx_noise_float } = THREE.TSL;
@@ -48,7 +48,9 @@ function chart(scene, labels, go) {
     button.className = 'atlas-pin';
     button.addEventListener('click', () => go(id));
     labels.appendChild(button);
-    return { button, id, maxRange: keyPlaces.includes(id) ? Infinity : majorPlaces.includes(p) ? 1150 : 285, anchor: new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z), width: p.name.length * 7.5 + 23 };
+    const maxRange = keyPlaces.includes(id) ? Infinity : majorPlaces.includes(p) ? 1150 : 285;
+    const anchor = new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z);
+    return { button, id, maxRange, anchor, width: p.name.length * 7.5 + 23 };
   });
   const traveller = document.createElement('span');
   traveller.className = 'atlas-traveller';
@@ -67,9 +69,10 @@ function chart(scene, labels, go) {
       const west = id === 'minas-tirith';
       let left = west ? x - width + 16 : x;
       if (collides(left, y)) left = west ? x : x - width + 16;
-      button.hidden = v.z < -1 || v.z > 1 || left < 15 || left > w - width - 8 || y < 108 || y > h - 89 ||
+      const hidden = v.z < -1 || v.z > 1 || left < 15 || left > w - width - 8 || y < 108 || y > h - 89 ||
         collides(left, y);
-      if (button.hidden) continue;
+      if (hidden !== button.hidden) button.hidden = hidden;
+      if (hidden) continue;
       button.dataset.side = left === x ? 'east' : 'west';
       boxes.push({x:left, y, width});
       button.style.transform = 'translate(' + Math.round(left-8) + 'px,' + Math.round(y-13) + 'px)';
@@ -84,14 +87,14 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   let renderer, starting = false, unavailable3D = false;
   async function prepareRenderer() {
     starting = true;
-    const next = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
-    next.setPixelRatio(min(devicePixelRatio, 1.8));
-    next.shadowMap.enabled = true;
     try {
+      const next = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
+      next.setPixelRatio(min(devicePixelRatio, 1.8));
+      next.shadowMap.enabled = true;
       await initRaster(next);
       if (signal.aborted || lifetime.signal.aborted) { next.dispose(); return; }
       renderer = next;
-      renderer?.setSize(w, h, false);
+      renderer.setSize(w, h, false);
       dirty = true;
     } catch {
       unavailable3D = true;
@@ -287,7 +290,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       chartView.resize(w, h);
     }
     if (active) position(active, routeFraction, true);
-    else if (value && !active && center.lengthSq()) chartView.focus('', center, false, 2 * orbit.getDistance() * scale / h);
+    else if (value) chartView.focus('', center, false, 2 * orbit.getDistance() * scale / h);
     else if (!value && chartView) {
       if (trail) trail.visible = false;
       lift = previousCrown = 0;

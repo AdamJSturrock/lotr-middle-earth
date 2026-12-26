@@ -24,7 +24,17 @@ test('free flight uses metre-scale towns and the world ground at each pin', () =
     assert.ok(town?.visible, id);
     assert.equal(town.position.y, sampleMiddleEarth(x,z).y);
     const size = new THREE.Box3().setFromObject(town).getSize(new THREE.Vector3());
-    assert.ok(size.x > 140 && size.x < 600 && size.y < 140, id + ' ' + size.toArray());
+    assert.ok(size.x > 140 && size.x < 600, id + ' ' + size.toArray());
+    // The woodland at Rivendell climbs several hundred metres up the cliff.
+    // Measure the buildings around each pin separately from hillside scenery.
+    const pos = town.geometry.attributes.position;
+    const core = new THREE.Box3(), v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos,i).multiply(town.scale);
+      if (Math.hypot(v.x,v.z) < 125) core.expandByPoint(v);
+    }
+    assert.ok(core.min.y < 1 && core.min.y > -30 && core.max.y > 12 && core.max.y < 100,
+      id + ' core heights ' + [core.min.y,core.max.y]);
   }
   towns.update(0,0,100);
   assert.ok(scene.children.every(m => !m.visible));

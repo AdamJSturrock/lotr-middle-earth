@@ -4,6 +4,22 @@ A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-s
 
 [Explore Middle-earth](https://adamjsturrock.github.io/lotr-middle-earth/) · [Open the atlas](https://adamjsturrock.github.io/lotr-middle-earth/atlas/)
 
+## Exploring the atlas
+
+[Open the illustrated map](https://adamjsturrock.github.io/lotr-middle-earth/atlas/) and select a name, or press **/** to search 303 destinations by place, region or alternate name. Try *Bag End*, *Imladris* or *Lake-town*. Switch to **3D** to orbit the same place. **Fly here** opens the full world. From the World tab, **Explore the atlas** brings you back.
+
+Press **J** to pick a journey. Use **Space** to play or pause, choose a stop by name, or drag along the route. Switch maps at any stage and copy the address to share that point.
+
+| Journey | Stops | Route |
+| --- | ---: | --- |
+| [Frodo’s quest](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=frodo) | 26 | Hobbiton to Mount Doom |
+| [Bilbo and the Dwarves](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=bilbo) | 16 | Hobbiton to Erebor |
+| [Aragorn’s return](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=aragorn) | 11 | Dunharrow to the Black Gate |
+| [Gandalf’s ride](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=gandalf) | 8 | Isengard to Minas Tirith |
+| [Road to Helm’s Deep](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=deeping-road) | 4 | Isengard to the Hornburg |
+
+Distances follow the routes in atlas kilometres. Cross-country stretches are interpretations, and underground passages are shown on the surface. The place index includes regions, rivers, ruins and other geographical features. For close views of settlements, try [Hobbiton](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=hobbiton), Bywater, Bree, [Rivendell](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=rivendell), Dale and [Esgaroth](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=esgaroth).
+
 ## Highlights
 
 - **Unified HD Middle-earth World**: HD Isengard sits at world origin `(0, 0, 0)` inside the full continental landscape — no separate map split. Web Worker concentric clipmap terrain streaming (`25–160 km` live Render Distance slider) with automatic HD Isengard GPU army culling beyond `6.2 km` (`60 FPS` in Gondor & Mordor).
@@ -43,7 +59,7 @@ npm run dev
 Open [http://localhost:3055](http://localhost:3055) in a WebGPU-capable browser (Chrome / Edge / Safari Technology Preview).
 
 - `/` (and `/muster-lab`) — Unified Middle-earth World & Isengard Muster Cinema
-- `/atlas` (and `/muster-lab/atlas`) — Standalone Continental Relief Atlas
+- `/atlas` (and `/muster-lab/atlas`) — Illustrated map and interactive 3D relief atlas
 
 ## Scripts
 

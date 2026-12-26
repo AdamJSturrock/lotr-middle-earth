@@ -2312,7 +2312,9 @@ function MusterCinema() {
           className={`${styles.hudRestorePill} ${styles.obsidianPanel}`}
           onClick={() => setHudOpen(true)}
         >
-          <span className={styles.restoreBrand}>ISENGARD</span>
+          <span className={styles.restoreBrand}>
+            {worldState && !worldState.isInIsengardHD ? formatNearestPlace(worldState.nearestPlace) : 'Isengard'}
+          </span>
           <span className={styles.restoreSep} aria-hidden="true">·</span>
           <span className={styles.restoreFps}>{fpsVal} FPS</span>
           <span className={styles.restoreSep} aria-hidden="true">·</span>
