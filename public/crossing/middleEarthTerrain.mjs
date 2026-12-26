@@ -97,7 +97,7 @@ const EREBOR_Z = -831 * WORLD_KM_TO_M; // -182,820 m
 export const LANDMARK_TERRACES = Object.freeze({
   isengard: { x: 0, z: 0, y: 0.0, radius: 1900 },
   minasTirith: { x: MT_X, z: MT_Z, y: Y_MINAS_TIRITH, radius: 480 },
-  osgiliath: { x: OSG_X, z: OSG_Z, y: Y_OSG_BANK, waterY: Y_OSG_WATER, radius: 550, channelWidth: 320 },
+  osgiliath: { x: OSG_X, z: OSG_Z, y: Y_OSG_BANK, waterY: Y_OSG_WATER, radius: 550, channelWidth: OSG_HALF_WIDTH * 2, eastX: -OSG_RIVER_NX, eastZ: -OSG_RIVER_NZ },
   baradDur: { x: BD_X, z: BD_Z, y: Y_BARAD_DUR, radius: 480 },
   helmsDeep: { x: HD_X, z: HD_Z, y: Y_HELMS_DEEP, radius: 420 },
   edoras: { x: ED_X, z: ED_Z, y: Y_EDORAS_CREST, baseY: Y_EDORAS_BASE, radius: 320 },

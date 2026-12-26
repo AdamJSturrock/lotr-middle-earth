@@ -14,6 +14,7 @@
 
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import {
+  LANDMARK_TERRACES,
   WORLD_KM_TO_M,
   WORLD_PLACES,
   atlasToWorld,
@@ -34,6 +35,7 @@ import { buildRecipeForest, buildBroadleafFoliageTexture, buildConiferNeedleText
 import { createMountainBeacons } from './mountainBeacons.mjs';
 import { createIsenFord, rampFoot, roadCoverage } from './musterRoad.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
+import { anduinReach, bridge } from './anduin.mjs';
 import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
 
 const {
@@ -266,9 +268,6 @@ function createContinentTerrainMaterial({
   const rockW = biome.x.clamp(0.0, 1.0);
   const snowW = biome.y.clamp(0.0, 1.0);
   const ashW = biome.z.clamp(0.0, 1.0);
-  const waterW = biome.w.clamp(0.0, 1.0);
-  const landW = waterW.oneMinus();
-
   const nW = normalWorld.normalize();
   const nAbs = abs(nW);
   const triW0 = max(nAbs.sub(0.22), float(0.001)).pow(4.0);
@@ -280,6 +279,11 @@ function createContinentTerrainMaterial({
   // Fade fine high-frequency detail by both range and projected metres per pixel.
   const { positionView, normalWorldGeometry: groundN, cameraViewMatrix, transformNormalByViewMatrix } = THREE.TSL;
   const footprint = length(positionView.fwidth());
+  const sunDir = ENV_U?.sunDirU ? ENV_U.sunDirU : vec3(-0.34, 0.42, -0.84).normalize();
+  const viewDir = normalize(cameraPosition.sub(positionWorld));
+  const river = anduinReach({ camDist, footprint, clock, nightU, viewDir, sunDir, sampledWater: biome.w.clamp(0, 1) });
+  const waterW = river.water;
+  const landW = waterW.oneMinus();
   const microFade = smoothstep(900, 3800, camDist).oneMinus().mul(smoothstep(.48, 2.6, footprint).oneMinus());
   const macroFade = smoothstep(7500, 46000, camDist).oneMinus().mul(smoothstep(18, 105, footprint).oneMinus());
   const steepRock = max(rockW, smoothstep(0.48, 0.82, groundN.y).oneMinus());
@@ -421,8 +425,6 @@ function createContinentTerrainMaterial({
   const waveA = sin(wFlowA.x.add(mx_noise_float(wFlowA.mul(0.55)).mul(3.2)));
   const waveB = cos(wFlowB.y.sub(mx_noise_float(wFlowB.mul(0.72)).mul(2.8)));
   const waveVal = waveA.mul(0.55).add(waveB.mul(0.45));
-  const sunDir = ENV_U?.sunDirU ? ENV_U.sunDirU : vec3(-0.34, 0.42, -0.84).normalize();
-  const viewDir = normalize(cameraPosition.sub(positionWorld));
   const rippleN = normalize(vec3(waveA.mul(0.11), float(1.0), waveB.mul(0.11)));
   const halfV = normalize(sunDir.add(viewDir));
   const waterSpec = pow(dot(rippleN, halfV).max(0.0), float(42.0)).mul(0.65);
@@ -458,8 +460,9 @@ function createContinentTerrainMaterial({
   const closed = smoothstep(.06, .62, cover.add(grain.mul(.1)).add(broad.mul(.12))).mul(snowW.oneMinus())
     .mul(mix(.55, 1, beyond));
   const canopyMod = wood.rgb.div(wood.w.max(.01)).mul(CANOPY_GAIN).sub(CANOPY_SHEEN).max(.003).mul(canopyShade).mul(clouds ?? 1).mul(mix(.5, 1, beyond)).div(attribute('color', 'vec3').max(.004));
-  const dryMod = mix(mix(ashMod, snowMod, snowW), canopyMod, closed);
-  const surfaceMod = mix(dryMod, waterMod, waterW);
+  const dryMod = mix(mix(ashMod, snowMod, snowW), canopyMod, closed)
+    .mul(mix(vec3(1), vec3(.31, .32, .29), river.wet));
+  const surfaceMod = mix(dryMod, waterMod.mul(river.reach.oneMinus()), waterW);
 
   // Subtle directional relief so continental mountain chains read crisply under overcast light
   const dirRelief = clamp(dot(groundN, sunDir).mul(0.28).add(0.86), 0.64, 1.18);
@@ -472,13 +475,14 @@ function createContinentTerrainMaterial({
   // Fade the guide at ground level and leave water to the stone ford.
   const guide = vec3(.35, .152, .028).mul(trace).mul(smoothstep(.78, .94, route))
     .mul(smoothstep(25, 130, camDist)).mul(landW);
-  mat.emissiveNode = moltenGlow.add(waterShimmer).add(guide).mul(hazeKeep).add(horizonCol.mul(haze));
+  mat.emissiveNode = moltenGlow.add(mix(waterShimmer, river.radiance.mul(waterW), river.reach)).add(guide).mul(hazeKeep).add(horizonCol.mul(haze));
 
   // Dynamic PBR roughness & metalness per biome
   const landRough = mix(dry.mul(0.08).add(0.86), erosion.mul(0.15).add(0.82), steepRock);
   const snowRough = mix(mix(landRough, drift.mul(0.17).add(0.75), snowCover), 1, closed);
-  mat.roughnessNode = mix(snowRough, float(0.14), waterW).clamp(0.12, 0.96);
-  mat.metalnessNode = mix(float(0.0), float(0.10), waterW);
+  const shoreRough = mix(snowRough, .31, river.wet);
+  mat.roughnessNode = mix(shoreRough, float(0.14), waterW).clamp(0.12, 0.96);
+  mat.metalnessNode = mix(.1, 1, river.reach).mul(waterW);
   // Crowns shade each other and have no sheen of open ground under the sky.
   mat.aoNode = mix(1, .3, closed.mul(landW));
 
@@ -488,8 +492,8 @@ function createContinentTerrainMaterial({
     const sierraWater = sierraContinentWater({ water, waterW, timeU: clock, env: ENV_U });
     mat.name = 'MiddleEarthTerrainSierra';
     mat.colorNode = dryMod.mul(dirRelief).mul(landW).mul(hazeKeep);
-    mat.emissiveNode = moltenGlow.add(sierraWater.mul(waterW)).mul(hazeKeep).add(horizonCol.mul(aerialAmt));
-    mat.roughnessNode = mix(snowRough, float(1.0), waterW).clamp(0.12, 1.0);
+    mat.emissiveNode = moltenGlow.add(mix(sierraWater, river.radiance, river.reach.mul(.76)).mul(waterW)).mul(hazeKeep).add(horizonCol.mul(aerialAmt));
+    mat.roughnessNode = mix(shoreRough, float(1.0), waterW).clamp(0.12, 1.0);
     mat.metalnessNode = waterW;
   }
 
@@ -924,10 +928,9 @@ function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAl
   //   - Cross-river West -> East unit vector: (0.7729, -0.6345)
   //   - Downstream river tangent:             (0.6345,  0.7729)
   //   - Channel half-width = 160m (320m wide shimmering Anduin!)
-  const crossX = 0.7729;
-  const crossZ = -0.6345;
-  const tangX = 0.6345;
-  const tangZ = 0.7729;
+  const { eastX: crossX, eastZ: crossZ } = LANDMARK_TERRACES.osgiliath;
+  const tangX = -crossZ;
+  const tangZ = crossX;
   const bridgeYaw = Math.atan2(crossZ, crossX); // angle of +X local -> cross-river vector
   const riverYaw = -bridgeYaw;
   const toRiverFrame = (uCross, vAlong) => [
@@ -948,20 +951,19 @@ function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAl
   const rubbleParts = [];
 
   // 1. Great Arched Gothic Stone Bridge spanning 400m across the 320m Anduin
-  const spanLen = 400;
-  const pierCount = 7;
+  const { span: spanLen, piers: pierCount, pierWidth, cutwaterOffset } = bridge;
   const bayLen = spanLen / (pierCount - 1);
   for (let i = 0; i < pierCount; i++) {
     const u = -spanLen * 0.5 + i * bayLen;
     const [bx, bz] = toRiverFrame(u, 0);
     const pierH = i === 3 ? 38 : 42;
     // Deep masonry pier plunging into the river bed (mossy waterline wraps around pier!)
-    addLocalPart(stoneParts, new THREE.BoxGeometry(15, pierH, 26), 0, pierH * 0.30 - 15, 0, 0, 0, 0, bx, 0, bz, riverYaw);
+    addLocalPart(stoneParts, new THREE.BoxGeometry(pierWidth, pierH, 26), 0, pierH * 0.30 - 15, 0, 0, 0, 0, bx, 0, bz, riverYaw);
     // Pointed upstream & downstream stone cutwater prows
     addLocalPart(darkRuinsParts, new THREE.CylinderGeometry(9.5, 12.5, pierH * 0.82, 4),
-      0, pierH * 0.20 - 14, -14.5, 0, PI / 4, 0, bx, 0, bz, riverYaw);
+      0, pierH * 0.20 - 14, -cutwaterOffset, 0, PI / 4, 0, bx, 0, bz, riverYaw);
     addLocalPart(darkRuinsParts, new THREE.CylinderGeometry(9.5, 12.5, pierH * 0.82, 4),
-      0, pierH * 0.20 - 14, 14.5, 0, PI / 4, 0, bx, 0, bz, riverYaw);
+      0, pierH * 0.20 - 14, cutwaterOffset, 0, PI / 4, 0, bx, 0, bz, riverYaw);
     // Pier capital cornice
     addLocalPart(stoneParts, new THREE.BoxGeometry(18.5, 3.2, 30), 0, 14.5, 0, 0, 0, 0, bx, 0, bz, riverYaw);
 
