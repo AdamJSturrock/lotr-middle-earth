@@ -91,13 +91,16 @@ function gondorRoutes(id,units) {
   let routes;
   if (id==='dol-amroth') {
     routes = [
-      [11,1.2,[[-102,12],[-12,12]]], [12,1.2,[[12,12],[101,12]]],
+      // The seaward walk runs between the trees at z=21 and the lip
+      // of the lower court at 25.5. Turn before the stair and crags.
+      [9,.64,[[-69,23.5],[-10,23.5]]], [9,.64,[[10,23.5],[69,23.5]]],
       [6,.85,[[-76,-6],[49,-6]]], [6,.8,[[-57,-42],[9,-42]]],
     ];
   } else if (id==='harlond' || id==='pelargir') {
     const end = id==='harlond' ? 104 : 153;
     routes = [
-      [21,.81,[[-104,6],[end,6]]],
+      // Keep the harbour lane inside the crane footings at z=9.
+      [21,.58,[[-104,5.53],[end,5.53]]],
       [5,.72,[[6,2],[6,-11]]],
       [10,.74,[[-end,-40],[end,-40]]],
     ];
@@ -114,8 +117,9 @@ function gondorRoutes(id,units) {
     const bank = id==='ethring' ? (compressed ? 16:69) : (compressed ? 9:36);
     routes = [[Math.ceil(bank/5),.87,[[0,1-bank],[0,bank-1]]]];
     for (const side of [-1,1]) {
-      const z = side*(bank+3.45);
-      routes.push([14,.8,[[-106,z],[104,z]]]);
+      // Ethring's gate towers flare out below the first storey.
+      const z = side*(bank+2.62);
+      routes.push([14,.58,[[-106,z],[104,z]]]);
     }
   }
   return localPaths(gondorBearings[id],routes);
