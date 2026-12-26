@@ -3,7 +3,7 @@
 const { PI, sin, cos, hypot, abs, max, min, floor, ceil, atan2 } = Math;
 const turn = 2*PI, sides = [-1,1];
 const iron = 0x212124, oak = 0x4c362a, rust = 0x714933, gold = 0xbd9350;
-const ash = 0x555154, fire = 0xffc373, copper = 0x456c69, moss = 0x777846;
+const fire = 0xffc373, copper = 0x456c69, moss = 0x777846;
 
 export function stronghold({box, lathe, point, quad, ground, tree, registerFloor}, id) {
   let seed = 73;
@@ -28,31 +28,116 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
   }
   registerFloor?.(walk);
 
-  // A level paved court on split, inclined strata. The crags below the
-  // outer edge are long enough to find bedrock on the steep side of Udûn.
-  function court(x,z,r,y,depth=r,cliffs=true) {
-    let low = ground(x,z);
-    for (let i=0;i<20;i++) {
-      const a = turn*i/20;
-      low = min(low,ground(x+r*sin(a),z+depth*cos(a)));
+  const wooded = !dark || id==='dol-guldur';
+  // Split the exposed outer beds along an inclined fault. Each stone has
+  // a wide submerged foot, sharp shoulders and a chipped sloping crown.
+  function crag(x,z,y,w,h,a) {
+    const colour = rand()<.55 ? rock : blockColour();
+    const lean = w*(rand()-.39);
+    const rings = [[-1.86,1.48],[.26,1.08],[.75,.74],[1,.43]];
+    const profile = Array.from({length:7},(_,i) => {
+      const t = i*turn/7;
+      const radius = w*(.6+.45*rand());
+      return [radius*sin(t),radius*cos(t)*.74,.75+.46*rand()];
+    });
+    let last;
+    for (const [f,s] of rings) {
+      const row=profile.map(([dx,dz,d])=>{
+        const u=dx*s+lean*f*.61,v=dz*s;
+        return point(x+u*cos(a)+v*sin(a), y+(f<0 ? -max(h,w*2.3) : h*f*d),
+          z+v*cos(a)-u*sin(a),colour,.39+max(f,0)*.52+rand()*.2);
+      });
+      if (last) for (let i=0;i<7;i++) quad(last[i],last[(i+1)%7],row[(i+1)%7],row[i]);
+      last=row;
     }
-    lathe(x,z,y,r,depth,[[min(low-y-6,-6),1.04,.48],[-1,.985,.8],[-.5,1],[0,1]],slab,40);
-    surfaces.push((u,v) => ((u-x)/r)**2+((v-z)/depth)**2 < 1 ? y : -Infinity);
-    for (let i=0;i<44;i++) {
-      const a = turn*i/44;
-      const x1=x+r*.975*sin(a), z1=z+depth*.975*cos(a);
-      const base = ground(x1,z1);
-      if (cliffs && base < y-1) {
-        const w = r*(.07+.12*rand()), h = y-base;
-        lathe(x1,z1,base,w,w*(.56+rand()*.53),[[-max(14,w*2),1.6,.49],
-          [h*.28,1.2,.67],[h*.58,.95],[h*(.74+.23*rand()),.48]],rand()<.5 ? rock : slab,6);
+    for (let i=1;i<6;i++) quad(last[0],last[i],last[i+1],last[0]);
+  }
+
+  function court(x,z,r,y,depth=r,cliffs=true) {
+    // The circular podium of the Seat is deliberate. Broken courts
+    // elsewhere dissolve into cracked ledges and a long apron of scree.
+    if (!cliffs) {
+      lathe(x,z,y,r,depth,[[-.5,1,.48],[0,1]],stone,40);
+      surfaces.push((u,v) => ((u-x)/r)**2+((v-z)/depth)**2 < 1 ? y : -Infinity);
+    } else {
+      const n=96, phase=rand()*turn;
+      const edge = a => .899+.044*sin(5*a+phase)+.03*cos(9*a)+.018*sin(19*a);
+      const apron = a => .48+.24*sin(3*a+phase)+.1*cos(11*a)+.15*sin(7*a);
+      const bands=[0,.18,.33,.49,.71,.86,1];
+      const profile=[];
+      for (let i=0;i<n;i++) {
+        const a=turn*i/n;
+        const row=bands.map(t=>{
+          const f=edge(a)+t*(.33+apron(a));
+          const u=x+r*sin(a)*f,v=z+depth*cos(a)*f;
+          const base=walk(u,v);
+          const h=y+(base-y)*Math.pow(t,.78+.57*sin(a*6+phase)**2)
+            + min(5,r*.092)*sin(t*PI)*(rand()-.34)-t*t*.53;
+          return {u,v,h};
+        });
+        profile.push(row);
       }
-      box(x1,z1,y-.68,r*.145,1.22,.81,blockColour(),a);
+      const summit=point(x,y,z,slab,.88);
+      for (let i=0;i<n;i++) {
+        const row=profile[i],next=profile[(i+1)%n];
+        const vertex=({u,v,h},col,l=1) => point(u,h,v,col,l);
+        quad(summit,vertex(row[0],slab),vertex(next[0],slab),summit);
+        for (let j=0;j<bands.length-1;j++) {
+          const col=wooded && rand()<.28+j*.081 ? (dark ? 0x3a4431 : 0x687035) : rand()<.7 ? rock : slab;
+          const shade=.62+.31*rand();
+          quad(vertex(row[j],col,shade),vertex(next[j],col,shade*.89),
+            vertex(next[j+1],col,shade*.73),vertex(row[j+1],col,shade*.81));
+        }
+      }
+      // Reuse the sampled ledges for the walk camera and the scatter.
+      surfaces.push((u,v)=>{
+        const dx=(u-x)/r,dz=(v-z)/depth,dist=hypot(dx,dz);
+        if (dist>2.6) return -Infinity;
+        const a=atan2(dx,dz), t=(dist-edge(a))/(.33+apron(a));
+        if (t<=0) return y;
+        if (t>=1) return -Infinity;
+        let k=1;
+        while (t>bands[k]) k++;
+        const b=(a/turn+1)*n;
+        const yAt=row=>row[k-1].h+(row[k].h-row[k-1].h)*(t-bands[k-1])/(bands[k]-bands[k-1]);
+        const left=yAt(profile[floor(b)%n]),right=yAt(profile[(floor(b)+1)%n]);
+        return left+(right-left)*(b-floor(b));
+      });
+      // Fractured crests follow the exposed seams. The road up from
+      // the south and the middle of the bridge stay clear.
+      const count = ceil(4.1*r);
+      for (let i=0;i<count;i++) {
+        const a=turn*i/count, f=.76+rand()*.79;
+        const u=x+r*f*sin(a),v=z+depth*f*cos(a);
+        if ((v>z && abs(u-x)<4.8) || (id==='tharbad' && abs(v*.6-u*.8)<7)) continue;
+        const h=walk(u,v);
+        const ridge=.33+.62*sin(3*a+phase)**2+.26*rand();
+        const w=(.025+rand()**2*.132)*r;
+        const rise=w*ridge*(dark ? 2.85 : 1.36);
+        crag(u,v,h,w,rise,a);
+        if (wooded && i%3===0) {
+          const px=u+w,pz=v-w;
+          tree(px,pz,2+rand()*(dark ? 12 : 6),rand()<.6 ? 0x596332 : 0x36462d,walk(px,pz)-.3);
+        }
+        if (i%5===0) rubble(u,v,w+3,12,min(2,w*.56));
+      }
+      for (let i=0;i<r*.81;i++) {
+        const a=rand()*turn, t=.35+rand()*.54;
+        const u=x+r*sin(a)*t,v=z+depth*cos(a)*t;
+        if (abs(x-u)<4 && v>z) continue;
+        rubble(u,v,4,10,.87);
+        if (wooded && !white) {
+          const w=1.4+rand()*3.7;
+          lathe(u,v,y,w,w*.63,[[-.17,1.14,.48],[.21,.86,.68],[.37,.35]],dark ? 0x464933 : moss,8);
+          tree(u,v,1.38+rand()*4.83,0x616530,y);
+        }
+      }
     }
     // Laid radial paving, with the old drain channels left between rings.
     for (let j=1;j<=5;j++) {
       const n = 14*j;
       for (let i=0;i<n;i++) {
+        if (cliffs && (j===5 || rand()<.17)) continue;
         const paved = rand()<.74 ? slab : stone;
         function corner(k,t) {
           const a = (i+k+j*.5)*turn/n;
@@ -197,6 +282,20 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
       lathe(x,z,y+h,r,r,[[0,1.15,.54],[1,1.21],[height*.31,.71],[height,.073]],colour,n);
       lathe(x,z,y+h+height,.45,.45,[[-.31,1],[.8,1],[4,0]],gold,6);
     }
+    if (style==='spire' || (ruin && fallen)) {
+      // Broken iron lancets, surviving braces and split capstones. The
+      // needles are grouped on the north side of the former watch room.
+      for (let j=0;j<12;j++) {
+        const a=turn*j/12;
+        if (ruin && rand()<.42) continue;
+        const u=x+r*.96*sin(a),v=z+r*.96*cos(a);
+        const b=y+top*.72;
+        const rise=r*(.77+rand()*1.3)+top*.28;
+        lathe(u,v,b,r*.101,r*.12,[[0,1.8,.43],[rise*.34,.91],[rise*.56,1.3],[rise*.63,.83],[rise,0]],iron,5);
+        box(u,v,b-.45,r*.18,1.63,top*.24,slab,a);
+        box(u,v,b+top*.16,r*.21,2.2,.52,cap,a);
+      }
+    }
     if (ruin) rubble(x+r,z+r*.64,r*.78,37,1.6);
   }
 
@@ -288,6 +387,15 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
         const a=i*.322;
         arch(40*sin(a),36*cos(a)-8,y,4.92,8+2*cos(a),2.5,a,i%4===1);
       }
+      // Fractured west gallery, reached by a bridge from the high keep.
+      tower(-45,-7,y,6,40,'broken');
+      arch(-32,-9,y,9,4.5,4,-.11);
+      for (let i=0;i<17;i++) {
+        const x=-45+i*1.47,z=-10+i*.15;
+        box(x,z,y+14.4,1.51,4.8,1.11,stone,-.11);
+        for (const k of sides) if (rand()>.38)
+          box(x,z+2.17*k,y+15.34,1.31,.64,1.82*rand()+.47,blockColour(),-.11);
+      }
       woodland(75,117);
     }
     for (const k of sides) {
@@ -354,7 +462,18 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
     if (sight) {
       box(0,-4,y+2.5,4.6,3.6,.93,cap);
       box(0,-5.5,y+3,4.6,.79,4.21,stone);
+      for (let j=-4;j<=4;j++) {
+        const h=4.7-.21*abs(j);
+        box(j*.42,-5.07,y+3,.37,.21,h,cap);
+        box(j*.42,-5.07,y+h+3,.39,.33,.19,gold);
+      }
       for (const k of sides) {
+        for (let j=0;j<9;j++) {
+          const a=k*(.36+j*.26);
+          const x=sin(a)*11,z=cos(a)*11-3;
+          box(x,z,y-.12,2.79,1.12,.93+rand()*.8,blockColour(),a);
+          rubble(x,z,1.4,6,.49);
+        }
         box(k*1.97,-4,y+3,.67,3.64,1.53,stone);
         lathe(k*2,-5.5,y+3,.51,.51,[[0,1],[4,1],[5.7,0]],cap,8);
       }

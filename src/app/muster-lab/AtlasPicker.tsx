@@ -8,18 +8,19 @@ export const AtlasPicker = memo(function AtlasPicker({ mode, places, journeys, c
   mode: IndexMode;
   places: Place[];
   journeys: Journey[];
-  choose(id: string): void;
+  choose(id: string, in3D: boolean): void;
   dismiss(): void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
-  const matches = findPlaces(places, query);
+  const [landmarks, setLandmarks] = useState(false);
+  const matches = findPlaces(landmarks ? places.filter(place => place.landmark) : places, query);
   const search = mode === 'Places';
 
   function select(id: string) {
     // Release the modal focus trap before the map takes keyboard control.
     dialog.current?.close();
-    choose(id);
+    choose(id, search && landmarks);
   }
 
   useEffect(() => {
@@ -62,7 +63,13 @@ export const AtlasPicker = memo(function AtlasPicker({ mode, places, journeys, c
           <input type="search" aria-label="Find a place or region" placeholder="Find a place or region"
             autoComplete="off" value={query} onChange={event => setQuery(event.target.value)} />
         )}
-        <div className={styles.results} key={query}>
+        {search && (
+          <div className={styles.scope} role="group" aria-label="Places to show">
+            <button type="button" aria-pressed={!landmarks} onClick={() => setLandmarks(false)}>All places</button>
+            <button type="button" aria-pressed={landmarks} onClick={() => setLandmarks(true)}>3D landmarks</button>
+          </div>
+        )}
+        <div className={styles.results} key={String(landmarks) + query}>
           {search ? matches.length ? matches.map(p => (
             <button type="button" key={p.id} data-row onClick={() => select(p.id)}>
               <strong>{p.name}</strong>

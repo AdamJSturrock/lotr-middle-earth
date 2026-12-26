@@ -10,10 +10,12 @@ const plans = {
   dorwinion:        [65,190,.0021,0xe1bf94,0xa35536,0x955830,0xa33b44],
 };
 const { PI, sin, cos, hypot, atan, max, min, abs } = Math;
-const oak = 0x654636, tar = 0x342822, linen = 0xffedcc, lamp = 0xffbd53;
+const oak = 0x654636, tar = 0x342822, lamp = 0xffbd53;
 const sides = [-1,1];
 
-export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
+export { plans as havenPlans };
+
+export function haven({moving,box,lathe,point,quad,tree,ground,registerFloor},id) {
   const [bearing,width,bend,stone,roof,gold,sail] = plans[id];
   const elf = id==='grey-havens' || id==='forlond' || id==='harlond-lindon';
   const south = id.includes('umbar'), ruin = id==='lond-daer', wine = id==='dorwinion';
@@ -24,6 +26,7 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
   const shore = x => bend*x*x + 6;
   const quay = tide+3.4;
   const floor = [];
+  const narrow = id==='grey-havens';
   let seed = width;
   const rand = () => (seed = (Math.imul(1664525,seed)+1013904223)>>>0)/4294967296;
   const block = (x,z,y,w,d,h,col,r=0) => box(X(x,z),Z(x,z),y,w,d,h,col,a+r);
@@ -65,8 +68,8 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
         const z = shore(x), v = shore(x+2);
         face([x,last,z-d],[x+2,last,v-d],[x+2,y,v-d],[x,y,z-d],stone,.53+.15*rand(),.96);
         face([x,y,z-d],[x+2,y,v-d],[x+2,y,v-end],[x,y,z-end],stone,.85+.13*rand(),.85);
-        if (abs(x+1)===width-1 || abs(x)===8 || abs(x)===40 || abs(x)===52) {
-          const u = abs(x+2)===width?x+2:x,b=shore(u);
+        if (!stair && (abs(x+1)===width-1 || stairs(x-1) || stairs(x+3))) {
+          const u = abs(x+2)===width || stairs(x+3) ? x+2 : x,b=shore(u);
           face([u,tide-7,b-d],[u,tide-7,b-end],[u,y,b-end],[u,y,b-d],stone);
         }
         last=y;
@@ -127,6 +130,9 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
   }
 
   function vessel(x,z,r,size,open) {
+    moving('boat',X(x,z),tide,Z(x,z),() => hullAndRigging(x,z,r,size,open));
+  }
+  function hullAndRigging(x,z,r,size,open) {
     const at = (u,v,w) => [x+size*(cos(r)*u+sin(r)*w),tide+size*v,z+size*(cos(r)*w-sin(r)*u)];
     const stay = (p,q,w,col=oak) => spar(at(...p),at(...q),w*size,col);
     const section=(t,k,b,h) => at((1-.97*t*t)*k*b,h+2.36*t**4,t*15);
@@ -205,10 +211,10 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
     pier(side*79,63,side*9);
     pier(side*145,ruin?27:53,-side*4);
     vessel(side*97,64,.08,1,false);
-    vessel(side*129,67,.18,.57,true);
+    vessel(side*129,shore(129)+23,.18,.57,true);
     vessel(side*64,48,.04,.68,!south);
-    vessel(side*37,149,side*.35,.82,false);
-    vessel(side*124,139,side*.48,.38,true);
+    vessel(side*41,narrow?116:149,side*.35,.82,false);
+    vessel(side*124,narrow?109:139,side*.48,.38,true);
     const n = elf ? 5 : 4;
     for(let i=0;i<n;i++) {
       const x=side*(23+38*i),z=shore(x)-34;
@@ -223,8 +229,14 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
       }
     }
     const x=side*(width-12);
+    // The ends of the breakwater rest on a ragged bed of wave-worn rocks.
+    for(let j=0;j<53;j++) {
+      const u=side*(width-23+rand()*35),v=shore(width)-13-rand()*93;
+      const r=2+rand()*7,h=2+rand()*9;
+      turn(u,v,tide-3,r,[[0,1.31,.33],[h*.53,1,.64],[h,.69,.91],[h+1,.18]],south?0x956954:0x837f73,7);
+    }
     lantern(x,shore(x)-11,quay,south?8:6,ruin?12:id==='haven-of-umbar'?39:27);
-    for(let i=0;i<25;i++) {
+    for(let i=0;i<(ruin || wine ? 25 : 0);i++) {
       const u=side*(10+rand()*(width-32)),v=shore(u)-97-rand()*56;
       tree(X(u,v),Z(u,v),10+rand()*13,elf?(i%2?0xcb8331:0xe4ae52):0x556840,land(u,v));
     }
@@ -236,19 +248,18 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
   // High sanctuaries, fortified customs houses and the wine terraces of
   // the Running each give their own profile to the skyline.
   const top = quay+rise*3;
+  let harborTowers;
   if(elf) {
-    const high = id==='grey-havens';
-    const group = high?[-153,-107,-67,-22,22,67,107,153]:
+    const high = narrow;
+    const group = high?[-166,-79,29,143]:
       id==='forlond'?[-140,-73,-47,-21,104,132]:[-121,-90,43,71,109];
+    harborTowers = group;
     for(const x of group) {
       const z=shore(x)-81;
       lantern(x,z,top,4+rand()*2.73,16+(high?20:14)*rand());
     }
-    gallery(0,-75,top,high?5:4,12,0);
-    for (const k of sides) {
-      const x=k*(high?110:73);
-      lantern(x,shore(x)-10,quay,4.3,18);
-    }
+    gallery(0,-75,top,5,12,0);
+
   } else if (wine) {
     for (let i=-3;i<=3;i++) {
       const x=i*43;
@@ -265,11 +276,19 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
   } else if(south) {
     const city=id==='umbar';
     for (let x=-160;x<=160;x+=20) {
+      if (x===0) continue; // Keep the approach to the high road clear.
       const h = (city ? 14:9)+rand()*12,z=shore(x)-81;
       const r=-atan(2*bend*x);
       block(x,z,top-.55,22,18,h,stone,r);
       block(x,z,top+h-.66,23,19,1,gold,r);
-      if (x%40===0) lantern(x,z,top+h,6.26,city?13:6);
+      for (let j=-3;j<=3;j++) {
+        const d = j*2.7;
+        const u = x+cos(r)*d+sin(r)*9.07,v = z-sin(r)*d+cos(r)*9.07;
+        block(u,v,top+.6,.87,.28,h-2.1,0x785138,r);
+        block(u,v,top+h-7,1.48,.41,4.3,0x49342d,r);
+        block(u,v,top+h-7.3,1.86,.68,.41,gold,r);
+      }
+      if (x%80===0) lantern(x,z,top+h,6.26,city?13:6);
       else for(let j=-4;j<=4;j++) {
         block(x+cos(r)*j*2,z-sin(r)*j*2,top+h,1.17,18,1.3,stone,r);
       }
@@ -281,9 +300,232 @@ export function haven({box,lathe,point,quad,tree,ground,registerFloor},id) {
       block(x,z,top-1,3+rand()*7,3+rand()*5,1+rand()*7,stone,rand());
     }
   }
+  // Workshop sheds and a beached ship under construction. The open ribs
+  // stand at increasing intervals amidships. Leave the ruined yard roofless.
+  if (id==='harlond-lindon' || ruin) {
+    for (const k of sides) {
+      const x=k*42,z=shore(x)-12;
+      const p=(i,d,y) => [x+i*1.86,quay+y+.032*i*i,z+d*(1-i*i/124)];
+      for(let i=-10; i<=10; i++) {
+        if (ruin && rand()<.3) continue;
+        const beam=ruin ? 1+rand()*2.2 : 3.9;
+        for(const side of sides) {
+          spar(p(i,0,.37),p(i,2.51*side,1.55),.16,oak);
+          spar(p(i,2.51*side,1.55),p(i,side*beam,beam),.16,oak);
+          spar(p(i,side*2.8,1.37),[x+i*1.86,quay,z+side*4.32],.14,oak);
+          if(i<10 && !ruin) face(p(i,0,.43),p(i+1,0,.43),p(i+1,2.5*side,1.47),p(i,2.5*side,1.47),oak);
+        }
+      }
+      if(!ruin) {
+        for(const side of sides) {
+          for(let i=-3;i<=3;i++) {
+            spar([x+i*6,quay,z+side*4.8],[x+i*6,quay+7,z+side*4.8],.24,oak);
+            spar([x+i*6,quay+7,z+side*4.8],[x+i*6,quay+11,z],.18,gold);
+          }
+          for(let j=-3;j<3;j++) {
+            const u=x+j*6;
+            face([u,quay+7,z+side*5],[u+6,quay+7,z+side*5],[u+6,quay+11,z],[u,quay+11,z],j%2?roof:gold);
+          }
+        }
+      }
+    }
+  }
+  // Ringed astronomical instruments raised above the northern anchorage.
+  if(id==='forlond') for (const k of sides) {
+    const x=51*k,z=shore(x)-11;
+    turn(x,z,quay,5,[[0,1.35],[1,1],[2,.78],[4,.58],[6,.24]],stone,24);
+    const y=quay+11;
+    turn(x,z,y,1.84,[[-1.7,.38],[-.89,.94],[0,1],[.94,.91],[1.7,.38]],gold);
+    for (let j=0;j<3;j++) {
+      const ring=t=>[x+5.7*cos(t),y+5.7*sin(t)*cos(j*.93),z+5.7*sin(t)*sin(j*.93)];
+      for(let i=0;i<40;i++) spar(ring(i*PI/20),ring((i+1)*PI/20),.15,gold);
+    }
+  }
+  // Cargo stalls are staggered to keep the central stairs and slipways clear.
+  if (south || wine) for (const k of sides) {
+    for(let i=0;i<8;i++) {
+      const x=k*(60+i*11),z=shore(x)-11,shade=rand()<.52 ? gold : sail;
+      const at=(u,v,w)=>[x+u,quay+v,z+w+2*x*bend*u];
+      for(const t of sides) {
+        spar(at(t*3,0,-2),at(t*3,4,-2),.085,oak);
+        spar(at(t*3,0,2),at(t*3,3.23,2),.085,oak);
+      }
+      for(let j=-3;j<3;j++) {
+        const color=j%2 ? shade : 0xe2cd9f;
+        face(at(j,4,-2),at(j+1,4,-2),at(j+1,3.23,2),at(j,3.23,2),color);
+        face(at(j,3.23,2),at(j+1,3.23,2),at(j+1,2.78,2),at(j,2.78,2),color);
+        const [u,v,w]=at(j+.5,0,.86);
+        turn(u,w,v,.48,[[0,.87],[.49,1],[1.19,.89]],oak,9);
+        turn(u,w,v+1.2,.45,[[0,.96],[.17,.82],[.32,0]],j%2 ? gold:0x683e41,8);
+      }
+    }
+  }
+  // A high road winds up the seaward face of the hill. Rise in short flights
+  // between flat landings. Fold the ridge into the terrain behind the citadel.
+  const hill = elf || south;
+  const stonework = south ? 0xa97551 : 0x8a8d83;
+  const incline = (narrow?58:south?53:36)/100;
+  const low = x => Math.max(0,Math.min(1,x));
+  function crest(x,d) {
+    const distance = d-93;
+    const steps = min(100, max(0,distance));
+    const road = top + steps*incline;
+    const blend = low((distance-101)/64) + low((abs(x)-min(width,192))/(240-min(width,192)))
+      + low((abs(x)-width)/24)*low(1-distance/49);
+    const rise = 9*sin(x*.046+d*.018)+4*sin(x*.098-d*.05)+3*cos(x*.16+d*.16)
+      + 13*low((abs(x)-99)/64)*cos(x*.044);
+    const shape = low(distance*.025)*low((abs(x)-10)*.033)*rise;
+    const side = 1-low((abs(x)-157)/100);
+    const h = road + shape*side;
+    return blend>0 ? h+(land(x,shore(x)-d)-.55-h)*low(blend) : h;
+  }
+  function house(x,d,large=false,forcedHeight) {
+    const z=shore(x)-d, y=forcedHeight ?? crest(x,d);
+    const w=large?19:9+rand()*5,b=large?17:10+rand()*4;
+    const h=large?17:6+rand()*8, r=-atan(2*bend*x)+(rand()-.5)*.47;
+    const col = south ? [0xbe8763,0xcda886,0xd7bd8b,0x995c41] : [0xddd2b7,0xd5d1c5,0xf3e4ca,0xcfc3ae];
+    const cap = south || wine ? [0x805037,0x98432e,0x9e5b38] : [0x476266,0x466c6b,0x72867c,0x738079];
+    const tile = cap[Math.floor(rand()*cap.length)];
+    const local = (u,v,f) => [x+u*cos(r)+f*sin(r),y+v,z+f*cos(r)-u*sin(r)];
+    if(forcedHeight===undefined) {
+      turn(x,z,y-19,w*.91,[[0,1.33,.45],[17,1,.69],[18.5,1],[19,.95]],stonework,10);
+    }
+    block(x,z,y-.67,w,b,h+.67,col[Math.floor(rand()*col.length)],r);
+    block(x,z,y+h-.52,w+.79,b+.63,.54,gold,r);
+    block(x,z,y+.21,w+.52,b+.53,.46,stone,r);
+    for(const k of sides) {
+      const front=k*(b*.5+.06), n=large?7:3;
+      for(let j=0;j<n;j++) {
+        const u=(j+.5-n*.5)*w/n;
+        for(let l=0;l<(h>10?2:1);l++) {
+          const y0=h-4.16-l*4.7, v=y0+2.7;
+          face(local(u-.67,y0,front),local(u+.67,y0,front),local(u+.67,v,front),local(u-.67,v,front),rand()<.15?lamp:0x3b3940);
+          face(local(u-.67,v,front),local(u+.67,v,front),local(u+.05,v+.58,front),local(u-.05,v+.58,front),0x504439);
+        }
+      }
+      if(!south) {
+        const peak=h+w*.44;
+        face(local(-w*.5,h,k*b*.5),local(w*.5,h,k*b*.5),local(.21,peak,k*b*.5),local(-.21,peak,k*b*.5),stone);
+        for(let i=0;i<3;i++) {
+          const e=(t,v)=>local((1-t)*k*(w*.5+1),h+t*w*.44-.67*sin(t*PI),v*(b*.5+1+t));
+          face(e(i/3,-1),e(i/3,1),e((i+1)/3,1),e((i+1)/3,-1),tile,.71,.97);
+        }
+        spar(local(0,peak,k*(b*.5+1)),local(0,peak+1.63,k*(b*.5+3)),.19,gold);
+      } else {
+        const [u,,v]=local(k*(w/2-.27),0,0);
+        block(u,v,y+h,.53,b,.78,stone,r);
+        if(k===1 && rand()<.58) turn(x,z,y+h,3,[[0,1],[1.4,.92],[2.8,.56],[3.6,.08]],tile,12);
+      }
+    }
+    if(!south) block(x,z,y+h+w*.44,.43,b+4,.32,gold,r);
+  }
+
+  if(hill) {
+    const site = (x,d) => [x,crest(x,d),shore(x)-d];
+    for(let x=-240;x<240;x+=5) {
+      if(abs(x+2.5)>=width-3) {
+        face([x,tide-6,shore(x)-93],[x+5,tide-6,shore(x+5)-93],
+          site(x+5,93),site(x,93),stonework);
+      }
+      for(let d=93;d<258;d+=5) {
+        const cliff=abs(crest(x,d+5)-crest(x,d))>3.8 || abs(crest(x+5,d)-crest(x,d))>4;
+        face(site(x,d),site(x+5,d),site(x+5,d+5),site(x,d+5),
+          cliff?stonework:south?0x986e50:0x67764a,.67+.17*rand(),.84+.12*rand());
+      }
+    }
+    for(let i=0;i<200;i++) {
+      // The upper terrace begins 64 m beyond the foot of the stair.
+      const d=93+i*.32, y=top+(i+1)*incline*.5;
+      block(0,shore(0)-d-.16,top-1,15,.33,y-top+1.07,stone);
+      if(i%4===0) for(const k of sides)
+        block(k*7.7,shore(0)-d-.64,top-1,.73,1.29,y-top+2,stone);
+    }
+    // The road passes enclosed courts, villas and cultivated terraces.
+    for(const k of sides) {
+      for(let row=0;row<6;row++) for(let i=0;i<10;i++) {
+        const x=k*(21+i*17+rand()*4),d=107+row*19+rand()*4;
+        if(d>=166 && abs(x)<59) continue;
+        if(rand()<.23 || (i===8 && row%2===1)) {
+          for(let j=0;j<4;j++) {
+            const u=x+rand()*12-6,v=d+rand()*11-5,z=shore(u)-v;
+            tree(X(u,z),Z(u,z),9+rand()*18,elf && rand()>.34?0xcc8b2a:0x53683c,crest(u,v)-.6);
+          }
+        } else house(x,d);
+      }
+      for(let i=0;i<65;i++) {
+        const x=k*(179+rand()*54),d=106+rand()*113,z=shore(x)-d;
+        tree(X(x,z),Z(x,z),9+rand()*18,elf && i%4===0?0xd89d34:0x465627,crest(x,d)-.8);
+      }
+      for(let i=0;i<7;i++) {
+        const u=k*(37+i*21),v=shore(u)-109;
+        tree(X(u,v),Z(u,v),11+rand()*6,elf?0xdca642:0x495739,crest(u,109)-.77);
+      }
+    }
+    const terrace=crest(0,193);
+    turn(0,-196,terrace-34,45,[[0,1.12,.43],[27,1.02,.83],[32,1],[33,1.05],[34,1.01]],stone,40);
+    // The upper precinct looks down the entire flight. Two flanking
+    // buildings, a central nave and a lantern on the crossing.
+    gallery(0,-166,terrace,10,9,0);
+    for(const k of sides) {
+      house(k*22,200,true,terrace);
+      lantern(k*31,-183,terrace,4.6,elf?23:18);
+      const u=k*(elf?91:131),v=shore(u)-173;
+      lantern(u,v,crest(u,173)-5,south?7:4.6,elf?33:23);
+    }
+    house(0,198,true,terrace);
+    turn(0,-215,terrace,14,[[0,1.16],[3,1.04],[25,.94],[27,1.13]],stone,28);
+    for(let i=0;i<24;i++) {
+      const b=i*PI/12,x=14.7*sin(b),z=-215+14.7*cos(b);
+      turn(x,z,terrace,1,[[0,1.27],[22,.79],[27,1.16]],gold,8);
+    }
+    turn(0,-215,terrace+27,16,[[0,1.09],[2,1],[7,.89],[12,.64],[15,.38],[17,.09]],south?gold:roof,32);
+    turn(0,-215,terrace+43,.96,[[0,1],[6,.38],[9,0]],gold);
+    for(const k of sides) {
+      for(let i=0;i<6;i++) {
+        const x=k*(15+i*31);
+        if(abs(x)<54 || abs(x)>width-22) continue;
+        house(x,54,false,quay+2*rise);
+      }
+      if(elf) for(let i=0;i<9;i++) {
+        const x=k*(13+i*20);
+        if(abs(x)<width-12 && abs(x)>18 && !harborTowers.some(u=>abs(u-x)<15)) house(x,81,false,top);
+      }
+    }
+  }
+
+  if(wine || ruin) {
+    // Orchard belts behind the wine estates. At the old haven only the
+    // stone footings and scattered piers of the upper city remain.
+    for(let i=-8;i<=8;i++) {
+      for(let j=0;j<4;j++) {
+        const x=i*19+rand()*3,d=(ruin?126:164)+19*j+5*rand(),z=shore(x)-d,y=land(x,z);
+        if(rand()<.35) {
+          for(let k=0;k<5;k++) {
+            const u=x+rand()*15-7,v=z+rand()*16-7;
+            tree(X(u,v),Z(u,v),8+rand()*16,k%2 ? 0x486344:0x778443,land(u,v));
+          }
+        } else if(wine) {
+          house(x,d,false,y);
+        } else {
+          const r=rand()*.3-x*bend;
+          block(x,z,y-1,14,17,1.7,stonework,r);
+          for(let k=-3;k<=3;k++) {
+            const u=x+2*k*cos(r),v=z-2*k*sin(r);
+            turn(u,v,y,.84,[[0,1.6],[1,1.5],[1.41,.94],[2+rand()*10,.9]],stone,9);
+          }
+        }
+      }
+    }
+  }
+
   registerFloor?.((u,v) => {
     const x=c*u-s*v,z=s*u+c*v,d=shore(x)-z;
     if(abs(x)<width && d>=0 && d<=93) return height(x,d);
+    if(hill && abs(x)<240 && d>93 && d<=258) {
+      if(x*x+((z+196)**2)<45*45) return crest(0,193);
+      if(abs(x)<7.5 && d<159) return top+min(200,Math.ceil((d-93)/.32))*incline*.5+.07;
+      return crest(x,d);
+    }
     for(const pier of floor) {
       const t=(z-pier.z)/pier.length;
       if(t>=0 && t<=1 && abs(x-pier.path(t))<pier.w) return quay;

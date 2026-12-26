@@ -8,7 +8,7 @@ const verdigris = 0x3b7469, gold = 0xe2b051, shadow = 0x392e27, archRed = 0x9c51
 const glass = (x,z) => sin(x*14.1+z*35.69) > .63 ? 0xffc373 : shadow;
 const leaves = [0x566934, 0x77823d, 0x4a6438, 0xc59841];
 
-export function dale({ box, lathe, point, quad, tree, copse, ground, units = 1, registerFloor }) {
+export function dale({ vent, box, lathe, point, quad, tree, copse, ground, units = 1, registerFloor }) {
   // Both renderers use metre-sized buildings. Only the distance between
   // quays changes with the width of the river on the compressed continent.
   const bank = units === 1 ? 41 : 9;
@@ -89,6 +89,10 @@ export function dale({ box, lathe, point, quad, tree, copse, ground, units = 1, 
     roof(f,y+h,w+1.16,d+1.16,rise,tile,roll()*.46,grand ? 6 : 3);
     // Fired flue pots with a light stone coping at different heights.
     const tx = w*.27, tz = d*(roll()-.5)*.56;
+    if (grand || sin(u*12+v)>.72) {
+      const [px,pz] = f.at(tx,tz);
+      vent(px,y+h+rise+.79,pz);
+    }
     block(tx,tz,y+h,.91,.88,rise+.6,ashlar);
     block(tx,tz,y+h+rise+.48,1.1,1.1,.3,archRed);
     for (const k of [-1,1]) {

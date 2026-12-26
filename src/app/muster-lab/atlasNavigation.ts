@@ -3,6 +3,7 @@ export type Place = {
   name: string;
   region: string;
   description: string;
+  landmark?: boolean;
   aliases?: string[];
 };
 

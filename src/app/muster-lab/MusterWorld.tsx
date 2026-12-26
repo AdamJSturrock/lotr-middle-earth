@@ -175,9 +175,10 @@ export default function MusterWorld() {
   const [failure, setFailure] = useState('');
   const [hidden, setHidden] = useState(false);
   const dismiss = useCallback(() => setPicker(null), []);
-  const go = useCallback((id: string) => {
+  const go = useCallback((id: string, in3D = false) => {
     setPicker(null);
     world.current?.go(id);
+    if (in3D) world.current?.setIllustrated(false);
     const active = paper.current?.hidden ? canvas : paper;
     active.current?.focus({ preventScroll: true });
   }, []);

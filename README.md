@@ -6,7 +6,7 @@ A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-s
 
 ## Exploring the atlas
 
-[Open the illustrated map](https://adamjsturrock.github.io/lotr-middle-earth/atlas/) and select a name, or press **/** to search 303 destinations by place, region or alternate name. Try *Bag End*, *Imladris* or *Lake-town*. Switch to **3D** to orbit the same place. **Fly here** opens the full world. From the World tab, **Explore the atlas** brings you back.
+[Open the illustrated map](https://adamjsturrock.github.io/lotr-middle-earth/atlas/) and select a name, or press **/** to search 314 destinations by place, region or alternate name. Choose **3D landmarks** to visit the quays of [the Grey Havens](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=grey-havens), the gates of [Erebor](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=erebor) or the trees of [Caras Galadhon](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=caras-galadhon). Switch to **3D** to orbit the same place. **Fly here** opens the full world. From the World tab, **Explore the atlas** brings you back.
 
 Press **J** to pick a journey. Use **Space** to play or pause, choose a stop by name, or drag along the route. Switch maps at any stage and copy the address to share that point.
 

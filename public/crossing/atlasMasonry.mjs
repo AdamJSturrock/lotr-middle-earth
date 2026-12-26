@@ -154,7 +154,8 @@ export function createTownMaterial() {
   // hard edges at the eaves even where both faces share a vertex.
   const groundNormal = varying(transformNormalByViewMatrix(attribute('normal', 'vec3'), cameraViewMatrix));
   const turf = canopy.mul(smoothstep(.46, .82, face.y));
-  const baseNormal = mix(normalViewGeometry, groundNormal, turf);
+  const facing = groundNormal.dot(normalViewGeometry).lessThan(0).select(groundNormal.negate(), groundNormal);
+  const baseNormal = mix(normalViewGeometry, facing, turf);
   material.normalNode = baseNormal.sub(slope.mul(strength)).normalize();
   return material;
 }

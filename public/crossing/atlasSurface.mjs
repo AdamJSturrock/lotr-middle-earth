@@ -102,7 +102,9 @@ export function makeSurface(time) {
       const landRough = mix(mix(.93, .81, rock).sub(ash.mul(.13)), .86, cover.b)
         .add(land.g.oneMinus().mul(.13)).clamp(.53, .98);
 
-      const slope = ripples(p.xz, time, footprint, patch);
+      const drift = mx_noise_float(domain.mul(39).add(time.mul(.12)))
+        .mul(smoothstep(.006, .024, footprint).oneMinus());
+      const slope = ripples(p.xz, time, footprint, patch.add(drift.mul(.6)));
       const sheen = slope.y.mul(1.45).add(slope.x.mul(.75));
       const lake = vec3(1).add(sheen).add(broad.mul(.09));
       const tint = mix(land, lake, water);

@@ -232,6 +232,19 @@
   margin: 4px 0 12px;
 }
 .panel input::placeholder { color: #c2b9a8; }
+.scope { display: flex; gap: 6px; margin-bottom: 8px; }
+.scope button {
+  flex: 1;
+  padding: 8px;
+  color: #d9d6cb;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.scope button[aria-pressed=true] { color: #ffefbf; border-color: var(--line); background: #f0cf8517; }
+.scope button:hover { background: #f0cf8526; }
 .results {
   overflow: auto;
   overscroll-behavior: contain;

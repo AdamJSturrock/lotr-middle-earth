@@ -39,7 +39,7 @@ const plans = {
 };
 export const hamletIds = Object.keys(plans);
 
-const {sin,cos,PI,exp,abs,max,min,hypot,atan2} = Math;
+const {sin,cos,PI,exp,abs,max,min,hypot,sqrt} = Math;
 const oak=0x513626, dark=0x39281c, stone=0x95846f, plaster=0xdecaa8;
 const leaves=[0x48652a,0x69823a,0x778642,0x466137,0x738f31];
 const roofs=[0x754331,0x84513a,0x6f4332,0x593b2e];
@@ -47,13 +47,41 @@ const paint=[0x294b37,0x943f2e,0x496b75,0xa67432,0x79403b];
 const bell = x => exp(-x*x);
 const ease = x => { const t=max(0,min(1,x)); return t*t*(3-2*t); };
 
-export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
-  const [kind,rise,sites] = plans[id];
+function villageSeed(id) {
   let seed=9481;
   for (const ch of id) seed=Math.imul(seed,31)+ch.charCodeAt(0);
+  return seed;
+}
+
+// Bend the common lane round the houses. Its centreline also guides walkers.
+function villageLane(id) {
+  const phase=((Math.imul(1664525,villageSeed(id))+1013904223)>>>0)/4294967296*PI*2;
+  return x=>{
+    let z=3+3*sin(x*.054+phase)+2*cos(x*.113);
+    for(const [u,v,k] of plans[id][2]){
+      const dx=abs(x-u);
+      if(dx>=24) continue;
+      const width=k==='i'||k==='h'?12:8;
+      const clearance=k==='b'?12:10;
+      const bend=v>10?min(z,v-clearance):max(z,v+clearance);
+      z+=(bend-z)*ease((24-dx)/(24-width));
+    }
+    return z;
+  };
+}
+export const hamletRoutes = Object.fromEntries(hamletIds.map(id=>{
+  const lane=villageLane(id);
+  const nodes=Array.from({length:31},(_,i)=>[i*4-60,lane(i*4-60)]);
+  return [id,[[plans[id][2].length+2,.63,nodes]]];
+}));
+
+export function hamlet({vent,point,quad,lathe,box,ground,tree,registerFloor},id) {
+  const [kind,rise,sites] = plans[id];
+  let seed=villageSeed(id);
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const pick=a=>a[Math.floor(rand()*a.length)];
   const wet=kind==='brook' || kind==='pond', wooded=kind==='wood';
+  const greatHall=id==='tuckborough'||id==='bucklebury';
   const phase=rand()*6.28;
   function meadow(x,z) {
     const edge=ease((132-max(abs(x),abs(z)))/31);
@@ -109,7 +137,7 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
     }
   }
   const road=[0x88934c,0xb89a68,0xcba875,0x998450,0xcba875,0xb89a68,0x88934c];
-  const lane=x=>3+3*sin(x*.054+phase)+2*cos(x*.113);
+  const lane=villageLane(id);
   strip(-126,126,lane,x=>4.7+.41*cos(x*.18),road);
   if(kind==='cross'||kind==='market') strip(-116,119,z=>-6+4*sin(z*.072),()=>4,road,true);
   const bank=x=>40+4*sin(.093*x+phase)+5*sin(x*.051);
@@ -155,6 +183,7 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
     }
   }
   function chimney(x,z,y) {
+    vent(x-.34,y+1.51,z);
     box(x,z,y-4,1.31,1.21,4,0x9b5941);
     for(let j=0;j<3;j++) box(x,z,y-.12+j*.22,1.55,1.36,.17,pick(roofs));
     for(const k of [-1,1]) lathe(x+k*.34,z,y+.39,.27,.27,[[0,1],[.86,.81],[.93,1],[1.12,1]],0x733c2a,12);
@@ -253,9 +282,36 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
     const [x,z,k]=sites[i],y=levels[i];
     const v=k==='s'||k==='h'?smial(x,z,y,k==='h'):house(x,z,y,k);
     const entry=lane(x);
-    const start=z>entry+7?z-6:v;
-    const end=z>entry+7?entry:max(entry,start+3);
-    strip(start,end,t=>x+1.66*sin(PI*(t-start)/(end-start)),()=>2.3,road,true);
+    const start=z>10?z-6:v;
+    const end=z>10?entry:max(entry,start+3);
+    if(greatHall&&k==='h') {
+      // Meet the other wing along the brow, then take one shared descent.
+      const mid=id==='tuckborough'?4:6;
+      const reach=id==='tuckborough'?-23:-19;
+      const spur=t=>x+(mid-x)*ease((t-start)/(reach-start));
+      strip(start,reach,spur,()=>2.75,road,true);
+      for(let j=1;j<9;j++) {
+        const b=start+(reach-start)*j/10;
+        const a=spur(b)+(x<mid?-2.5:2.5);
+        plant(a,b,3+rand()*1.8,1.35);
+      }
+      if(x<mid) {
+        const walk=t=>mid+9*sin(2*PI*(t-reach)/(lane(mid)-reach));
+        strip(reach,lane(mid),walk,()=>3.2,road,true);
+        for(let j=0;j<=42;j++) {
+          const b=reach+j*(lane(mid)-reach)/42,a=walk(b);
+          const width=3.36, h=floor(a,b);
+          box(a,b,h-.45,width,.77,.64,stone);
+          for(const side of [-1,1]){
+            const u=a+side*1.96;
+            box(u,b,floor(u,b)-.42,.65,1.12,1.04,pick([stone,0xb3a188,0x746d53]));
+          }
+        }
+      }
+    } else {
+      const bend=Math.min(abs(end-start)*.23,6.3)*(i%2?-1:1);
+      strip(start,end,t=>x+bend*sin(PI*(t-start)/(end-start)),()=>2.44,road,true);
+    }
     for(const side of [-1,1]){
       const a=x+side*(k==='h'||k==='i'?11:8);
       hedge(a,v+1,a,v-9,2.46);
@@ -268,7 +324,7 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
   }
   // The Great Smials and Brandy Hall share the hill, with a second
   // gallery of windows and a stepped stone terrace along its brow.
-  if(id==='tuckborough'||id==='bucklebury'){
+  if(greatHall){
     const x=id==='tuckborough'?3:6, z=id==='tuckborough'?-49:-43;
     for(let i=-2;i<=2;i++){
       const a=x+i*7,y=floor(a,z);
@@ -336,6 +392,58 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
       box(side*61,lane(side*61),floor(side*61,lane(side*61))+4.21,.91,9,.75,oak);
     }
   }
+  // Flowering margins at the base of the terraces and disordered clumps
+  // at the edge of each pasture avoid bare cuts into the hillside.
+  for (let i=0;i<sites.length;i++) {
+    const [x,z,k]=sites[i], span = k==='s' || k==='h' ? 10 : 7;
+    for (const side of [-1,1]) {
+      const base=x+side*span;
+      hedge(base,z+6,base-side*(span-3),z+6.6,2.2);
+      if((i+(side>0?1:0))%3!==0) plant(base+side*2,z-5,7+rand()*6);
+      for(let j=0;j<13;j++){
+        const a=base-side*rand()*(span-3), b=z+7+2*rand();
+        const y=floor(a,b);
+        lathe(a,b,y,.51,.43,[[-.28,1],[.42,.9],[.91,0]],pick(leaves),6);
+        lathe(a,b,y+.69,.25,.23,[[0,1],[.21,.95],[.41,0]],pick([0xe9ad3b,0xe8dca3,0xb04829]),6);
+      }
+    }
+  }
+  if(greatHall||kind==='ridge'||kind==='wood'||kind==='stone') {
+    const river=x=>51+8*sin(x*.056+phase)+4*cos(x*.093);
+    strip(-49,47,river,x=>(11+16*bell((x-12)/17))*sqrt(ease((47-abs(x))/15)),
+      [0x868446,0x708b79,0x427777,0x3d6373,0x477677,0x708b79,0x8f8547],false,.23);
+    for(let j=0;j<45;j++) {
+      const x=-45+j*2, v=river(x)+(j%2?-1:1)*(8+8*bell((x-12)/17));
+      plant(x,v,2+rand()*3,1.41);
+    }
+    plant(-33,river(-33)-8,14);
+    plant(39,river(39)+9,12);
+    for(let j=0;j<13;j++){
+      const x=16+Math.sin(j*.35)*.36,z=river(x)-16+j*.82;
+      box(x,z,floor(x,z)+.53,3.4,.79,.29,pick(roofs));
+      if(j%4===0)for(const side of [-1.5,1.5]) box(x+side,z,floor(x,z)-1,.25,.25,2.4,oak);
+    }
+    for(let j=0;j<4;j++) {
+      const a=-25+j*6, b=20+1.3*sin(j*2);
+      const y=floor(a,b);
+      box(a,b,y+.78,4.6,1.13,.23,0xa17a4d);
+      for(const side of [-1,1]){
+        box(a+side*1.73,b,y-.29,.31,1,1.15,dark);
+        box(a,b+side*.97,y+.37,4,.4,.17,oak);
+      }
+    }
+    hedge(-3,29,-30,28,2.6);
+    hedge(32,22,54,23,4);
+    if(greatHall){
+      for(let i=0;i<8;i++){
+        const x=-35+i*8.6,z=28+3*sin(i*.77);
+        const y=floor(x,z);
+        box(x,z,y-.33,.26,.26,6.6,oak);
+        for(let side=0;side<3;side++) box(x+1.52,z,y+5.73-side*.59,3.1,.089,.61,
+          side===1?0xd49f46:0x723628);
+      }
+    }
+  }
   // Village greens and farm strips. The Marish has raised mushroom beds,
   // the Southfarthing has broad tobacco rows, Bree-land has orchards.
   if(kind==='market'||kind==='cross'){
@@ -350,7 +458,7 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
       }
     }
   } else {
-    plant(kind==='garden'?25:-18,16,wooded?28:18);
+    plant(kind==='garden'?25:-28,16,wooded?24:17);
   }
   for(const side of [-1,1]){
     const x=side*69,z=wet?73:42;
@@ -361,6 +469,10 @@ export function hamlet({point,quad,lathe,box,ground,tree,registerFloor},id) {
         const col=pick(colors);
         strip(z-11,z+17,t=>a+.24*(t-z)+.4*cos(.21*t),()=>1.85,
           [0x736033,col,col,col,col,col,0x736033],true,.48);
+      }
+      for(let i=0;i<6;i++){
+        const a=x-12+i*4.6,b=z+19+rand()*4;
+        lathe(a,b,floor(a,b),1.7,1.69,[[-.39,1],[1.43,.93],[2.32,.62],[3.08,0]],0xb59856,14);
       }
       hedge(x-21,z-12,x+14,z-12);
       hedge(x-21,z-12,x-15,z+16);

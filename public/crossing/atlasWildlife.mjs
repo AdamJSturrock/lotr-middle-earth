@@ -7,7 +7,9 @@ import { extraPlaces } from './atlasPlaces.mjs';
 const { abs, min, max, floor, sin, cos, hypot, atan2, PI } = Math;
 const tau = PI * 2;
 const { attribute, positionLocal, uv, vec3, instancedBufferAttribute, varying, mx_noise_float } = THREE.TSL;
-const pools = extraPlaces.filter(p => p.id === 'hobbiton' || p.id === 'bywater');
+// Local watercourses cut by the settlement builders, south of each pin.
+const streams = { hobbiton:80, bywater:69, frogmorton:40, combe:40, stock:40, budgeford:40 };
+const pools = extraPlaces.filter(p => Object.hasOwn(streams,p.id));
 
 // Face +Z. Span is one. A broad, slotted hand for the circling hawks, a
 // swept, pointed wing and deeply forked tail for the swallows.
@@ -54,7 +56,7 @@ function bird(kind) {
       }
       prev = [frontEdge, ridge, trailing];
     }
-    const n = hawk ? 6 : 3;
+    const n = hawk ? 6 : swift ? 1 : 3;
     for (let k = 0; k < n; k++) {
       const p = k / n, reach = .49 + .019 * sin(PI * p);
       const a = vertex(side * .4, .009, .036 - .094 * p - (swift ? .1 : 0), tip, 1);
@@ -113,14 +115,15 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
   root.scale.setScalar(metre);
   for (const {mesh} of batches) root.add(mesh);
   scene.add(root);
-  const scratch = {}, eye = new THREE.Vector3(), matrix = new THREE.Matrix4();
+  let scratch = {};
+  const eye = new THREE.Vector3(), matrix = new THREE.Matrix4();
   const rotation = new THREE.Euler(0,0,0,'YXZ'), size = new THREE.Vector3();
   const cells = new Map(), width = 230;
   let time = 0, cx, cz, ox = 0, oz = 0, dead = false;
 
   function ground(x,z) {
     const u = x * metre, v = z * metre;
-    terrain(u,v,scratch);
+    scratch = terrain(u,v,scratch) ?? scratch;
     return max(scratch.y, townFloor(u,v)) / metre;
   }
 
@@ -129,7 +132,9 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     const z = (j + .24 + .52 * hash(i,j,9)) * width;
     const y = ground(x,z), forest = scratch.forest > .25;
     const paths = [];
-    if (scratch.ash > .45 || y > 3100) return {paths};
+    const east = x * metre / units, south = z * metre / units;
+    if (scratch.ash > .45 || y > 3100 ||
+        (east > 553 && east < 886 && south > 205 && south < 460)) return {paths};
     let water = scratch.isWater, wx = x, wz = z, wy = y;
     const radius = 57 + 36 * hash(i,j,7);
     let peak = y;
@@ -144,7 +149,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
       y:peak + 47 + seed*37, radius, phase, count:seed < .39 ? 1 : 6 + floor(hash(i,j,100)*6)});
     // The village pools sit above the continental river surface.
     for (const pool of pools) {
-      const u = pool.x * units / metre, v = pool.z * units / metre + (pool.id === 'hobbiton' ? 80 : 69);
+      const u = pool.x * units / metre, v = pool.z * units / metre + streams[pool.id];
       if (floor(u/width) === i && floor(v/width) === j) {
         wx = u; wz = v; wy = ground(wx,wz); water = true;
       }
@@ -174,16 +179,18 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
       const seed = hash(k, phase*100, 712), b = phase + seed*29;
       // The flock stretches out through the turn. Each bird has a slight
       // phase delay and trades height for speed as it rejoins its neighbours.
-      const t = phase + time*omega - k*.057 + (swift ? k*1.83 + .34*sin(time*.83+b) : 0);
+      const t = phase + time*omega - k*.057 + (swift ? k*1.83 + .29*sin(time*.83+b) : 0);
+      const angularSpeed = omega + (swift ? .29*.83*cos(time*.83+b) : 0);
       const radiusX = radius + (seed-.5)*(swift ? 8 : 17), radiusZ = radiusX * (swift ? .58 : .79);
       const u = x + radiusX*cos(t), v = z + radiusZ*sin(t);
-      const h = y + (swift ? 1.9*sin(t*3+b) : 7*sin(t*2+phase) + 3*sin(time*.47+b) + 8*(seed-.5));
+      const h = swift ? max(y + 1.9*sin(t*3+b), ground(u,v)+1.1)
+        : y + 7*sin(t*2+phase) + 3*sin(time*.47+b) + 8*(seed-.5);
       const d = hypot(u-eye.x,h-eye.y,v-eye.z);
       if (d >= limit) continue;
-      const vx = -radiusX*omega*sin(t), vz = radiusZ*omega*cos(t);
-      const vy = swift ? 5.7*omega*cos(t*3+b) : 14*omega*cos(t*2+phase) + 1.41*cos(time*.47+b);
+      const vx = -radiusX*angularSpeed*sin(t), vz = radiusZ*angularSpeed*cos(t);
+      const vy = swift ? 5.7*angularSpeed*cos(t*3+b) : 14*omega*cos(t*2+phase) + 1.41*cos(time*.47+b);
       const rate = hypot(vx,vz);
-      const bank = atan2(radiusX*radiusZ*omega**3,9.81*rate);
+      const bank = atan2(radiusX*radiusZ*angularSpeed**3,9.81*rate);
       rotation.set(-atan2(vy,rate),atan2(vx,vz),bank+.052*sin(time*1.52+b));
       const span = (swift ? .36 : kind === 0 ? 2.32 : 1.06) * (.94+.13*seed) * smooth((limit-d)/68);
       matrix.makeRotationFromEuler(rotation).scale(size.setScalar(span)).setPosition(u-ox,h,v-oz);
@@ -210,7 +217,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     const i = floor(eye.x / 25), j = floor(eye.z / 25);
     for (let u=i-1;u<=i+1;u++) for (let v=j-1;v<=j+1;v++) {
       const y = ground((u+.5)*25,(v+.5)*25);
-      if (scratch.forest < .22) continue;
+      if (!(scratch.forest >= .22)) continue;
       for (let k=0;k<20;k++) {
         const phase = hash(u,v,k+221)*tau, a = phase+time*.51;
         const x = (u+hash(u,v,k+175))*25 + sin(a)*1.7;
@@ -224,7 +231,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
 
   function update(camera,dt) {
     if (dead) return;
-    root.visible = !reduced?.matches && !!camera?.position;
+    root.visible = !reduced?.matches && !!camera?.position && !!camera.quaternion;
     if (!root.visible) return;
     eye.copy(camera.position).multiplyScalar(1/metre);
     const altitude = eye.y-ground(eye.x,eye.z);

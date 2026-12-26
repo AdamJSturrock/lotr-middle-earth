@@ -197,6 +197,10 @@ function growAtlas(scene, library) {
   const groves = ['broadSmall', 'firSmall'].map(id => {
     const sheet = library.clumps[id];
     const card = forestCardBatch(scene, sheet, STANDS.capacity, false, { clear: true });
+    // Each distant card already has a cutout mask. Partial sample coverage
+    // along its edge lets the bright sky show through the forest behind it.
+    card.mesh.material.alphaToCoverage = false;
+    card.mesh.material.opacityNode = null;
     return { sheet, card, count: 0 };
   });
   const scale = new THREE.Vector3();

@@ -2,9 +2,14 @@
 // round the ends in a semicircle. The same loop works at both world scales.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
+import { hamletRoutes } from './atlasHamlets.mjs';
+import { havenPlans } from './atlasHavens.mjs';
+import { gondorBearings } from './atlasGondor.mjs';
+
 const {sin, cos, hypot, abs, PI, floor, max, min} = Math;
 const tau = PI * 2;
 const roads = {
+  ...hamletRoutes,
   hobbiton: [
     [11, .52, [[-94,-5],[-78,-12],[-60,-26],[-47,-25],[-34,-19],[-16,-15],[3,-8],[13,-11],[23,-22],[44,-38],[60,-34],[81,-22]]],
     [6, .46, [[-3,-63],[-14,-61],[-28,-55],[-32,-51],[-30,-47],[-17,-43],[-1,-36],[18,-32],[34,-36]]],
@@ -49,6 +54,73 @@ const roads = {
   ],
 };
 
+function localPaths(degrees, routes) {
+  const a = degrees*PI/180, c = cos(a), s = sin(a);
+  return routes.map(([count,r,points]) => [count,r,points.map(([x,z])=>[x*c+z*s,z*c-x*s])]);
+}
+
+// Stay inland of the bollards on the curved stone frontage. Keep the
+// shipyard, the instruments in Forlond and every pier free of walkers.
+for (const [id,[bearing,,bend]] of Object.entries(havenPlans)) {
+  if (id==='lond-daer') continue; // deserted ruins
+  const front = (x,d)=>[x,6+bend*x*x-d];
+  const edge = id==='forlond' ? 37 : id==='harlond-lindon' ? 17 : id==='grey-havens' ? 92 : 134;
+  const strip = (from,to,depth) => {
+    const n = Math.ceil(abs(to-from)/7);
+    return Array.from({length:n+1},(_,i)=>front(from+(to-from)*i/n,depth));
+  };
+  const routes = [
+    [Math.ceil(edge/6),.69,strip(-edge,edge,4.4)],
+    [6,.89,[front(0,10),front(0,56)]],
+  ];
+  for (const side of [-1,1]) {
+    if (edge<80) {
+      routes.push([6,.72,strip(side*85,side*130,4.4)]);
+    } else {
+      const x = 46*side;
+      routes.push([4,.63,[front(x,9),front(x,28)]]);
+    }
+  }
+  roads[id] = localPaths(bearing,routes);
+}
+
+// The bridge must follow the river width of the active projection.
+// The other paths run along dry terraces and landward of the cargo.
+function gondorRoutes(id,units) {
+  const compressed = units!==1;
+  let routes;
+  if (id==='dol-amroth') {
+    routes = [
+      [11,1.2,[[-102,12],[-12,12]]], [12,1.2,[[12,12],[101,12]]],
+      [6,.85,[[-76,-6],[49,-6]]], [6,.8,[[-57,-42],[9,-42]]],
+    ];
+  } else if (id==='harlond' || id==='pelargir') {
+    const end = id==='harlond' ? 104 : 153;
+    routes = [
+      [21,.81,[[-104,6],[end,6]]],
+      [5,.72,[[6,2],[6,-11]]],
+      [10,.74,[[-end,-40],[end,-40]]],
+    ];
+  } else if (id==='edhellond') {
+    const bank = compressed ? 13:68;
+    routes = [[12,.81,[[-88,-bank-3],[88,-bank-3]]],
+      [8,.66,[[-76,-bank-23],[76,-bank-23]]]];
+  } else if (id==='cair-andros') {
+    routes = [
+      [8,.93,[[49,0],[131,0]]], [6,.83,[[-132,0],[-82,0]]],
+      [5,.57,[[13,-16],[13,16]]],
+    ];
+  } else {
+    const bank = id==='ethring' ? (compressed ? 16:69) : (compressed ? 9:36);
+    routes = [[Math.ceil(bank/5),.87,[[0,1-bank],[0,bank-1]]]];
+    for (const side of [-1,1]) {
+      const z = side*(bank+3.45);
+      routes.push([14,.8,[[-106,z],[104,z]]]);
+    }
+  }
+  return localPaths(gondorBearings[id],routes);
+}
+
 function daleRoutes(units) {
   const bank = units === 1 ? 41 : 9;
   const toTown = (u,v) => {
@@ -73,14 +145,14 @@ function daleRoutes(units) {
 // The stone paving in Bree and the dirt tracks in the Shire are laid
 // above their ground meshes. The other sites supply their actual decks.
 function pavement(id,x,z) {
-  if (id==='hobbiton' || id==='bywater') return .13;
+  if (id==='hobbiton' || id==='bywater' || Object.hasOwn(hamletRoutes,id)) return .13;
   if (id==='cerin-amroth') return .19;
   if (id!=='bree') return 0;
   if (x>6 && z>8) return .13;
   return (x>=-51 && x<=34 && abs(z)<4.6) || (z>=-26 && z<=34 && abs(x)<5) ? .33 : .27;
 }
 
-function lane([count,r,nodes], site) {
+function lane([count,r,nodes], site, small) {
   const spine = new THREE.CatmullRomCurve3(nodes.map(([x,z])=>new THREE.Vector3(x,0,z)));
   const edge = [], back = [], ends = [];
   const steps = Math.ceil(spine.getLength()/1.8);
@@ -109,7 +181,7 @@ function lane([count,r,nodes], site) {
     p.y = site.floorAt(p.x,p.z) + pavement(site.id,p.x,p.z);
     if (!Number.isFinite(p.y) || (site.id==='esgaroth' && p.y<3)) return null;
   }
-  const speed = (site.id==='hobbiton'||site.id==='bywater' ? .93 : 1.34) * (.91+.14*sin(nodes[0][0]));
+  const speed = (small ? .93 : 1.34) * (.91+.14*sin(nodes[0][0]));
   return {points,count,speed,length,n};
 }
 
@@ -124,24 +196,35 @@ const skin = [0xd6a274,0xab6947,0xe6b487,0x915737,0xb97e59];
 const hair = [0x302420,0x503125,0x8b5e36,0xa98250,0x766458];
 const wool = [0x566145,0x724735,0x6f3531,0x2b4948,0x93704a,0x425365,0x957e59,0x503e4a];
 const silk = [0x9cac9a,0x64777b,0xb4996e,0xc5bbaa,0x556a60];
+const shireCloth = [0x9c673c,0x46684a,0xb78539,0x70412f,0x7b3b31,0x345453];
+const gondorCloth = [0x344153,0x5c7884,0x58636b,0x356359,0xb6aa8d,0x483e39];
+const southCloth = [0x984530,0xac863a,0xcaa877,0x383444,0x7b3a47];
 const belt = 0x432d24, boot = 0x382b24;
 
 function population(site, units, geometry, material) {
-  const small = site.id==='hobbiton'||site.id==='bywater', tall = ['rivendell','lindon','cerin-amroth','thranduils-halls','caras-galadhon'].includes(site.id);
-  const routes = site.id==='dale' ? daleRoutes(units) : roads[site.id];
+  const {id} = site;
+  const small = id==='hobbiton' || id==='bywater' ||
+    (Object.hasOwn(hamletRoutes,id) && id!=='archet' && id!=='combe');
+  const tall = ['rivendell','lindon','cerin-amroth','thranduils-halls','caras-galadhon',
+    'grey-havens','forlond','harlond-lindon'].includes(id);
+  const gondor = Object.hasOwn(gondorBearings,id);
+  const cloth = small ? shireCloth : tall ? silk : gondor ? gondorCloth :
+    id.includes('umbar') || id==='dorwinion' ? southCloth : wool;
+  const routes = id==='dale' ? daleRoutes(units) : gondor ? gondorRoutes(id,units) : roads[id];
   const walkers = [];
-  let seed = 1047 + site.id.charCodeAt(0);
+  let seed = 1047;
+  for (const ch of id) seed = Math.imul(31,seed)+ch.charCodeAt(0);
   const rand = () => ((seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const pick = choices => choices[floor(rand()*choices.length)];
   for (const route of routes) {
-    const path = lane(route,site);
+    const path = lane(route,site,small);
     if (!path) continue;
     for (let i=0; i<path.count; i++) {
       const scale = (small ? .61 : tall ? 1.08 : 1)*(.94+.12*rand());
       walkers.push({
         path, offset: (i+.16+.68*rand())/path.count*path.length,
         scale, small, tall, stride: (.65+.11*rand())*scale,
-        skin: pick(skin), hair: pick(hair), coat: pick(tall ? silk : wool), hood: pick(tall ? silk : wool),
+        skin: pick(skin), hair: pick(hair), coat: pick(cloth), hood: pick(cloth),
         gown: tall || rand()<.27, pack: !tall && rand()<.39, cap: !tall && rand()<.41,
       });
     }
@@ -251,7 +334,7 @@ export function createVillagers(scene,units=1) {
       }
       if (!camera) return;
       for (const site of sites) {
-        if ((!Object.hasOwn(roads,site.id) && site.id!=='dale') || !site.floorAt ||
+        if ((!Object.hasOwn(roads,site.id) && !Object.hasOwn(gondorBearings,site.id) && site.id!=='dale') || !site.floorAt ||
             camera.position.distanceTo(site.mesh.position) > 800*metre) continue;
         let town = towns.get(site.id);
         if (!town) {

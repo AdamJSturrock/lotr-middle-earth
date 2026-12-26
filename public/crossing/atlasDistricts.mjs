@@ -15,35 +15,40 @@ add('lakeTown','esgaroth',[.315,6,17,.011],200);
 add('rivendell','rivendell',[.295,5,21,.054],152);
 add('dale','dale',[.316,8,14,.019],210);
 group('elven', 125, {
-  'caras-galadhon':[.233,8,13,.046], 'thranduils-halls':[.203,8,8,.025],
-  'ost-in-edhil':[.286,16,26,.031], lindon:[.208,11,-14,.025],
+  'caras-galadhon':[.212,8,13,.046], 'thranduils-halls':[.169,9,3,.021],
+  'ost-in-edhil':[.252,16,21,.030], lindon:[.181,15,-6,.023],
 });
 add('elven','cerin-amroth',[.154,13,-13,.018],75);
 group('gondor', 185, {
-  'dol-amroth':[.62,23,-64,.045], pelargir:[.59,22,18,.019], harlond:[.45,21,54,.012],
+  'dol-amroth':[.36,10,-64,.042], pelargir:[.35,11,18,.019], harlond:[.45,21,54,.012],
   edhellond:[.45,23,12,.017], ethring:[.46,25,-48,.018], calembel:[.47,24,-56,.017],
   linhir:[.48,26,39,.014], 'cair-andros':[.54,23,-15,.023],
 });
 group('haven', 176, {
-  'grey-havens':[.5,19,-128,.024], forlond:[.42,21,-6,.02], 'harlond-lindon':[.43,20,-149,.018],
-  'lond-daer':[.45,22,-174,.012], umbar:[.49,18,174,.021], 'haven-of-umbar':[.48,20,-123,.018],
-  dorwinion:[.45,22,61,.015],
+  'grey-havens':[.365,9,-139,.021], forlond:[.328,11,-6,.02], 'harlond-lindon':[.32,12,-149,.018],
+  'lond-daer':[.31,12,-174,.012], umbar:[.34,9,174,.021], 'haven-of-umbar':[.366,11,-123,.018],
+  dorwinion:[.346,11,61,.015],
 });
 group('stronghold', 105, {
-  'dol-guldur':[.275,19,-27,.048], 'carn-dum':[.31,18,37,.044],
-  'tower-of-cirith-ungol':[.212,17,24,.047], durthang:[.235,20,94,.056],
+  'dol-guldur':[.215,11,-21,.045], 'carn-dum':[.31,18,37,.044],
+  'tower-of-cirith-ungol':[.212,17,24,.047], durthang:[.244,9,51,.055],
   'teeth-of-mordor':[.39,12,13,.064], fornost:[.295,29,-21,.016],
-  annuminas:[.245,24,27,.014], tharbad:[.32,23,95,.013], 'amon-hen':[.108,21,23,.015],
+  annuminas:[.245,24,27,.014], tharbad:[.32,23,95,.013], 'amon-hen':[.079,13,21,.017],
   'amon-lhaw':[.137,18,-29,.018], 'tower-hills':[.285,15,23,.035],
 });
 group('dwarven', 90, {
-  erebor:[.185,8,12,.039], 'doors-of-durin':[.061,8,-76,.012], 'east-gate':[.124,9,130,.034],
-  gundabad:[.206,11,3,.059], 'iron-hills':[.217,14,-22,.038], moria:[.160,8,-165,.041],
+  erebor:[.218,5,2,.044], 'doors-of-durin':[.049,10,-87,.0065], 'east-gate':[.154,12,134,.030],
+  gundabad:[.206,11,3,.059], 'iron-hills':[.217,14,-22,.038], moria:[.160,8,-165,.035],
   ravenhill:[.137,14,-19,.031], 'goblin-town':[.139,14,-141,.035],
 });
-for (const id of ['michel-delving','tuckborough','bucklebury','overhill','hardbottle','staddle']) add('hamlet', id, [.177,15,12,.009],132);
-for (const id of ['archet','combe','woodhall','stock','waymeet','frogmorton','budgeford']) add('hamlet', id, [.168,16,-16,.007],132);
-for (const id of ['bamfurlong','crickhollow','longbottom']) add('hamlet', id, [.144,18,15,.006],132);
+for (const id of ['michel-delving','tuckborough','bucklebury','overhill','hardbottle','staddle']) add('hamlet', id, [.143,10,15,.012],132);
+for (const id of ['archet','combe','woodhall','stock','waymeet','frogmorton','budgeford']) add('hamlet', id, [.143,10,-14,.009],132);
+for (const id of ['bamfurlong','crickhollow','longbottom']) add('hamlet', id, [.127,11,15,.006],132);
+
+for (const id of ['greenholm','nobottle','tighfield','gamwich','tookbank','pincup','willowbottom','deephallow',
+  'rushey','standelf','dwaling','whitfurrows','scary','brockenborings','newbury','haysend','little-delving','needlehole']) {
+  add('hamlet', id, [.154,11,8,.009],132);
+}
 
 export const sites = [...places, ...extraPlaces].filter(site => districts.has(site.id));
 
