@@ -179,11 +179,13 @@ river('Harnen', 108, [[620,509,87],[578,574,61],[483,604,44],[407,626,19],[378,6
 // prescribed stage. This also closes gaps where the base terrain lies low.
 // Segments from one river are contiguous in each bin. Project onto just the
 // closest one before evaluating the profile, especially on steep headwaters.
-export function hydro(x, z, h, out) {
+export function hydro(x, z, h, out, shore) {
   out.height = h;
   out.water = h < 0 ? 0 : -1;
   out.wet = h < 0 ? 1 : 0;
-  if (h < 0) return;
+  // A river mouth overlaps the sea. Continue the distance field across
+  // that join without carrying the riverbed or its stage offshore.
+  if (h < 0 && (!shore || shore.bank < -.25)) return;
   const list = bins.get(Math.floor(z / cell) * stride + Math.floor(x / cell));
   if (!list) return;
 
@@ -227,6 +229,8 @@ export function hydro(x, z, h, out) {
       depth = (.0015 + .014 * Math.sqrt(width)) * (1 - fraction * fraction);
     }
     if (distance >= reach) continue;
+    if (shore) shore.bank = Math.min(shore.bank, distance);
+    if (h < 0) continue;
     const dry = Math.max(0, distance);
     const slope = level + dry * (.036 + .009 * dry);
     const falloff = 1 - smooth(dry / reach);
@@ -247,6 +251,7 @@ export function hydro(x, z, h, out) {
       out.water = distance <= 0 ? level : -1;
     }
   }
+  if (h < 0) return;
   const ground = valley + (floodplain - h);
   out.height = ground + (bank - ground) * wet;
   out.wet = wet;

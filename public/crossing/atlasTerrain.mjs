@@ -14,11 +14,11 @@ function smooth(a, b, t) {
 
 // Flatten only the sites themselves, so the printed bases can meet the ground.
 // The Isen skirts the ring wall instead of passing through the tower.
-export function sample(x, z, out) {
+export function sample(x, z, out, shore) {
   const isen = abs(x) < 8 && abs(z) < 8;
   const tirith = abs(x - 464) < 6 && abs(z - 282) < 6;
   const tower = abs(x - 667) < 5 && abs(z - 272) < 5;
-  let h = relief(x, z);
+  let h = relief(x, z, shore);
   if (isen) {
     const r = hypot(x, z);
     const valley = smooth(.77, 4.6, r) * (1 - smooth(2, 5, z));
@@ -26,7 +26,7 @@ export function sample(x, z, out) {
     h = .29 + (h - .29) * smooth(.84, 4, r)
       + valley * ridges * (1 - smooth(4.5, 7.8, r));
   }
-  hydro(x, z, h, out);
+  hydro(x, z, h, out, shore);
   let y = out.height;
   if (isen || tirith || tower) {
     const r = isen ? hypot(x, z) : tirith ? hypot(x - 464, z - 282) : hypot(x - 667, z - 272);
@@ -74,10 +74,10 @@ export function sample(x, z, out) {
 
 // Terrain colours are linear. Gradients are evaluated once per vertex in
 // the streaming worker, outside the GPU frame loop.
-function tint(c, i, x, z, s, slope, cover, j, spacing) {
+function tint(c, i, x, z, s, slope, cover, j, spacing, water) {
   const { y, forest, wet } = s;
-  if (s.isWater) {
-    cover[j] = 255;
+  cover[j] = Math.round(water * 255);
+  if (water === 1) {
     const shoal = 1 - smooth(.001, .095, y - s.height);
     c[i] = .015 + .042 * shoal;
     c[i+1] = .078 + .168 * shoal;
@@ -125,12 +125,18 @@ function tint(c, i, x, z, s, slope, cover, j, spacing) {
   c[i]   = r * dark * (1 - snow) + snow * .80;
   c[i+1] = g * dark * (1 - snow) + snow * .84;
   c[i+2] = b * dark * (1 - snow) + snow * .90;
+  // Carry the same subcell shoreline into the palette used at altitude.
+  if (water > 0) {
+    c[i] += (.057 - c[i]) * water;
+    c[i+1] += (.246 - c[i+1]) * water;
+    c[i+2] += (.28 - c[i+2]) * water;
+  }
 }
 
 // Each successive ring covers four times the area for the same vertex cost.
 // Even vertices coincide exactly. Collapse odd edge heights to the midpoint
 // of their coarse neighbours to close the T junctions, even on cliffs.
-export function buildTerrain({x, z, range, half = 56}) {
+export function buildTerrain({x, z, range, half = 56, interpolateBanks = false}) {
   const step = 2 ** Math.floor(Math.log2(range * .96 / half));
   const rings = min(12, max(1, 1 + Math.ceil(Math.log2(min(4600, max(75, 8 * range)) / (step * half)))));
   const stride = half * 2 + 1;
@@ -140,6 +146,7 @@ export function buildTerrain({x, z, range, half = 56}) {
   const cover = new Uint8Array(n * 4);
   const indices = new Uint32Array((half * half * (1 + 3 * rings)) * 6);
   const s = {};
+  const shore = interpolateBanks ? { bank: 0 } : null;
   let k = 0;
   for (let level = 0; level < rings; level++) {
     const dx = step * (2 ** level);
@@ -149,7 +156,7 @@ export function buildTerrain({x, z, range, half = 56}) {
       if (max(abs(col), abs(row)) < mid) continue;
       const a = (row + half) * stride + col + half + off;
       const px = x + col * dx, pz = z + row * dx;
-      sample(px, pz, s);
+      sample(px, pz, s, shore);
       const j = 3 * a;
       positions[j] = px;
       positions[j+1] = s.y;
@@ -158,7 +165,16 @@ export function buildTerrain({x, z, range, half = 56}) {
       const left = col === -half || (col === mid && abs(row) < mid) ? s.y : positions[j-2];
       const up = row === -half || (row === mid && abs(col) < mid) ? s.y : positions[j-stride*3+1];
       const slope = hypot(s.y - left, s.y - up) / dx;
-      tint(colors, j, px, pz, s, slope, cover, a * 4, dx);
+      // Signed horizontal distances interpolate to the surveyed bank on
+      // either triangle, unlike a binary vertex mask. Keep the physical
+      // classification at custom foundations and hand-cut channels. Only
+      // soften the near rings, where the channel spans several vertices.
+      let water = s.isWater ? 1 : 0;
+      if (shore && abs(shore.bank) < dx && s.isWater === (shore.bank < 0)) {
+        const width = level && max(abs(row),abs(col)) === mid ? dx/2 : dx;
+        if (width <= .25) water = min(1, max(0, .5 - .55 * shore.bank / width));
+      }
+      tint(colors, j, px, pz, s, slope, cover, a * 4, dx, water);
       // Aerial relief shading keeps the east and west flanks legible at
       // map scale without changing physical elevations.
       if (dx > .2 && !s.isWater) {
@@ -174,6 +190,9 @@ export function buildTerrain({x, z, range, half = 56}) {
       const align = (a, d) => {
         const i = a * 3 + 1;
         positions[i] = (positions[i - d*3] + positions[i + d*3]) / 2;
+        if (shore && dx <= .25) {
+          cover[a*4] = Math.round((cover[(a-d)*4]+cover[(a+d)*4])/2);
+        }
       };
       for (let i = 1; i < stride-1; i += 2) {
         align(off + i, 1);

@@ -432,8 +432,9 @@ function volcano(x, z, ground, crags) {
 }
 
 /** Bare terrain height in kilometres, relative to mean sea level. */
-export function relief(x, z) {
+export function relief(x, z, shore) {
   const shoreKm = coastDistance(x, z);
+  if (shore) shore.bank = shoreKm;
   const u = 0.8 * x + 0.6 * z, v = 0.8 * z - 0.6 * x;
   const broad = noise(u * 0.006 + 35, v * 0.006 - 18);
   if (shoreKm <= 0) {

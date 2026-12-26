@@ -16,7 +16,7 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
   const level=(x,z)=>ground(...world(x,z));
   const block=(x,z,y,w,d,h,col,b=0)=>box(...world(x,z),y,w,d,h,col,a+b);
   const turn=(x,z,y,r,rows,col,n=12)=>lathe(...world(x,z),y,r,r,rows,col,n);
-  const p=(x,z,y,col,t=1)=>point(x*c+z*s,y,z*c-x*s,col,t);
+  const p=(x,z,y,col,t=1,natural=false)=>point(x*c+z*s,y,z*c-x*s,col,t,natural);
   const oakTree=(x,z,h,y=level(x,z))=>tree(...world(x,z),h,sin(x)>0?0x758643:0x536e41,y);
   const floors=[];
   let hillside;
@@ -244,7 +244,7 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
     });
     let prev;
     for(const [t,r,b] of [[-.25,1.42,.32],[.26,1.09,.64],[.29,.95,.53],[.72,.86,.91],[.79,.78,.72],[1,.56,1.19]]){
-      const next=corners.map(([u,v,j])=>p(x+w*(r*u+t*strike),z+d*(r*v-t*.18),y+h*(t+j+u*.09+v*.06),colour,b));
+      const next=corners.map(([u,v,j])=>p(x+w*(r*u+t*strike),z+d*(r*v-t*.18),y+h*(t+j+u*.09+v*.06),colour,b,true));
       if(prev) for(let i=0;i<sides;i++){
         const k=(i+1)%sides;
         quad(prev[i],prev[k],next[k],next[i]);

@@ -187,3 +187,57 @@ export function createVapour(scene, units = 1, terrain) {
     },
   };
 }
+
+// The atlas ironworks have an independent lifetime from the towns. Animate
+// these stacks on the GPU so they keep smoking during a stationary orbit.
+export function forgeSmoke(vents, time) {
+  const { vec3, smoothstep, mix, uniform } = THREE.TSL;
+  const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const geometry = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1,1));
+  const count = 29, n = count * vents.length;
+  const sources = new THREE.InstancedBufferAttribute(new Float32Array(n*4),4);
+  const phases = new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);
+  vents.forEach(([x,y,z],i) => {
+    const seed = hash(i,11,103);
+    for (let k=0;k<count;k++) {
+      const slot = i*count+k;
+      sources.setXYZW(slot,x,y,z,seed);
+      phases.setXYZ(slot,k/count+seed,hash(k,i,24)*6.28,hash(k,i,26));
+    }
+  });
+  geometry.setAttribute('aStack',sources);
+  geometry.setAttribute('aDraught',phases);
+  geometry.instanceCount = n;
+  const map = plumeMap(), clock = uniform(0);
+  const material = new THREE.MeshBasicNodeMaterial({ transparent:true, depthWrite:false });
+  material.addEventListener('dispose', () => map.dispose());
+  const source = attribute('aStack','vec4'), phase = attribute('aDraught','vec3');
+  const age = phase.x.add(clock.div(source.w.mul(5).add(14))).fract();
+  const curl = clock.mul(.57).sub(age.mul(10)).add(source.w.mul(22));
+  const gust = clock.mul(.32).sub(age.mul(4)).sin().mul(14).add(102);
+  // The hot column rises vertically, then bends east across the yards.
+  const drift = age.mul(smoothstep(0,.64,age)).mul(gust);
+  const rise = age.mul(source.w.mul(44).add(133).sub(age.mul(41)));
+  const centre = source.xyz.add(vec3(
+    drift.add(curl.sin().mul(age).mul(8)),
+    rise.add(curl.cos().mul(age).mul(4)),
+    drift.mul(-.34).add(curl.mul(1.43).sin().mul(age).mul(10))));
+  const size = age.mul(54).add(12).mul(phase.z.mul(.28).add(.88));
+  const angle = phase.y.add(clock.mul(.18));
+  const sx = positionLocal.x.mul(size), sy = positionLocal.y.mul(size.add(6));
+  const u = sx.mul(angle.cos()).sub(sy.mul(angle.sin()));
+  const v = sx.mul(angle.sin()).add(sy.mul(angle.cos()));
+  material.positionNode = centre.add(cameraWorldMatrix.mul(vec4(u,v,0,0)).xyz).mul(.001);
+  const soot = mix(vec3(.044,.037,.034),vec3(.23,.235,.236),smoothstep(.1,.9,age));
+  const heat = smoothstep(0,.085,age).oneMinus().mul(vec3(.38,.089,.012));
+  const alpha = age.oneMinus().pow(1.65).mul(smoothstep(0,.046,age))
+    .mul(curl.sin().mul(.06).add(.39));
+  const tone = varying(vec4(soot.add(heat),alpha));
+  material.colorNode = vec4(tone.rgb,tone.a.mul(texture(map,uv()).a));
+  const smoke = new THREE.Mesh(geometry,material);
+  smoke.name = 'Isengard furnace smoke';
+  smoke.frustumCulled = false;
+  smoke.raycast = () => {};
+  smoke.onBeforeRender = () => { if (!reduced?.matches) clock.value = time.value; };
+  return smoke;
+}

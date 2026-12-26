@@ -11,6 +11,11 @@ function checkGeometry(geometry, id) {
   const { position, normal, color } = geometry.attributes;
   assert.ok(position.count > 0 && geometry.index.count > 0, id);
   assert.equal(geometry.index.count % 3, 0, id);
+  assert.equal(geometry.attributes.natural.count, position.count, id);
+  if (id === 'erebor' || id === 'doors-of-durin') {
+    assert.ok(geometry.attributes.natural.array.includes(255), id);
+    assert.ok(geometry.attributes.natural.array.includes(0), id);
+  }
   for (const attribute of [position, normal, color]) {
     assert.equal(attribute.count, position.count, id);
     const data = attribute.array;

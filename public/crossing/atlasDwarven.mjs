@@ -22,7 +22,7 @@ export function dwarven(kit,id) {
   const rand = () => (state = (Math.imul(state,1664525)+1013904223)>>>0) / 4294967296;
   const at = (x,z) => [x*c+z*s,z*c-x*s];
   const ground = (x,z) => kit.ground(...at(x,z));
-  const point = (x,y,z,col,light=1) => kit.point(x*c+z*s,y,z*c-x*s,col,light);
+  const point = (x,y,z,col,light=1,natural=false) => kit.point(x*c+z*s,y,z*c-x*s,col,light,natural);
   const box = (x,z,y,w,d,h,col,a=0) => kit.box(...at(x,z),y,w,d,h,col,angle+a);
   const lathe = (x,z,y,r,profile,col,n=8) => kit.lathe(...at(x,z),y,r,r,profile,col,n);
   const decks = [];
@@ -81,7 +81,7 @@ export function dwarven(kit,id) {
         // undersides of the crags that overhang its crown.
         const clear = west && abs(u)<6 && rise<15.8 && h>13;
         next.push(point(u,rise,clear?min(v,-.28):v,
-          f===1 && orcs ? 0xbcbdc1 : colour,tint*light[i]*(1+fault*3)));
+          f===1 && orcs ? 0xbcbdc1 : colour,tint*light[i]*(1+fault*3),true));
       }
       if (row) for (let i=0;i<count;i++) kit.quad(row[i],row[(i+1)%count],next[(i+1)%count],next[i]);
       row=next;
@@ -100,7 +100,7 @@ export function dwarven(kit,id) {
       ring(f,size,tint,light);
       last=[f,size,tint];
     }
-    const tip=point(x+lean,top+.06*h,z,colour);
+    const tip=point(x+lean,top+.06*h,z,colour,1,true);
     for (let i=0;i<count;i+=2) kit.quad(tip,row[i],row[(i+1)%count],i+2>count ? tip : row[(i+2)%count]);
   }
   const size = west ? .36 : ruin ? .52 : goblin ? .66 : eastern ? .68 : 1;
@@ -459,6 +459,20 @@ export function dwarven(kit,id) {
       const ht=max(26,129-7*i+18*rand()-base);
       lathe(u,13,base,4,[[0,1.73],[ht*.68,1.23],[ht*.71,1.44],[ht,0]],iron,5);
       for(let j=1;j<5;j++) box(u,18,base+j*.11*ht,1,.4,ht*.074,ember);
+    }
+  }
+  if (king) {
+    // Broken overhang and abutments tie the carved facade back to the
+    // mountain. In flight the channel falls away much faster than on the map.
+    for (let j=-10;j<=10;j++) {
+      const x=j*6.7;
+      const lip=level+93-Math.abs(j)*1.94+4*sin(j*6.7);
+      crag(x,2.1,lip-4,6+3*rand(),6,lip+29+19*rand(),rock,9);
+    }
+    for (const k of sides) for (let i=0;i<16;i++) {
+      const x=k*(18+3.7*i), z=30+7*sin(i*1.7);
+      const foot=min(level-46,ground(x,z)-7);
+      crag(x,z,foot,7+rand()*5,9+rand()*8,level-.5+rand()*2+max(0,i-9)*4,rock,9);
     }
   }
   for(let j=0;j<12;j++) {

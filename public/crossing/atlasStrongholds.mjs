@@ -52,12 +52,12 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
         const height=rise<0 ? -max(4,2*w) : h*rise*(top+dx*drop);
         const mossy=weathered && (rise>.85 || (rise>.41 && rise<.5));
         return point(x+u*cos(a)+v*sin(a),y+height,z+v*cos(a)-u*sin(a),
-          mossy?0x596044:i%3?0x5e5854:0x494447,lit*(.9+.17*cos(i+phase)));
+          mossy?0x596044:i%3?0x5e5854:0x494447,lit*(.9+.17*cos(i+phase)),true);
       });
       if(prev) for(let i=0;i<n;i++) quad(prev[i],prev[(i+1)%n],row[(i+1)%n],row[i]);
       prev=row;
     }
-    const top=point(x+w*lean*cos(a),y+h*.97,z-w*lean*sin(a),weathered ? 0x53613b : slab);
+    const top=point(x+w*lean*cos(a),y+h*.97,z-w*lean*sin(a),weathered ? 0x53613b : slab,1,true);
     for(let i=0;i<n;i++) quad(prev[i],prev[(i+1)%n],top,top);
   }
 
@@ -90,7 +90,7 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
       const row=profile.map(([dx,dz,d])=>{
         const u=dx*s+lean*f*.61,v=dz*s;
         return point(x+u*cos(a)+v*sin(a), y+(f<0 ? -max(h,w*2.3) : h*f*d),
-          z+v*cos(a)-u*sin(a),colour,.39+max(f,0)*.52+rand()*.2);
+          z+v*cos(a)-u*sin(a),colour,.39+max(f,0)*.52+rand()*.2,true);
       });
       if (last) for (let i=0;i<7;i++) quad(last[i],last[(i+1)%7],row[(i+1)%7],row[i]);
       last=row;
