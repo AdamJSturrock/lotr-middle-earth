@@ -1,23 +1,17 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AtlasPicker, type IndexMode } from './AtlasPicker';
+import { atlasLink, atlasTarget, type Journey, type Place } from './atlasNavigation';
 import styles from './world.module.css';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
-type Place = {
-  id: string;
-  name: string;
-  region: string;
-  x: number;
-  z: number;
-  range: number;
-  description: string;
-};
-
 type View = {
   id: string;
-  road?: {km: number; total: number} | null;
+  road?: {km: number; total: number; playing: boolean} | null;
+  illustrated: boolean;
+  unavailable3D: boolean;
   altitude: number;
   distance: number;
   bearing: number;
@@ -26,11 +20,20 @@ type View = {
   error?: string;
 };
 
-type World = { go(id: string, fraction?: number): void; dispose(): void };
+type World = {
+  go(id: string, fraction?: number): void;
+  play(playing: boolean): void;
+  setIllustrated(value: boolean): void;
+  dispose(): void;
+};
 type WorldModule = {
   places: Place[];
+  journeys: Journey[];
   mountWorld(options: {
     canvas: HTMLCanvasElement;
+    paper: HTMLCanvasElement;
+    illustrated: boolean;
+    fraction: number;
     labels: HTMLDivElement;
     place: string;
     onView(view: View): void;
@@ -56,50 +59,89 @@ function scaleBar(kmPerPixel: number) {
   return { width: km / kmPerPixel, label: lengthLabel(km) };
 }
 
-function sharePlace(id: string) {
-  // Free roaming has no reproducible camera preset. Keep the last destination.
-  if (!id) return;
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('place') === id) return;
-  url.searchParams.set('place', id);
-  window.history.replaceState(window.history.state, '', url);
+function JourneyPlayer({ journey, road, world }: {
+  journey: Journey; road: NonNullable<View['road']>; world: World;
+}) {
+  const { id, name, stops } = journey;
+  const { km, total, playing } = road;
+  const fraction = km / total;
+  // Include the exact stop on round trips through a seven-decimal URL.
+  let stage = 0;
+  while (stage + 1 < stops.length && stops[stage + 1].fraction <= fraction + 1e-7) stage++;
+  const stop = stops[stage];
+  const toggle = playing ? 'Pause' : fraction >= 1 ? 'Replay' : 'Play';
+  return (
+    <div className={styles.player}>
+      <div className={styles.eyebrow}>{name} · {stage + 1} / {stops.length}</div>
+      <div className={styles.stages}>
+        <h2>{stop.name}</h2>
+        <svg aria-hidden="true" width="14" height="8" viewBox="0 0 14 8"><path d="m1 1 6 6 6-6" /></svg>
+        <select aria-label="Journey stop" value={stage}
+          onChange={e => world.go(id, stops[Number(e.target.value)].fraction)}>
+          {stops.map((s, i) => <option key={i} value={i}>{i+1}. {s.name}</option>)}
+        </select>
+      </div>
+      <p>{stop.description}</p>
+      <div className={styles.transport}>
+        <button type="button" aria-label="Previous stop" title="Previous stop" disabled={!stage}
+          onClick={() => world.go(id, stops[stage - 1].fraction)}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 2v12m10-12L6 8l7 6Z" /></svg>
+        </button>
+        <button type="button" className={styles.play} aria-label={toggle + ' journey'} aria-keyshortcuts="Space"
+          title={toggle + ' (Space)'} onClick={() => world.play(!playing)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+            <path d={playing ? 'M4 3h3v12H4zM11 3h3v12h-3z' : 'M4 2v14l12-7z'} />
+          </svg>
+        </button>
+        <button type="button" aria-label="Next stop" title="Next stop" disabled={stage === stops.length - 1}
+          onClick={() => world.go(id, stops[stage + 1].fraction)}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M13 2v12M3 2l7 6-7 6Z" /></svg>
+        </button>
+        <div className={styles.timeline}>
+          <span>{lengthLabel(km)} of {lengthLabel(total)}</span>
+          <input type="range" aria-label="Journey progress" min="0" max="10000"
+            aria-valuetext={lengthLabel(km) + ' of ' + lengthLabel(total)}
+            value={Math.round(fraction * 10000)}
+            onChange={e => world.go(id, e.target.valueAsNumber / 10000)} />
+        </div>
+      </div>
+      {id === 'deeping-road' && (
+        <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&march=pikes'}>Join the column ↗</a>
+      )}
+    </div>
+  );
 }
 
-function Readout({ view, place, follow }: { view: View; place?: Place; follow(fraction: number): void }) {
+function Readout({ view, place, journey, world }: {
+  view: View; place?: Place; journey?: Journey; world: World;
+}) {
   const degrees = ((Math.round(view.bearing) % 360) + 360) % 360;
   const heading = directions[Math.round(degrees / 45) % 8];
   const scale = scaleBar(view.kmPerPixel);
   return (
     <section className={styles.readout} aria-label="Current view">
-      {view.road && (
-        <div className={styles.place}>
-          <h2>Road to Helm’s Deep</h2>
-          <label className={styles.journey}>
-            <span>{lengthLabel(view.road.km)} of {lengthLabel(view.road.total)}</span>
-            <input type="range" aria-label="Distance along the road from Isengard" min="0" max="1000"
-              defaultValue={Math.round(view.road.km / view.road.total * 1000)}
-              onChange={e => follow(e.target.valueAsNumber / 1000)} />
-          </label>
-          <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&march=pikes'}>Join the column ↗</a>
-        </div>
-      )}
+      {view.road && journey && <JourneyPlayer journey={journey} road={view.road} world={world} />}
       {place && (
         <div className={styles.place}>
+          <div className={styles.eyebrow}>{place.region}</div>
           <h2>{place.name}</h2>
           <p>{place.description}</p>
+          {!view.unavailable3D && <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&place=' + encodeURIComponent(place.id)}>
+            Fly here ↗
+          </a>}
           {place.id === 'isengard' && (
             <a href={basePath + '/muster-lab/?mode=fly&look=ese'} className={styles.vision}>Look to Mordor ↗</a>
           )}
         </div>
       )}
-      <div className={styles.metrics}>
+      {!view.road && <div className={styles.metrics}>
         <span>{lengthLabel(view.distance)} from Isengard</span>
-        <span title="Altitude above sea level">
+        {!view.illustrated && <span title="Altitude above sea level">
           <svg aria-hidden="true" width="17" height="14" viewBox="0 0 20 16">
             <path d="M1 14 8 2l4 7 3-5 4 10H1Zm4-7 3 1 2-2" />
           </svg>
           Alt {lengthLabel(view.altitude)}
-        </span>
+        </span>}
         <span title="Compass bearing">
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20">
             <circle cx="10" cy="10" r="9" opacity=".6" />
@@ -115,58 +157,81 @@ function Readout({ view, place, follow }: { view: View; place?: Place; follow(fr
             <i style={{ width: scale.width }} />{scale.label}
           </span>
         )}
-      </div>
+      </div>}
     </section>
   );
 }
 
 export default function MusterWorld() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const paper = useRef<HTMLCanvasElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [journeys, setJourneys] = useState<Journey[]>([]);
+  const [picker, setPicker] = useState<IndexMode | null>(null);
   const [view, setView] = useState<View | null>(null);
-  const [ready, setReady] = useState(false);
+  const [handle, setHandle] = useState<World | null>(null);
   const [failure, setFailure] = useState('');
   const [hidden, setHidden] = useState(false);
-  const groups = useMemo(() => {
-    const regions = new Map<string, Place[]>();
-    for (const place of places) {
-      const group = regions.get(place.region);
-      if (group) group.push(place);
-      else regions.set(place.region, [place]);
-    }
-    return Array.from(regions);
-  }, [places]);
+  const dismiss = useCallback(() => setPicker(null), []);
+  const go = useCallback((id: string) => {
+    setPicker(null);
+    world.current?.go(id);
+    const active = paper.current?.hidden ? canvas : paper;
+    active.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    let playing = false;
+    let following = false;
+    let deferredLink: number | undefined;
     const onKey = (event: KeyboardEvent) => {
-      if (event.code !== 'KeyH' || event.repeat || event.metaKey || event.ctrlKey || event.altKey ||
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey ||
           event.defaultPrevented || event.target instanceof HTMLSelectElement ||
           event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ||
           (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
-      setHidden(value => !value);
+      if (event.code === 'KeyH') setHidden(value => !value);
+      if (event.key === '/' || event.code === 'KeyJ') {
+        event.preventDefault();
+        setHidden(false);
+        setPicker(event.key === '/' ? 'Places' : 'Journeys');
+      }
+      if (event.code === 'Space' && following && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        world.current?.play(!playing);
+      }
     };
 
     async function start() {
       const path = basePath + '/crossing/musterWorld.mjs';
-      const { places, mountWorld } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path) as WorldModule;
-      if (signal.aborted || !canvas.current || !labels.current) return;
-      const requested = new URLSearchParams(window.location.search).get('place');
-      const place = requested && (requested === 'overview' || requested === 'deeping-road' || places.some(p => p.id === requested))
-        ? requested : 'isengard';
+      const { places, journeys, mountWorld } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ path) as WorldModule;
+      if (signal.aborted || !canvas.current || !paper.current || !labels.current) return;
+      const target = atlasTarget(new URLSearchParams(window.location.search), places, journeys);
       setPlaces(places);
-      let lastId: string | undefined;
+      setJourneys(journeys);
+      let lastLink = '';
+      let lastWrite = -Infinity;
+      const share = (next: View) => {
+        const href = atlasLink(window.location.href, next);
+        if (window.location.href !== href) window.history.replaceState(window.history.state, '', href);
+        lastWrite = performance.now();
+      };
       const handle = await mountWorld({
-        canvas: canvas.current, labels: labels.current, place, signal,
+        canvas: canvas.current, paper: paper.current, labels: labels.current, ...target, signal,
         onView(next) {
           if (signal.aborted) return;
-          if (next.id !== lastId) {
-            lastId = next.id;
-            sharePlace(next.id);
-          }
+          following = !!next.road;
+          playing = !!next.road?.playing;
+          // Keep the address shareable without flooding browser history during playback or a scrub.
+          const key = next.id + '/' + next.illustrated + '/' + playing;
+          const delay = lastWrite + 600 - performance.now();
+          clearTimeout(deferredLink);
+          if (lastLink !== key || (following && delay <= 0)) share(next);
+          else if (following && !playing) deferredLink = window.setTimeout(() => share(next), delay);
+          lastLink = key;
           setView({ ...next });
         },
       });
@@ -176,33 +241,30 @@ export default function MusterWorld() {
       }
       world.current = handle;
       window.addEventListener('keydown', onKey, { signal });
-      setReady(true);
+      setHandle(handle);
     }
     start().catch(() => {
       if (!signal.aborted) setFailure('Middle-earth could not load. Reload the page to try again.');
     });
     return () => {
       controller.abort();
+      clearTimeout(deferredLink);
       world.current?.dispose();
       world.current = null;
     };
   }, []);
 
-  function go(id: string) {
-    if (!world.current) return;
-    world.current.go(id);
-    sharePlace(id);
-    canvas.current?.focus({ preventScroll: true });
-  }
-
   const error = view?.error || failure;
-  const loading = !ready || !view;
+  const loading = !handle || !view;
   const showHud = !hidden || !!error || loading;
   const current = places.find(p => p.id === view?.id);
+
+  const journey = journeys.find(j => j.id === view?.id);
 
   return (
     <main className={styles.world} aria-label="Middle-earth atlas">
       <canvas ref={canvas} className={styles.canvas} tabIndex={0} aria-label="Explore Middle-earth in 3D" />
+      <canvas ref={paper} className={styles.canvas} hidden tabIndex={0} aria-label="Illustrated map of Middle-earth" />
       <div ref={labels} className={styles.labels} hidden={!showHud} />
       {showHud && (
         <header className={styles.nav}>
@@ -217,27 +279,36 @@ export default function MusterWorld() {
           </div>
           {!loading && !error && (
             <div className={styles.actions}>
-              <div className={styles.destination}>
-                <select aria-label="Destination" value={view?.road ? 'deeping-road' : current?.id ?? ''} onChange={e => go(e.target.value)}>
-                  <option value="" disabled>Choose a place</option>
-                  <option value="deeping-road">Road to Helm’s Deep</option>
-                  {groups.map(([region, destinations]) => (
-                    <optgroup key={region} label={region}>
-                      {destinations.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-                <svg aria-hidden="true" width="12" height="8" viewBox="0 0 12 8">
-                  <path d="m1 1 5 5 5-5" />
+              <button type="button" aria-haspopup="dialog" aria-keyshortcuts="/" title="Find a place (/)"
+                onClick={() => setPicker('Places')}>
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18">
+                  <circle cx="7.5" cy="7.5" r="5.75" /><path d="m12 12 4.5 4.5" />
                 </svg>
-              </div>
-              <button type="button" onClick={() => go('overview')} aria-pressed={view?.id === 'overview'}>
+                Places
+              </button>
+              <button type="button" aria-haspopup="dialog" aria-keyshortcuts="J" title="Choose a journey (J)"
+                onClick={() => setPicker('Journeys')}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+                  <circle cx="3" cy="14" r="2" /><circle cx="15" cy="4" r="2" />
+                  <path d="M5 14h8a2.5 2.5 0 0 0 0-5H5a2.5 2.5 0 0 1 0-5h8" />
+                </svg>
+                Journeys
+              </button>
+              <button type="button" aria-label="Overview" title="Overview" onClick={() => go('overview')} aria-pressed={view?.id === 'overview'}>
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18">
                   <circle cx="9" cy="9" r="8" />
                   <ellipse cx="9" cy="9" rx="3.5" ry="8" />
                   <path d="M1 9h16" />
                 </svg>
-                Overview
+                <span>Overview</span>
+              </button>
+              <button type="button" disabled={view.unavailable3D} aria-label={view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
+                title={view.unavailable3D ? '3D terrain requires graphics acceleration' : view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
+                onClick={() => handle.setIllustrated(!view.illustrated)}>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
+                  <path d={view.illustrated ? 'M1 15 7 3l4 8 2-4 4 8ZM5 7l2 1 1-2' : 'M1 4l5-2 6 2 5-2v12l-5 2-6-2-5 2ZM6 2v12m6-10v12'} />
+                </svg>
+                {view.illustrated ? '3D' : 'Map'}
               </button>
             </div>
           )}
@@ -250,10 +321,13 @@ export default function MusterWorld() {
       ) : showHud && (
         <>
           {view.busy && <span role="status" className={styles.busy}>Loading terrain…</span>}
-          <Readout place={current} view={view} follow={fraction => world.current?.go('deeping-road', fraction)} />
+          <Readout place={current} journey={journey} view={view} world={handle} />
+          {picker && <AtlasPicker mode={picker} places={places} journeys={journeys} choose={go} dismiss={dismiss} />}
           <div className={styles.hints}>
-            <span className={styles.mouse}>Drag to orbit · Scroll to zoom · WASD or right-drag to pan</span>
-            <span className={styles.touch}>Drag to orbit · Pinch to zoom</span>
+            <span className={styles.mouse}>{view.illustrated
+              ? 'Drag to pan · Scroll or double-click to zoom'
+              : 'Drag to orbit · Scroll to zoom · WASD or right-drag to pan'}</span>
+            <span className={styles.touch}>{view.illustrated ? 'Drag to pan' : 'Drag to orbit'} · Pinch to zoom</span>
             <button type="button" aria-keyshortcuts="H" onClick={() => setHidden(true)}>
               <kbd>H</kbd> Hide UI
             </button>

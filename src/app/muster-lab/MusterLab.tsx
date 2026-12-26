@@ -2312,7 +2312,9 @@ function MusterCinema() {
           className={`${styles.hudRestorePill} ${styles.obsidianPanel}`}
           onClick={() => setHudOpen(true)}
         >
-          <span className={styles.restoreBrand}>ISENGARD</span>
+          <span className={styles.restoreBrand}>
+            {worldState && !worldState.isInIsengardHD ? formatNearestPlace(worldState.nearestPlace) : 'Isengard'}
+          </span>
           <span className={styles.restoreSep} aria-hidden="true">·</span>
           <span className={styles.restoreFps}>{fpsVal} FPS</span>
           <span className={styles.restoreSep} aria-hidden="true">·</span>
@@ -2734,7 +2736,11 @@ function MusterCinema() {
                   <section className={styles.section}>
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Middle-earth Realms</span>
-                      <span className={styles.sectionMeta}>1-Click Travel</span>
+                      <a className={styles.sectionMeta}
+                        href={basePath + '/atlas/?map=illustrated&place=' + encodeURIComponent(activeWorldPlace === 'minas-tirith-mordor'
+                          ? 'minas-tirith' : activeWorldPlace || 'overview')}>
+                        Explore the atlas ↗
+                      </a>
                     </div>
 
                     {worldState && (!worldState.isInIsengardHD || worldState.distFromIsengardM > 2200) && (

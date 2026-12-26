@@ -1,3 +1,5 @@
+import { rivers } from './atlasWaters.mjs';
+
 // World coordinates and heights in km. X east, Z south. The open shore
 // runs north to south beyond both map edges. Land lies east of an odd
 // number of crossings of a westward ray, even inside the long firths.
@@ -243,6 +245,105 @@ function uplift(x, z) {
   return height;
 }
 
+// Follow the upper reaches of mountain rivers with much broader glacial
+// troughs. A glacier rounds off the short meanders of today's channel.
+// Use chords of about 5 km, keeping the surveyed stages at their ends.
+// hydro() still cuts the final stream, banks and lake shores afterwards.
+const glaciers = new Array(N * N);
+function glacier(points, radius, remaining = Infinity) {
+  let a = points[0];
+  for (let i = 1; i < points.length && remaining > 0; i++) {
+    const b = points[i];
+    const span = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (span < 4.5 && i < points.length - 1) continue;
+    const s = segment(a, b);
+    s.h = a[2];
+    s.dh = b[2] - a[2];
+    s.radius = radius;
+    s.run = remaining;
+    s.span = span;
+    indexSegment(glaciers, s, radius);
+    remaining -= span;
+    a = b;
+  }
+}
+
+// The heads north of the tarns trace their long axes. End each valley
+// above the plain, avoiding a sudden lip where the ice once ran out.
+function iceStream(name, length, radius, head) {
+  const { points } = rivers.find(r => r.name === name);
+  glacier(head ? [head, ...points] : points, radius, length);
+}
+iceStream('Silverlode', 53, 8, [66,-313,1.02]);
+iceStream('Sirannon', 42, 6);
+iceStream('Gladden', 53, 9);
+iceStream('Bruinen', 72, 7);
+iceStream('Langwell', 88, 7);
+iceStream('Anduin', 39, 11, [116,-855,.75]);
+iceStream('Rushdown', 84, 8);
+iceStream('Little Lhun', 66, 12, [-884,-802,.62]);
+iceStream('Lindon stream', 39, 6);
+iceStream('Snowbourn', 31, 9);
+iceStream('Blackroot', 48, 8);
+iceStream('River Running', 18, 4);
+
+// Saddles worn through the divide, opening into valleys on either side.
+glacier([[35,-314,.86], [42,-318,1.58], [49,-319,1.98], [55,-317,1.73],
+  [60,-315,1.38], [66,-313,1.02]], 3.2);
+glacier([[40,-655,1.04], [51,-657,1.16], [58,-658,1.22], [64,-660,1.29],
+  [71,-659,1.13], [84,-655,.97]], 4.5);
+
+function glacialValley(h, x, z, fold, stone, gully, scree) {
+  const list = glaciers[cell(z) * N + cell(x)];
+  if (!list) return h;
+  // Warp both flanks with shared strata. Narrow tributary cuts notch
+  // the walls and fade into the moraine on the gentle valley floor.
+  const pinch = 1.21 + .12 * fold + .065 * stone + .025 * gully;
+  const rubble = .032 * stone + .016 * gully + .005 * scree;
+  let ground = h;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i], u = x - s.x, v = z - s.z;
+    const t = clamp((u * s.dx + v * s.dz) * s.inv);
+    const d2 = sq(u - t * s.dx) + sq(v - t * s.dz);
+    if (d2 >= sq(s.radius)) continue;
+    const r = Math.sqrt(d2) * pinch / s.radius;
+    const floor = s.h + t * s.dh + .058 + rubble + .34 * r * r;
+    // Broad U section, merging smoothly into the untouched ridgeline.
+    const cut = (1 - smooth((r - .22) / .78)) * smooth((s.run - t * s.span) / 13);
+    ground = Math.min(ground, h + (floor - h) * cut);
+  }
+  return ground;
+}
+
+// The spurs run downhill from a knife-edge crest. Carve the cirques
+// between them before the glacial passes cut across their lower ends.
+function horn(h, x, z, height, stone, gully, scree, rocks, grit) {
+  const d2 = x*x + z*z;
+  if (d2 >= 64) return h;
+  const d = Math.sqrt(d2);
+  const apron = smooth((8 - d) / 4);
+  // Warp the three intersecting faces, preserving the survey point.
+  const flank = smooth(d / .68);
+  const u = x + flank * (.34 * stone + .13 * gully + .046 * scree);
+  const v = z + flank * (.31 * gully + .08 * scree);
+  const face = Math.max(.93*u + .25*v, -.64*u + .81*v, -.32*u - .79*v);
+  // Broken side summits on the east and west shoulders leave saddles
+  // between the pinnacles. The summit pyramid rises above the divide.
+  const crest = Math.min(face * 1.24,
+    .66 + 1.12 * Math.abs(u + 1.43) + .72 * Math.abs(v + .24),
+    .92 + .86 * Math.abs(u - 2.15) + 1.25 * Math.abs(v - .15),
+    .62 + .39 * Math.abs(u) + .97 * Math.abs(v - .09*u));
+  // Sample in a fan so flutes spread below the headwall. Finer scree
+  // breaks up the rock without cutting a seam across the angular wrap.
+  const spread = 5 / (d + 1.4);
+  const rib = noise(11 + u*spread, 43 + v*spread);
+  const chute = noise(u*spread*2.6 + .21*gully, v*spread*2.6 + .32*stone);
+  const cut = .47 * Math.abs(rib) + .21 * Math.abs(chute)
+    + .13 * Math.abs(scree) + .051 * Math.abs(rocks) + .012 * Math.abs(grit);
+  const ridge = Math.max(h - .31 * smooth((h - 1.7) / 1.4), height - crest);
+  return h + apron * (ridge - h - flank * cut * smooth((ridge - 1.4) / 1.1));
+}
+
 // Locally fit a valley floor or terrace to a known elevation. Smooth the
 // transition over the surrounding foothills, leaving the outer peaks intact.
 function terrace(h, dx, dz, radius, level) {
@@ -381,6 +482,26 @@ export function relief(x, z) {
       + 0.07 * Math.abs(gully) + 0.028 * Math.abs(scree)
       + 0.009 * Math.abs(rocks) + 0.0028 * Math.abs(grit);
     h += spine * (1.105 + 0.125 * hills - cut) * (0.12 + 0.88 * smooth(shoreKm / 23));
+  }
+
+  // Caradhras, Celebdil and Fanuidhol stand above the two approaches
+  // to Moria. Keep the sharp tips fixed as the flanks break into ribs.
+  if (x > 0 && x < 100 && z > -370 && z < -250) {
+    h = horn(h, x - 50, z + 327, 4.48, stone, gully, scree, rocks, grit);
+    h = horn(h, -z - 305, x - 44, 4.28, stone, gully, scree, rocks, grit);
+    h = horn(h, 58 - x, -298 - z, 4.07, stone, gully, scree, rocks, grit);
+  }
+  h = glacialValley(h, x, z, fold, stone, gully, scree);
+
+  // The Bruinen emerges from a cleft at Rivendell. Two limestone
+  // shelves step back from its banks, open to the south-west.
+  if (x > -12 && x < 28 && z > -663 && z < -622) {
+    const across = .86 * (x - 7) + .51 * (z + 640);
+    const along = .51 * (x - 7) - .86 * (z + 640);
+    const wall = Math.abs(across + .62 * fold + .21 * stone + .09 * gully);
+    const ledge = .21 * smooth((wall - 2.8) / .43) + .34 * smooth((wall - 3.9) / .91);
+    h += ledge * (1 - smooth((wall - 5) / 5)) * (1 - smooth(Math.abs(along - 2) / 14))
+      * (1 + .27 * stone + .11 * gully + .05 * scree);
   }
 
   if (z > 125 && z < 535 && x > 487 && x < 970) {

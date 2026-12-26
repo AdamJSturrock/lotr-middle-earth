@@ -4,6 +4,24 @@ A standalone, interactive **Three.js WebGPU** experience combining a 1:1 frame-s
 
 [Explore Middle-earth](https://adamjsturrock.github.io/lotr-middle-earth/) · [Open the atlas](https://adamjsturrock.github.io/lotr-middle-earth/atlas/)
 
+## Exploring the atlas
+
+[Open the illustrated map](https://adamjsturrock.github.io/lotr-middle-earth/atlas/) and select a name, or press **/** to search 303 destinations by place, region or alternate name. Try *Bag End*, *Imladris* or *Lake-town*. Switch to **3D** to orbit the same place. **Fly here** opens the full world. From the World tab, **Explore the atlas** brings you back.
+
+Press **J** to pick a journey. Use **Space** to play or pause, choose a stop by name, or drag along the route. Switch maps at any stage and copy the address to share that point.
+
+| Journey | Stops | Route |
+| --- | ---: | --- |
+| [Frodo’s quest](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=frodo) | 26 | Hobbiton to Mount Doom |
+| [Bilbo and the Dwarves](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=bilbo) | 16 | Hobbiton to Erebor |
+| [Aragorn’s return](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=aragorn) | 11 | Dunharrow to the Black Gate |
+| [Gandalf’s ride](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?map=illustrated&place=gandalf) | 8 | Isengard to Minas Tirith |
+| [Road to Helm’s Deep](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=deeping-road) | 4 | Isengard to the Hornburg |
+
+Distances follow the routes in atlas kilometres. Cross-country stretches are interpretations, and underground passages are shown on the surface. The place index includes regions, rivers, ruins and other geographical features. For close views of settlements, try [Hobbiton](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=hobbiton), Bywater, Bree, [Rivendell](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=rivendell), Dale and [Esgaroth](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=esgaroth).
+
+[See the film, series and game references and compare settlement dimensions.](docs/SETTLEMENTS.md)
+
 ## Highlights
 
 - **Unified HD Middle-earth World**: HD Isengard sits at world origin `(0, 0, 0)` inside the full continental landscape — no separate map split. Web Worker concentric clipmap terrain streaming (`25–160 km` live Render Distance slider) with automatic HD Isengard GPU army culling beyond `6.2 km` (`60 FPS` in Gondor & Mordor).
@@ -43,7 +61,7 @@ npm run dev
 Open [http://localhost:3055](http://localhost:3055) in a WebGPU-capable browser (Chrome / Edge / Safari Technology Preview).
 
 - `/` (and `/muster-lab`) — Unified Middle-earth World & Isengard Muster Cinema
-- `/atlas` (and `/muster-lab/atlas`) — Standalone Continental Relief Atlas
+- `/atlas` (and `/muster-lab/atlas`) — Illustrated map and interactive 3D relief atlas
 
 ## Scripts
 
@@ -52,6 +70,8 @@ npm run dev         # Start Next.js dev server on http://localhost:3055
 npm run build       # Production Next.js build
 npm run typecheck   # TypeScript strict check
 npm test            # Run all unit tests (engine, terrain, world, timing, army)
+npm run film:match  # Score the scene against the film, shot by shot (see tools/film/README.md)
+npm run test:film   # Python tests for the film tools
 npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary assets to R2
 ```
 
@@ -63,6 +83,7 @@ npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary 
   - `middleEarthTerrain.mjs`, `middleEarthStream.mjs`, `middleEarthWorld.mjs` — Continental heightfield, Web Worker clipmap chunk streaming, triplanar PBR terrain, and landmark ensembles (Minas Tirith, Osgiliath, Barad-dûr, Mount Doom, Helm's Deep, Edoras, etc.).
   - `isengardArchitecture.mjs`, `isengardCaverns.mjs`, `isengardLandscape.mjs`, `orthancChamber.mjs` — High-detail Isengard valley, Ring Wall, subterranean forge caverns, hydro-dam, and Orthanc interior.
   - `forestField.mjs`, `middleEarthForestField.mjs`: the woods past the single trees (`?forest=cards` for the grove cards): a GPU search tests blocks of trees against the view, then files each visible tree by species and detail for indirect draws. The streamed ground's height, forest cover and realm come from the terrain worker's rings.
+  - `closeGround.mjs`: soil, rock and snow worked out per pixel within a few metres of the camera, where the ground textures run out of texels. It adds only relief and brightness and fades with the size of a pixel, so it has no visible border. `?ground=classic` shows the textures alone. Adapted from [MapSynth](https://github.com/xirtus/mapsynth) (MPL-2.0; see `public/crossing/mapsynth-NOTICE.md`).
   - `crossingAssets.mjs` — R2 CDN asset resolver with content-hash cache-busting stamps.
   - `sierraWater.mjs` — optional **Sierra** water (HUD World → Water, or `?water=sierra&clarity=100&wind=100`): spectral depth optics, wind ripples, river current and shorelines for the Isengard reservoir, River Isen and continental lakes and rivers. Adapted from [Sierra Water by Rehan](https://patch.gg/rehan/sierra-water) (MIT; see `public/crossing/sierra-water-NOTICE.md`).
   - `weather.mjs` — live weather while exploring (HUD World → Weather, or `?weather=rain`, `storm`, `snow`): rain and snow that land on the terrain, a passing storm front with lightning on the peaks and on Orthanc, distant rain curtains, mist in the hollows afterwards, and synthesised rain, wind and thunder. Off by default and never part of the film. Uses code from [AllWeatherJS](https://github.com/maxliebscher/AllWeatherJS) (MIT; see `public/crossing/allweather-NOTICE.md`). `weatherDirector.mjs` holds the state, `weatherGround.mjs` the surfaces, and `weatherRain.mjs`, `weatherLightning.mjs`, `weatherMist.mjs` and `weatherAir.mjs` draw it.

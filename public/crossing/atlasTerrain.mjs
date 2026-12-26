@@ -1,5 +1,6 @@
 // This atlas measures all three axes in km. The camera orbits the survey
 // point, so the most detailed part of the ground always sits under the lens.
+import { lowlandTint } from './atlasLowlands.mjs';
 import { relief, noise } from './atlasRelief.mjs';
 import { roadDistance } from './atlasRoads.mjs';
 import { hydro } from './atlasWaters.mjs';
@@ -73,7 +74,7 @@ export function sample(x, z, out) {
 
 // Terrain colours are linear. Gradients are evaluated once per vertex in
 // the streaming worker, outside the GPU frame loop.
-function tint(c, i, x, z, s, slope, cover, j) {
+function tint(c, i, x, z, s, slope, cover, j, spacing) {
   const { y, forest, wet } = s;
   if (s.isWater) {
     cover[j] = 255;
@@ -92,7 +93,10 @@ function tint(c, i, x, z, s, slope, cover, j) {
     (1 - smooth(875, 1170, x));
   const basin = 1 - smooth(.56, .92, hypot(x, z));
   const arid = max(ash, basin, smooth(460, 810, z) * smooth(122, 328, x), smooth(600, 1250, x));
-  const snow = smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
+  // Snow gathers in the hanging valleys and on shoulders, leaving the
+  // steep rock ribs bare. Broad distant mesh cells average over the ribs.
+  const exposure = smooth(.42, 1.02, slope + ridge * .22) * (1 - smooth(.16, .85, spacing));
+  const snow = (1 - exposure) * smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
   const meadow = smooth(-.62, .96, ridge + .22 * noise(x*.97, z*1.05));
   const granite = smooth(.16, .76, slope + y * .18 + ridge * .09 + ash * .23);
   cover[j+1] = Math.round(ash * 255);
@@ -106,9 +110,18 @@ function tint(c, i, x, z, s, slope, cover, j) {
   let r = (.10 + .11 * meadow + .14 * arid) * (1 - woods) + (.022 + olive * .32) * woods;
   let g = green * (1 - woods) + (.075 + olive * .14) * woods;
   let b = .057 + .028 * arid - .035 * woods;
-  r += (.20 - r) * granite + .21 * beach;
-  g += (.19 - g) * granite + .16 * beach;
-  b += (.18 - b) * granite + .11 * beach;
+  const land = lowlandTint(c, i, x, z, wet, spacing) * (1 - woods) * (1 - arid) * (1 - beach);
+  if (land > 0) {
+    r += (c[i] - r) * land;
+    g += (c[i+1] - g) * land;
+    b += (c[i+2] - b) * land;
+  }
+  // Iron-stained beds distinguish the Redhorn from the paler southern summits.
+  const face = exposure * smooth(1.8, 2.65, y);
+  const iron = face > 0 ? face * (1 - smooth(2, 7, hypot(x - 50, z + 327))) : 0;
+  r += (.20 - .076 * face + .065 * iron - r) * granite + .21 * beach;
+  g += (.19 - .068 * face - .025 * iron - g) * granite + .16 * beach;
+  b += (.18 - .045 * face - .05 * iron - b) * granite + .11 * beach;
   c[i]   = r * dark * (1 - snow) + snow * .80;
   c[i+1] = g * dark * (1 - snow) + snow * .84;
   c[i+2] = b * dark * (1 - snow) + snow * .90;
@@ -145,7 +158,7 @@ export function buildTerrain({x, z, range, half = 56}) {
       const left = col === -half || (col === mid && abs(row) < mid) ? s.y : positions[j-2];
       const up = row === -half || (row === mid && abs(col) < mid) ? s.y : positions[j-stride*3+1];
       const slope = hypot(s.y - left, s.y - up) / dx;
-      tint(colors, j, px, pz, s, slope, cover, a * 4);
+      tint(colors, j, px, pz, s, slope, cover, a * 4, dx);
       // Aerial relief shading keeps the east and west flanks legible at
       // map scale without changing physical elevations.
       if (dx > .2 && !s.isWater) {

@@ -8,6 +8,8 @@ import {
   refractedSun, shoalApprox, shoreGain,
 } from '../../../public/crossing/sierraWater.mjs';
 import { buildIsengardDamAndWater } from '../../../public/crossing/isengardLandscape.mjs';
+import { bridge } from '../../../public/crossing/anduin.mjs';
+import { LANDMARK_TERRACES, sampleMiddleEarth } from '../../../public/crossing/middleEarthTerrain.mjs';
 import { createUnifiedMiddleEarth } from '../../../public/crossing/middleEarthWorld.mjs';
 
 const close = (a: number, b: number, tol: number, msg?: string) =>
@@ -175,6 +177,28 @@ test('River Isen carries a unit downstream vector for the current', () => {
   }
 });
 
+test('Anduin foam follows the carved banks and all five submerged piers', () => {
+  const { x, z, eastX, eastZ, channelWidth, waterY } = LANDMARK_TERRACES.osgiliath;
+  const at = (u: number, v: number) => sampleMiddleEarth(x + eastX * u - eastZ * v, z + eastZ * u + eastX * v, {});
+  const bay = bridge.span / (bridge.piers - 1);
+  const tip = bridge.cutwaterOffset + bridge.pierWidth / 2;
+  // The repeated shader cell is centred at the origin. The two end
+  // supports must stay on dry land and not spawn phantom wakes.
+  assert.equal(bridge.piers % 2, 1);
+  for (let i = 0; i < bridge.piers; i++) {
+    const u = -bridge.span / 2 + i * bay;
+    for (const v of [-tip, 0, tip, 120]) {
+      const s = at(u, v);
+      assert.equal(s.isWater, i > 0 && i < bridge.piers - 1);
+      if (s.isWater) close(s.y, waterY, .001);
+    }
+  }
+  for (const v of [-350, -90, 0, 90, 350]) for (const side of [-1, 1]) {
+    assert.equal(at(side * (channelWidth / 2 - .1), v).isWater, true);
+    assert.equal(at(side * (channelWidth / 2 + .1), v).isWater, false);
+  }
+});
+
 test('continental water swaps to a Sierra terrain variant and back', () => {
   const water = createSierraWater({ clock: THREE.TSL.uniform(0) });
   const world = createUnifiedMiddleEarth({ scene: new THREE.Scene(), water });
@@ -248,6 +272,16 @@ test('Sierra materials generate valid-looking WGSL with only uniform-flow textur
   const terrain = buildWgsl(world.terrainMesh, scene);
   assert.match(terrain, /tsl_mod_vec2\( render\.cameraPosition\.xz/, 'camera-relative atlas coordinates');
   assert.match(terrain, /asin\(/, 'depth decoded from the vertex colour');
+  water.set({ style: 'original' });
+  const original = buildWgsl(world.terrainMesh, scene);
+  for (const shader of [original, terrain]) {
+    assert.match(shader, /anduinSurface\s*=\s*vec4<f32>/, 'analytic current in both styles');
+    const { x, z } = LANDMARK_TERRACES.osgiliath;
+    assert.ok(shader.includes(x.toFixed(1) + ', ' + z.toFixed(1)), 'river frame is anchored at the bridge');
+    const branch = shader.match(/if\s*\([^{}]+\)\s*\{[^{}]*anduinSurface\s*=[^{}]*\}/)?.[0];
+    assert.ok(branch, 'current detail is computed only in the local river branch');
+    assert.doesNotMatch(branch, /textureSample\(|fwidth\(|dpd[xy]\(/, 'no implicit derivatives inside the branch');
+  }
   world.dispose();
   water.dispose();
 });
