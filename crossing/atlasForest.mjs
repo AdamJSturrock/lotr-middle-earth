@@ -1,3 +1,4 @@
+import { cleared } from './atlasDistricts.mjs';
 // Atlas coordinates and heights are kilometres. Keep the continuous canopy
 // field independent of camera position and of the resident tree cells.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
@@ -196,6 +197,10 @@ function growAtlas(scene, library) {
   const groves = ['broadSmall', 'firSmall'].map(id => {
     const sheet = library.clumps[id];
     const card = forestCardBatch(scene, sheet, STANDS.capacity, false, { clear: true });
+    // Each distant card already has a cutout mask. Partial sample coverage
+    // along its edge lets the bright sky show through the forest behind it.
+    card.mesh.material.alphaToCoverage = false;
+    card.mesh.material.opacityNode = null;
     return { sheet, card, count: 0 };
   });
   const scale = new THREE.Vector3();
@@ -308,7 +313,7 @@ export function createWoodland(scene, sample, library) {
       const roll = hash(u, v, 872);
       // Full-climate density is an upper bound. Reject open country and
       // gaps before asking the terrain for a precise height and water mask.
-      if (roll >= forestDensity(x, z, .1)) continue;
+      if (roll >= forestDensity(x, z, .1) || cleared(x,z,1000,roll)) continue;
       sample(x, z, surface);
       if (surface.isWater || !(surface.forest > roll)) continue;
       const mix = hash(u, v, 197);

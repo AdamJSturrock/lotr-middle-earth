@@ -60,7 +60,7 @@ export const places = [
 
   place('lindon', 'Lindon', 'Lindon', -990, -610, 52,
     'Woodland fringes the coast west of the Blue Mountains.'),
-  place('grey-havens', 'Grey Havens', 'Lindon', -923, -517, 32,
+  place('grey-havens', 'Grey Havens', 'Lindon', -922.409, -517, 32,
     'The River Lhûn spills into the narrow head of the gulf.'),
   place('blue-mountains', 'Blue Mountains', 'Lindon', -896, -672, 50,
     'Long ridges run south towards the Gulf of Lune.'),
@@ -112,7 +112,7 @@ export const places = [
 
   place('sea-of-rhun', 'Sea of Rhûn', 'Rhûn', 886, -205, 60,
     'A vast inland sea breaks the sweep of the eastern plains.'),
-  place('umbar', 'Umbar', 'Harad', 161, 902, 38,
+  place('umbar', 'Umbar', 'Harad', 161, 894.098, 38,
     'The southern coast curves around a sheltered bay.'),
   place('harad', 'Harad', 'Harad', 615, 785, 60,
     'Dry plains stretch south beyond the mountains of Mordor.'),

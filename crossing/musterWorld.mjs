@@ -1,3 +1,5 @@
+import { districts } from './atlasDistricts.mjs';
+import { createWildlife } from './atlasWildlife.mjs';
 import { initRaster } from './raster.mjs';
 import { THREE, OrbitControls } from '../vendor/crossing-cf7c979f.mjs';
 import { makeSurface } from './atlasSurface.mjs';
@@ -14,7 +16,10 @@ import { createWoodland } from './atlasForest.mjs';
 import { rivers } from './atlasWaters.mjs';
 import { sample } from './atlasTerrain.mjs';
 import { createSites, releaseTree } from './atlasSites.mjs';
-export const places = [...majorPlaces, ...extraPlaces];
+const landmarks = new Set(['isengard','helms-deep','edoras','minas-tirith','mount-doom','barad-dur','weathertop']);
+export const places = [...majorPlaces, ...extraPlaces].map(p => ({
+  ...p, landmark: districts.has(p.id) || landmarks.has(p.id),
+}));
 export { journeys };
 const byId = new Map(places.map(p => [p.id, p]));
 const itinerary = new Set(journeys.map(j => j.id));
@@ -121,8 +126,9 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   const cumulus = mx_noise_float(cloudPoint.mul(2.1)).mul(.65)
     .add(mx_noise_float(cloudPoint.mul(6.8)).mul(.23))
     .add(mx_noise_float(cloudPoint.mul(28)).mul(.08));
+  const cloudLight = uniform(.32);
   scene.backgroundNode = mix(air, zenith, smoothstep(.015, .48, dir.y))
-    .add(smoothstep(.02,.45,cumulus).mul(.32).mul(smoothstep(.01,.22,dir.y)));
+    .add(smoothstep(.02,.45,cumulus).mul(cloudLight).mul(smoothstep(.01,.22,dir.y)));
   const fog = new THREE.FogExp2(0xc7d6db, .02);
   scene.fog = fog;
   const sky = new THREE.HemisphereLight(0xe0efff, 0xc8a982, 1.34);
@@ -132,7 +138,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   sun.shadow.bias = -.00014;
   sun.castShadow = true;
   scene.add(sun, sun.target, sky);
-  const {surface, weight} = makeSurface(t);
+  const {surface, weight, reflect} = makeSurface(t);
   scene.add(surface);
   const trees = createWoodland(scene, sample);
   const doom = createVolcano(scene, t);
@@ -141,6 +147,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   const report = message => { error = message; dirty = true; };
   const sites = createSites(scene, t, lifetime.signal, report);
   const settlements = createSettlements(scene);
+  const wildlife = createWildlife(scene, 1, sample, settlements.floor);
   let trail, trailId, routeFraction = 0, playing = false, chartView, followMarker = false;
   function roadPoint() {
     return itinerary.has(active) ? sampleJourney(active, routeFraction) : null;
@@ -208,18 +215,11 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   // local ground. Both building heights and distances use the map scale.
   const views = {
     ...viewpoints,
-    // Look up the Water, over the inn roofs and along the river quays.
-    // Keep the far edge of the town above the foreground roof ridges.
-    hobbiton: [.17, 5, 9, .014],
-    bywater: [.145, 5, -13, .009],
-    bree: [.161, 8, -23, .009],
-    esgaroth: [.315, 6, 17, .011],
-    rivendell: [.295, 5, 21, .054],
-    dale: [.316, 8, 14, .019],
+    ...Object.fromEntries(Array.from(districts, ([id,d]) => [id,d.view])),
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.139, 28, 22, .007],
-    isengard: [1.53, 18, 23, .072],
+    isengard: [1.21, 7, 21, .133],
     'minas-tirith': [1.39, 18, 104, .295],
     'barad-dur': [2.34, 10, -119, .675],
     'mount-doom': [8.6, 16, -45, .16],
@@ -316,6 +316,17 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   window.addEventListener('keyup', e => keys.delete(e.code), opts);
   window.addEventListener('blur', () => keys.clear(), opts);
   orbit.addEventListener('change', () => { dirty = true; });
+  // Keep the light anchored to the landscape as the viewer walks around it.
+  const moods = new Map();
+  function light(ids, horizon, upper, key, ambient, strength, elevation, cloud) {
+    const profile = { horizon: new THREE.Color(horizon), upper: new THREE.Color(upper),
+      key: new THREE.Color(key), ambient, strength, elevation, cloud };
+    for (const id of ids) moods.set(id, profile);
+  }
+  light(['doors-of-durin','moria'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
+  light(['dol-guldur','gundabad','carn-dum','goblin-town'], 0x8a9e98,0x253945,0xd4dfce,.77,2.58,1.97,.086);
+  light(['caras-galadhon','cerin-amroth','lindon'], 0xffe4b2,0x7189a3,0xffd58d,1.18,4.25,1.83,.21);
+  light(['haven','gondor'], 0xc7dfe4,0x355f8a,0xffe5bd,.96,3.75,2.15,.29);
   const sunset = new THREE.Color(0xffdea8);
   const cold = new THREE.Color(0xc7d6db), ember = new THREE.Color(0x875a48);
   const blue = new THREE.Color(0x38638a), smoke = new THREE.Color(0x30293a);
@@ -401,18 +412,33 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const ash = 1 - THREE.MathUtils.smoothstep(hypot(center.x-677,center.z-297), 110, 226);
       fog.density = 1.32 / max(2.4, 6.5 * range) * (1 - THREE.MathUtils.smoothstep(range, 24, 500));
       fog.color.copy(cold).lerp(ember, ash);
-      air.value.copy(fog.color);
       zenith.value.copy(blue).lerp(smoke, ash);
       const close = 1 - THREE.MathUtils.smoothstep(range, .45, 2.5);
       sky.intensity = lerp(.94 - .14 * close, 1.64, ash);
       sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
       sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
+      const district = districts.get(active);
+      if (district) fog.density *= 1 + close * .68;
+      const mood = moods.get(active) ?? moods.get(district?.kind);
+      cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
+      if (mood) {
+        fog.color.lerp(mood.horizon, close);
+        zenith.value.lerp(mood.upper, close);
+        sun.color.lerp(mood.key, close);
+        sky.intensity = lerp(sky.intensity, mood.ambient, close);
+        sun.intensity = lerp(sun.intensity, mood.strength, close);
+      }
+      air.value.copy(fog.color);
       weight.value = 1 - THREE.MathUtils.smoothstep(range, 2, 12);
       const span = clamp(range * .82, .12, 3.8);
-      sun.shadow.normalBias = clamp(span * .00042, .00005, .00048);
-      sun.shadow.bias = -span * .000012;
+      sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
+      sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
-      sun.position.set(lerp(-4.1, -4.6, ash), 3.75 - 1.36 * close, 2.6 - 2.15 * close).add(center);
+      const azimuth = ((district?.view[2] ?? 0) - 54) * Math.PI / 180;
+      const local = district ? close : 0;
+      sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
+        lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),
+        lerp(2.6 - 2.15 * close, cos(azimuth)*4.5, local)).add(center);
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();
@@ -425,9 +451,11 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     const focus = THREE.MathUtils.smoothstep(orbit.getDistance(), .18, .85);
     const eyeX = lerp(center.x, camera.position.x, 1 - focus);
     const eyeZ = lerp(center.z, camera.position.z, 1 - focus);
-    settlements.update(center.x, center.z, orbit.getDistance(), camera);
+    settlements.update(center.x, center.z, orbit.getDistance(), camera, dt);
+    wildlife.update(camera,dt);
     trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y, camera);
     beacons.update(camera, t.value);
+    reflect(renderer, camera, settlements.harbour(active), orbit.getDistance());
     renderer.render(scene, camera);
     publish(now);
     frameId = requestAnimationFrame(frame);
@@ -456,6 +484,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       labels.replaceChildren();
       beacons.dispose();
       sites.dispose();
+      wildlife.dispose();
       settlements.dispose();
       chartView?.dispose();
       trees.dispose();

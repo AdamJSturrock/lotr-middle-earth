@@ -24,7 +24,7 @@ function shireRise(x,z,village) {
     + ease((-z+50)/60)*(1.3*sin(x*.061+z*.053) + .75*sin(x*.121-z*.062)));
 }
 
-export function shire({ground, registerFloor, point, quad, tree, lathe, box}, village) {
+export function shire({vent,moving,ground, registerFloor, point, quad, tree, lathe, box}, village) {
   const north = village === 'hobbiton';
   let seed = north ? 1846 : 2711;
   const rand = () => ((seed = Math.imul(1664525,seed)+1013904223 >>> 0)/4294967296);
@@ -161,6 +161,7 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
     }
   }
   function chimney(x,z,y,h) {
+    vent(x-.43,y+h+1.36,z);
     box(x,z,y,1.49,1.19,h,0x7c4432);
     for (let k=0;k<8;k++) {
       const u=x+sin(k)*.08;
@@ -292,16 +293,18 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
         beam(u,y+3,z+10.6,u,y+6.3,z+9.1,.18,oak);
       }
     }
-    for (let i=0;i<32;i++) {
-      const a=tau*i/32,b=tau*(i+1)/32;
-      const u=x+3.74*cos(a), h=cy+3.74*sin(a);
-      beam(u,h,cz-1.43,u,h,cz+1.43,.19,0x815337);
-      for (const k of [-1,1]) {
-        const v = cz+1.11*k;
-        beam(u,h,v,x+3.74*cos(b),cy+3.74*sin(b),v,.18,oak);
-        if (i%3===0) beam(x,cy,v,u,h,v,.15,oak);
+    moving('wheel',x,cy,cz,() => {
+      for (let i=0;i<32;i++) {
+        const a=tau*i/32,b=tau*(i+1)/32;
+        const u=x+3.74*cos(a), h=cy+3.74*sin(a);
+        beam(u,h,cz-1.43,u,h,cz+1.43,.19,0x815337);
+        for (const k of [-1,1]) {
+          const v = cz+1.11*k;
+          beam(u,h,v,x+3.74*cos(b),cy+3.74*sin(b),v,.18,oak);
+          if (i%3===0) beam(x,cy,v,u,h,v,.15,oak);
+        }
       }
-    }
+    });
     // Timber cross-braces and a projecting sack hoist over the loft.
     beam(x-.5,y+9.6,z+9,x-.5,y+9.6,z+14,.21,bark);
     beam(x-.5,y+7.4,z+9,x-.5,y+9.6,z+12,.15,oak);

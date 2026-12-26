@@ -163,6 +163,11 @@ export function createSettlementTrees(scene, grown) {
         source.ready.then(grow);
       }
     },
+    remove(parent) {
+      const site = sites.get(parent);
+      if (site?.forest) disposeLocalForest(site.forest);
+      sites.delete(parent);
+    },
     update(camera) {
       if (!library || !camera?.matrixWorldInverse || !scene.visible) return;
       timeU.value = performance.now() * .001;

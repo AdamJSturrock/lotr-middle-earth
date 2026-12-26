@@ -11,7 +11,7 @@ const roofing = [0x514439, 0x614a39, slate, 0x726044, 0x554d41, 0x4b4640, 0x5839
 const scrub = [0x77803e, 0x556c3c, 0x495532, 0x8a743a, 0x597343];
 const sides = [-1,1];
 
-export function bree({ ground, registerFloor, box, point, quad, lathe, tree, copse }) {
+export function bree({ vent, ground, registerFloor, box, point, quad, lathe, tree, copse }) {
   let state = 2028;
   function rand() {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
@@ -222,6 +222,7 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
     roof(w,d,h,rise,cover,inn);
     const u = w*(rand()<.5 ? .24 : -.24), v = d*(rand()-.5)*.66;
     const top = h+rise*.82+.9;
+    if (inn || plots.length%4===0) vent(x+u*cos(angle)+v*sin(angle),base+top+.36,z+v*cos(angle)-u*sin(angle));
     block(u,v,h-.1,.92,1,top-h+.1,flint);
     for (const level of [top-.52,top-.18]) block(u,v,level,1.05,1.16,.14,plank);
     for (const k of sides) block(u,v+k*.22,top-.05,.28,.31,.41,clay);

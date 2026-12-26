@@ -58,6 +58,18 @@ shire('shirebourn', 'Shirebourn', -620, -441, 16, 'The river runs southeast towa
 shire('sarn-ford', 'Sarn Ford', -583, -384, 10, 'Rangers watched the southern crossing of the Brandywine.');
 shire('undertowers', 'Undertowers', -790, -525, 10, 'Elanor and Fastred settled beneath the Tower Hills.');
 
+shire('greenholm', 'Greenholm', -738, -512, 8, 'The road west leaves the Shire for the Far Downs.');
+shire('nobottle', 'Nobottle', -710, -540, 7, 'A lane winds among the hills of the Westfarthing.');
+shire('tighfield', 'Tighfield', -698, -521, 7, 'Ropemakers stretch their lines along a long, level walk.');
+shire('gamwich', 'Gamwich', -689, -504, 7, 'Gardens surround the ancestral home of the Gamgees.');
+shire('tookbank', 'Tookbank', -675, -488, 7, 'The western slopes of Tookland look down on a cluster of hobbit holes.');
+shire('pincup', 'Pincup', -639, -472, 7, 'A wooded lane leads out of the Green Hills towards Longbottom.');
+shire('willowbottom', 'Willowbottom', -608, -454, 7, 'Low meadows stretch towards the Shirebourn.');
+shire('deephallow', 'Deephallow', -586, -442, 7, 'Water flows out of the southern Marish towards the Brandywine.');
+shire('rushey', 'Rushey', -574, -459, 7, 'The road past the farms of the Marish leads north to Stock.');
+shire('standelf', 'Standelf', -553, -461, 7, 'South of Bucklebury the lane runs on towards the end of the High Hay.');
+shire('dwaling', 'Dwaling', -590, -555, 7, 'A farming village stands among the northern fields of the Eastfarthing.');
+
 const west = region('Eriador');
 west('old-forest', 'Old Forest', -538, -478, 21, 'The paths beyond the Hedge turn downhill towards the Withywindle.');
 west('bombadil', 'House of Tom Bombadil', -507, -478, 8, 'Tom and Goldberry live where the forest gives way to the downs.');
@@ -187,10 +199,10 @@ south('ithilien', 'Ithilien', 493, 247, 32, 'Fragrant woods stretch between the 
 south('henneth-annun', 'Henneth Annûn', 484, 243, 10, 'Faramir’s Rangers shelter behind a westward waterfall.', 'Window of the Sunset');
 south('crossroads', 'Cross-roads', 510, 285, 11, 'The north–south road meets the road from Osgiliath to the Morgul vale.', 'Crossroads of the Fallen King');
 south('erech', 'Erech', 36, 176, 14, 'At the Black Stone, the Dead answered the summons of Aragorn.', 'Stone of Erech');
-south('calembel', 'Calembel', 82, 257, 12, 'The road from the Blackroot Vale crosses the Ciril here.');
-south('linhir', 'Linhir', 210, 396, 14, 'The Gilrain and Serni draw together above the sea.');
-south('pelargir', 'Pelargir', 305, 526, 15, 'Gondor’s great river port lies above the mouths of the Anduin.');
-south('harlond', 'The Harlond', 494.7, 302, 9, 'Black ships came upriver to the quays below Minas Tirith.');
+south('calembel', 'Calembel', 80.9833, 257.0173, 12, 'The road from the Blackroot Vale crosses the Ciril here.');
+south('linhir', 'Linhir', 210.0643, 396.0819, 14, 'The Gilrain and Serni draw together above the sea.');
+south('pelargir', 'Pelargir', 305.01325, 526.90612, 15, 'Gondor’s great river port lies above the mouths of the Anduin.');
+south('harlond', 'The Harlond', 495.31571, 301.87751, 9, 'Black ships came upriver to the quays below Minas Tirith.');
 south('anorien', 'Anórien', 414, 239, 31, 'The road to Rohan threads between the beacons and the Anduin.');
 south('druadan-forest', 'Drúadan Forest', 386, 239, 18, 'The Drúedain showed the Riders a hidden way through the woods.');
 south('grey-wood', 'Grey Wood', 431, 254, 14, 'The trees stand below the first of the western beacons.');
@@ -206,13 +218,13 @@ south('sirith', 'Sirith', 318, 329, 16, 'Water from the southern slopes winds th
 south('serni', 'Serni', 251, 307, 18, 'The Serni flows south to the sea by Linhir.');
 south('gilrain', 'Gilrain', 203, 283, 18, 'The river marks the divide between Lebennin and Belfalas.');
 south('belfalas', 'Belfalas', 143, 390, 33, 'A long peninsula separates the great bay from the mouths of Anduin.');
-south('dol-amroth', 'Dol Amroth', 100, 408, 16, 'The princes of Belfalas watched the sea from the western shore.');
-south('edhellond', 'Edhellond', 98, 386, 12, 'Elven ships once sailed west from the mouth of the Morthond.');
+south('dol-amroth', 'Dol Amroth', 99.31279, 407.91925, 16, 'The princes of Belfalas watched the sea from the western shore.');
+south('edhellond', 'Edhellond', 98.7272, 387.3029, 12, 'Elven ships once sailed west from the mouth of the Morthond.');
 south('bay-of-belfalas', 'Bay of Belfalas', 4, 453, 55, 'The great bay opens south beyond the capes of Gondor.');
 south('dor-en-ernil', 'Dor-en-Ernil', 157, 331, 35, 'The Prince’s Land reaches inland from the coast of Belfalas.');
 south('lamedon', 'Lamedon', 97, 236, 29, 'Steep valleys open towards the coast below the White Mountains.');
 south('ringlo', 'Ringló', 144, 254, 16, 'The Ringló leaves the high valleys for the plains of Lamedon.');
-south('ethring', 'Ethring', 145, 258, 12, 'The road east from Calembel crosses the Ringló.');
+south('ethring', 'Ethring', 142.9606, 257.321, 12, 'The road east from Calembel crosses the Ringló.');
 south('ciril', 'Ciril', 99, 333, 18, 'Below Calembel the river turns southeast towards the Ringló.');
 south('blackroot', 'Blackroot', 35, 213, 20, 'The river rises beneath the southern end of the Paths of the Dead.', 'Morthond');
 south('blackroot-vale', 'Blackroot Vale', 29, 197, 23, 'The vale opens south below the Hill of Erech.', 'Morthond Vale');
@@ -259,7 +271,7 @@ mark('firien-wood', 'Firien Wood', 187, 153, 14, 'The last beacon of Gondor stan
 mark('great-west-road', 'Great West Road', 279, 149, 23, 'The road follows the mountain front from Rohan towards Minas Tirith.');
 
 const middle = region('Enedwaith');
-middle('lond-daer', 'Lond Daer', -482, -13, 21, 'Númenórean shipwrights once worked at the mouth of the Greyflood.', 'Vinyalondë');
+middle('lond-daer', 'Lond Daer', -486, -16.995, 21, 'Númenórean shipwrights once worked at the mouth of the Greyflood.', 'Vinyalondë');
 middle('swanfleet', 'Swanfleet', -202, -217, 19, 'The Glanduin spreads into a shallow marsh above Tharbad.', 'Nîn-in-Eilph');
 middle('dunland', 'Dunland', -136, -117, 45, 'The hill country lies west of the southern Misty Mountains.');
 middle('enedwaith', 'Enedwaith', -278, -53, 48, 'The old road crosses the land between the Greyflood and Isen.', 'Enedhwaith');
@@ -267,8 +279,8 @@ middle('enedwaith', 'Enedwaith', -278, -53, 48, 'The old road crosses the land b
 const lindon = region('Lindon');
 lindon('forlindon', 'Forlindon', -993, -708, 40, 'The northern forests of Lindon lie between mountains and sea.');
 lindon('harlindon', 'Harlindon', -951, -431, 32, 'South of the gulf a strip of land survives west of the Blue Mountains.');
-lindon('forlond', 'Forlond', -978, -553, 15, 'Ships sheltered on the northern shore of the gulf.');
-lindon('harlond-lindon', 'Harlond of Lindon', -963, -489, 16, 'The southern haven faces Forlond across the water.');
+lindon('forlond', 'Forlond', -978, -548.9085, 15, 'Ships sheltered on the northern shore of the gulf.');
+lindon('harlond-lindon', 'Harlond of Lindon', -980, -496.908, 16, 'The southern haven faces Forlond across the water.');
 lindon('gulf-of-lune', 'Gulf of Lune', -975, -525, 34, 'A long inlet divides the Blue Mountains at the Grey Havens.', 'Gulf of Lhûn');
 lindon('lhun', 'Lhûn', -829, -610, 28, 'The river turns southwest towards the sea at Mithlond.', 'Lune');
 lindon('little-lhun', 'Little Lhûn', -881, -783, 14, 'A mountain stream descends to join the Lhûn.');
@@ -276,10 +288,10 @@ lindon('belegaer', 'Belegaer', -1104, -493, 52, 'Ships leaving the Havens sail w
 
 const beyond = region('Rhûn');
 beyond('rhun', 'Rhûn', 995, -177, 53, 'The lands of the east extend far beyond the inland sea.', 'Eastlands');
-beyond('dorwinion', 'Dorwinion', 788, -258, 34, 'Wine from this country travelled upriver to the Woodland Realm.');
+beyond('dorwinion', 'Dorwinion', 794.9427, -258, 34, 'Wine from this country travelled upriver to the Woodland Realm.');
 
 const southlands = region('Harad');
 southlands('harnen', 'Harnen', 483, 604, 24, 'The river marks the southern boundary of Harondor.');
 southlands('near-harad', 'Near Harad', 506, 683, 47, 'The road south leaves the Harnen for the dry interior.');
 southlands('far-harad', 'Far Harad', 534, 1144, 58, 'The lands south of Umbar stretch beyond the charted coasts.');
-southlands('haven-of-umbar', 'Haven of Umbar', 129, 897, 24, 'A narrow entrance shelters the Corsairs’ anchorage.');
+southlands('haven-of-umbar', 'Haven of Umbar', 129, 900.0034, 24, 'A narrow entrance shelters the Corsairs’ anchorage.');

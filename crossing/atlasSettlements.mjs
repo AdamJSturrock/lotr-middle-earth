@@ -1,7 +1,15 @@
+import { createVapour } from './atlasVapour.mjs';
 // Atlas miniatures. Work in metres relative to each pin to retain details
 // such as timber frames hundreds of kilometres from the world origin.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
-import { places, extraPlaces } from './atlasPlaces.mjs';
+import { sites, districts } from './atlasDistricts.mjs';
+import { elven } from './atlasElven.mjs';
+import { dwarven } from './atlasDwarven.mjs';
+import { gondor } from './atlasGondor.mjs';
+import { haven } from './atlasHavens.mjs';
+import { stronghold } from './atlasStrongholds.mjs';
+import { hamlet } from './atlasHamlets.mjs';
+import { createVillagers } from './atlasVillagers.mjs';
 import { sample } from './atlasTerrain.mjs';
 
 import { shire } from './atlasShire.mjs';
@@ -35,6 +43,7 @@ function shelter(vertices, colors, trees) {
   const nearby = [-768, -1, 1, 768, -767, 767, -769, 769];
   for (let i=0; i<vertices.length; i+=3) {
     const k = texel(vertices[i]*1000,vertices[i+2]*1000);
+    if (k < 8*769 || k >= height.length-8*769) continue;
     const y = vertices[i+1]*1000 + .4;
     let occlusion = 0;
     for (const d of nearby) {
@@ -51,7 +60,15 @@ function shelter(vertices, colors, trees) {
 function miniature(site, build, material, units, terrain) {
   let floorAt;
   const registerFloor = fn => { floorAt = fn; };
-  const trees = [];
+  const trees = [], vents = [], motion = [];
+  function vent(x,y,z) { vents.push([x,y,z]); }
+  // Preserve the original local vertices for each articulated part. Small
+  // contiguous update ranges leave the rest of the town on the GPU.
+  function moving(type,x,y,z,build) {
+    const start = vertices.length;
+    build();
+    motion.push({type,x:x/1000,y:y/1000,z:z/1000,start,rest:new Float32Array(vertices.slice(start))});
+  }
   const vertices = [], colors = [], index = [], tint = new THREE.Color(), surface = {};
   // The atlas measures kilometres. Free flight compresses the distances
   // between towns but keeps doorways and bridges at human scale.
@@ -59,7 +76,9 @@ function miniature(site, build, material, units, terrain) {
   const cx = site.x * units, cz = site.z * units;
   const base = terrain(cx, cz, surface).y;
   const ground = (x, z) => (terrain(cx + x * metre, cz + z * metre, surface).y - base) / metre;
-  const point = (x, y, z, color, light = 1) => {
+  const natural = [];
+  const point = (x, y, z, color, light = 1, rock = false) => {
+    natural.push(rock ? 1 : 0);
     tint.setHex(color).multiplyScalar(light).toArray(colors, colors.length);
     return vertices.push(x / 1000, y / 1000, z / 1000) / 3 - 1;
   };
@@ -115,10 +134,11 @@ function miniature(site, build, material, units, terrain) {
       tree(u,v,h,shade,y);
     }
   }
-  build({ground, box, lathe, tree, point, quad, copse, units, registerFloor}, site.id);
+  build({vent, moving, ground, box, lathe, tree, point, quad, copse, units, registerFloor}, site.id);
   shelter(vertices, colors, trees);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('natural', new THREE.Float32BufferAttribute(natural, 1));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
@@ -127,35 +147,86 @@ function miniature(site, build, material, units, terrain) {
   mesh.position.set(cx,base,cz);
   mesh.scale.setScalar(1000 * metre);
   mesh.castShadow = mesh.receiveShadow = true;
-  return {mesh, trees, floorAt};
+  const pos = geometry.attributes.position;
+  if (motion.length) pos.setUsage(THREE.DynamicDrawUsage);
+  function animate(t) {
+    if (!motion.length) return;
+    pos.clearUpdateRanges();
+    for (const {type,x,y,z,start,rest} of motion) {
+      const boat = type === 'boat', phase = t*1.47 + x*144 + z*41;
+      const angle = boat ? .016*sin(phase) : t*(type==='wheel' ? -.31 : .64);
+      const c = cos(angle), s = sin(angle), swell = boat ? .00013*sin(phase*.85) : 0;
+      for (let i=0;i<rest.length;i+=3) {
+        const dx=rest[i]-x, dy=rest[i+1]-y;
+        pos.array[start+i] = x+c*dx-s*dy;
+        pos.array[start+i+1] = y+s*dx+c*dy+swell;
+      }
+      pos.addUpdateRange(start,rest.length);
+    }
+    pos.needsUpdate = true;
+  }
+  const vessel = motion.find(part => part.type === 'boat');
+  const waterline = vessel && base + vessel.y * mesh.scale.y;
+  return {id:site.id, mesh, trees, floorAt, vents, animate, waterline};
 }
 
-const builders = { hobbiton: shire, bywater: shire, bree, rivendell, dale, esgaroth: lakeTown };
-const sites = [...places, ...extraPlaces].filter(site => Object.hasOwn(builders,site.id));
+const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet };
 
 export function createSettlements(scene, units = 1, terrain = sample, grown) {
   const loaded = new Map();
   const forest = createSettlementTrees(scene, grown);
   const metre = units === 1 ? .001 : 1;
-  let material;
+  const residents = typeof document === 'undefined' ? null : createVillagers(scene, units);
+  const vapour = residents && createVapour(scene,units,terrain);
+  const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const visibleSites = [];
+  const clock = THREE.TSL.uniform(0);
+  let material, frame = 0;
   return {
-    update(x,z,range,camera) {
+    update(x,z,range,camera,dt=0) {
+      frame++;
+      if (dt>0 && !reduce?.matches) clock.value += Math.min(dt,.1);
+      visibleSites.length = 0;
       for (const site of sites) {
         const distance = hypot(x - site.x * units, z - site.z * units);
-        const visible = units === 1 ? range < 8 && distance < .35 + 1.8*range
-          : distance < 4000 && range < 3400;
+        const {kind} = districts.get(site.id);
+        const small = kind === 'hamlet';
+        const visible = units === 1 ? range < (small ? 2 : 6) && distance < .35 + 1.8*range
+          : distance < (small ? 1350 : 3200) && range < (small ? 1200 : 3000);
         let town = loaded.get(site);
         if (visible && !town) {
-          material ??= createTownMaterial();
-          town = miniature(site, builders[site.id], material, units, terrain);
+          material ??= createTownMaterial(clock);
+          town = miniature(site, builders[kind], material, units, terrain);
           loaded.set(site,town);
           scene.add(town.mesh);
           if (typeof document !== 'undefined') forest.plant(town.mesh, town.trees);
           town.trees = null;
         }
-        if (town) town.mesh.visible = visible;
+        if (!town) continue;
+        town.mesh.visible = visible;
+        if (visible) {
+          if (dt>0 && !reduce?.matches && range < (units===1 ? 1.5 : 1500)) town.animate(clock.value);
+          visibleSites.push(town);
+          town.lastSeen = frame;
+        }
+      }
+      // Keep recent stops for the return journey. Never evict a visible neighbour.
+      if (loaded.size > 7) {
+        const stale = [...loaded].filter(([,t]) => !t.mesh.visible).sort((a,b) => a[1].lastSeen-b[1].lastSeen);
+        for (const [site,town] of stale) {
+          if (loaded.size <= 7) break;
+          forest.remove(town.mesh);
+          town.mesh.removeFromParent();
+          town.mesh.geometry.dispose();
+          loaded.delete(site);
+        }
       }
       forest.update(camera);
+      residents?.update(camera,dt,visibleSites);
+      vapour?.update(camera,dt,visibleSites);
+    },
+    harbour(id) {
+      return visibleSites.find(site => site.id === id && Number.isFinite(site.waterline));
     },
     floor(x,z) {
       for (const {mesh,floorAt} of loaded.values()) {
@@ -168,6 +239,8 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
       return -Infinity;
     },
     dispose() {
+      vapour?.dispose();
+      residents?.dispose();
       forest.dispose();
       for (const {mesh} of loaded.values()) {
         mesh.removeFromParent();

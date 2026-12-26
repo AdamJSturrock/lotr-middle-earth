@@ -1,5 +1,6 @@
 // The atlas and the full-scale world share these meshes. Keep the finish in
 // local metres, independent of map compression or the camera's world offset.
+import { crossingAssetUrl } from './crossingAssets.mjs';
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
 const { abs, floor, max, min, sin } = Math;
@@ -65,7 +66,7 @@ function buildFinishes() {
   return data;
 }
 
-export function createTownMaterial() {
+export function createTownMaterial(clock) {
   const material = new THREE.MeshStandardNodeMaterial({ flatShading: true, side: THREE.DoubleSide });
   const map = new THREE.DataTexture(buildFinishes(), 256, 256);
   map.name = 'Stone, slate, oak and render';
@@ -103,6 +104,9 @@ export function createTownMaterial() {
     return delta.dot(delta);
   }).reduce((a,b) => a.min(b));
   const windows = varying(smoothstep(.000001, .000009, difference).oneMinus().mul(smoothstep(.22,.4,c.r)));
+  // Moonlit inlay on the western gate, independent of shadow and rock tint.
+  const inlay = new THREE.Color(0xe2fcff);
+  const ithildin = varying(near(inlay.g/inlay.r, inlay.b/inlay.r, .001));
   const stone = near(.821,.61,.077).max(near(.74,.45,.081).mul(.84));
   const red = smoothstep(.24,.37,hue.x).oneMinus();
   const timber = smoothstep(.68,.79,hue.x).oneMinus().mul(smoothstep(.12,.26,hue.y))
@@ -117,7 +121,23 @@ export function createTownMaterial() {
 
   const grain = mix(plaster.mul(.59), relief.b.sub(.61).mul(1.47), timber);
   const course = mix(grain, relief.r.sub(.60).mul(1.58), stone.max(red));
-  const finish = mix(course, relief.g.sub(.63).mul(1.52), roof);
+  // Natural cliffs and masonry can have identical colours. Explicitly
+  // tag exposed rock so the mortar and roof courses stop at its edge.
+  const natural = attribute('natural', 'float');
+  const built = mix(course, relief.g.sub(.63).mul(1.52), roof);
+  let erosion = plaster;
+  if (typeof document !== 'undefined') {
+    const rock = new THREE.TextureLoader().load(crossingAssetUrl('textures/alpine_rock_albedo.webp'));
+    rock.colorSpace = THREE.SRGBColorSpace;
+    rock.wrapS = rock.wrapT = THREE.MirroredRepeatWrapping;
+    rock.anisotropy = 4;
+    material.addEventListener('dispose', () => rock.dispose());
+    const bed = p.mul(vec3(.044,.071,.044)).add(weather.mul(.047));
+    const grain = texture(rock,bed.zy).g.mul(w.x).add(texture(rock,bed.xz).g.mul(w.y))
+      .add(texture(rock,bed.xy).g.mul(w.z));
+    erosion = grain.div(.056).max(.01).sqrt().sub(1).mul(.75).add(plaster.mul(.51)).clamp(-.54,.48);
+  }
+  const finish = mix(built, erosion, natural);
   const patina = weather.mul(.87).add(finish).add(1).clamp(.34,1.57);
   // Deepen the baked contact gradient around plinths and timber footings.
   // Relative vertex shade works on the sloping streets as well as flat sites.
@@ -139,7 +159,13 @@ export function createTownMaterial() {
   const lead = smoothstep(.40,.49,edge(span.add(rise)).max(edge(span.sub(rise))))
     .mul(smoothstep(.022,.14,pixel).oneMinus());
   const light = windows.mul(lead.mul(-.88).add(1));
-  material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1));
+  // Independent rhythms for candlelit rooms and lanterns. Use the same
+  // motion clock as the waterwheels so reduced motion holds a steady glow.
+  const phase = p.x.mul(.53).add(p.z.mul(.71)).add(p.y.mul(.22));
+  const flame = clock.mul(5.1).add(phase).sin().mul(.09)
+    .add(clock.mul(11.3).sub(phase).sin().mul(.045)).add(1);
+  material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1)).mul(flame)
+    .add(vec3(.67,1.19,1.7).mul(ithildin));
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   material.roughnessNode = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);
@@ -154,7 +180,8 @@ export function createTownMaterial() {
   // hard edges at the eaves even where both faces share a vertex.
   const groundNormal = varying(transformNormalByViewMatrix(attribute('normal', 'vec3'), cameraViewMatrix));
   const turf = canopy.mul(smoothstep(.46, .82, face.y));
-  const baseNormal = mix(normalViewGeometry, groundNormal, turf);
+  const facing = groundNormal.dot(normalViewGeometry).lessThan(0).select(groundNormal.negate(), groundNormal);
+  const baseNormal = mix(normalViewGeometry, facing, turf.max(natural.mul(.56)));
   material.normalNode = baseNormal.sub(slope.mul(strength)).normalize();
   return material;
 }

@@ -1,6 +1,6 @@
 // Esgaroth, in metres above Long Lake. Every ward sits on piles, with a
 // clear waterway between the lake gate and the basin at the Master's hall.
-export function lakeTown({ point, quad, box, lathe, registerFloor }) {
+export function lakeTown({ moving, point, quad, box, lathe, registerFloor }) {
   const { sin, cos, PI, hypot, ceil } = Math;
   const oak = 0x594336, pitch = 0x352b26, ash = 0x877465, iron = 0x323338;
   const brass = 0xe8b96a, rust = 0x995331, red = 0xa23924, linen = 0xd0ba96;
@@ -261,15 +261,17 @@ export function lakeTown({ point, quad, box, lathe, registerFloor }) {
     }
     // Canvas vanes taper towards the axle and carry narrow cross slats.
     block(0,h-3,3,.8,.86,8.6,iron);
-    for (let k=0;k<4;k++) {
-      const a = k*PI/2+.49+x*.013;
-      const blade = (r,b,v=7.28) => [r*sin(a)+b*cos(a),h-2.5+r*cos(a)-b*sin(a),v];
-      spar(blade(0,0),blade(10,0),.27,oak);
-      for (let i=0;i<8;i++) {
-        const r = i*.86+3;
-        face(blade(r,.05),blade(r+.81,.05),blade(r+.81,1.63,7.75),blade(r,1.63,7.75),linen,.72+.22*rand());
+    moving('mill',x,deck+h-2.5,z+7.28,() => {
+      for (let k=0;k<4;k++) {
+        const a = k*PI/2+.49+x*.013;
+        const blade = (r,b,v=7.28) => [r*sin(a)+b*cos(a),h-2.5+r*cos(a)-b*sin(a),v];
+        spar(blade(0,0),blade(10,0),.27,oak);
+        for (let i=0;i<8;i++) {
+          const r = i*.86+3;
+          face(blade(r,.05),blade(r+.81,.05),blade(r+.81,1.63,7.75),blade(r,1.63,7.75),linen,.72+.22*rand());
+        }
       }
-    }
+    });
   }
 
   function hoist(x,z,angle) {
@@ -430,7 +432,7 @@ export function lakeTown({ point, quad, box, lathe, registerFloor }) {
     [-189,81,-.75,1.04,0x4e6e71],[184,101,.46,1.12,linen],[203,-42,.23,.84,rust],
     [4.3,22,.11,.55],[-2.7,44,-.07,.63],[1.38,118,.19,.53],[-5,81,-.05,.61],
     [-37,158,.14,.65],[55,167,-.18,.55],[-73,160,.28,.43],
-  ]) barge(...spec);
+  ]) moving('boat',spec[0],0,spec[1],() => barge(...spec));
 
   registerFloor?.((x,z) => {
     let y = 0;

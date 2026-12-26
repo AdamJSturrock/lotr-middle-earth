@@ -1,3 +1,5 @@
+import { districts } from './atlasDistricts.mjs';
+import { createWildlife } from './atlasWildlife.mjs';
 // Unified HD Middle-earth World Scene Layer for public/crossing/muster.mjs (Three.js WebGPU / TSL)
 //
 // Mounts directly inside muster.mjs's single Three.js WebGPU scene:
@@ -2312,6 +2314,7 @@ export function createUnifiedMiddleEarth({
 
   // --- 3. Streamed Regional Woodlands ---
   const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth, grown);
+  const wildlife = createWildlife(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth, settlements.floor);
   const woodlands = createRegionalWoodlands({
     grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock, renderer,
     parent: worldGroup,
@@ -2360,7 +2363,14 @@ export function createUnifiedMiddleEarth({
     const wz = place.z;
     const wy = Number.isFinite(place.y) ? place.y : sampleGroundY(wx, wz);
 
-    const approach = villageApproaches[place.id];
+    let approach = villageApproaches[place.id];
+    const view = districts.get(place.id)?.view;
+    if (!approach && view) {
+      const [radius,pitch,yaw,lift] = view;
+      const angle = yaw * PI/180, rise = pitch * PI/180;
+      const run = radius*950*mCos(rise);
+      approach = [run*mSin(angle),lift*1000+radius*950*mSin(rise),run*mCos(angle),lift*1000];
+    }
     if (approach) {
       const [dx, dy, dz, lift] = approach;
       return {
@@ -2608,7 +2618,8 @@ export function createUnifiedMiddleEarth({
     worldGroup.visible = true;
     requestTerrainStream(cx, cz, altitudeM);
     updateLandmarks(cx, cy, cz);
-    settlements.update(cx, cz, altitudeM, camera);
+    settlements.update(cx, cz, altitudeM, camera, dt);
+    wildlife.update(camera,dt);
     woodlands.update(camera, screenHeight);
     beacons.update(camera, clock.value);
 
@@ -2647,6 +2658,7 @@ export function createUnifiedMiddleEarth({
       worker = null;
     }
     beacons.dispose();
+    wildlife.dispose();
     settlements.dispose();
     woodlands.dispose();
     for (const entry of landmarkState.values()) {

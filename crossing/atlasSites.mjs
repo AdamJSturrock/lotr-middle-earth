@@ -3,6 +3,7 @@ import { THREE, GLTFLoader } from '../vendor/crossing-cf7c979f.mjs';
 import { MeshoptDecoder } from '../vendor/crossing-loaders-d410a21c.mjs';
 import { crossingAssetUrl } from './crossingAssets.mjs';
 import { dressBasin } from './atlasBasin.mjs';
+import { forgeSmoke } from './atlasVapour.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
 
 function stone(hex) {
@@ -42,7 +43,7 @@ async function basin(signal) {
     guard.setMatrixAt(i-1, matrix.makeTranslation(.582 * Math.sin(a), .023, .582 * Math.cos(a)));
   }
   root.add(parapet, guard);
-  dressBasin(root);
+  root.userData.vents = dressBasin(root);
   return root;
 }
 
@@ -76,6 +77,7 @@ export function createSites(scene, time, signal, reportError) {
       root.rotation.y = turn;
       root.position.set(x, y, z);
       root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+      if (asset === 'orthanc') root.add(forgeSmoke(root.userData.vents, time));
       if (asset === 'barad') {
         const eye = createTowerEye(time);
         eye.position.copy(socket);

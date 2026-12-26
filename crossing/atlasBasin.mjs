@@ -1,4 +1,4 @@
-// Static atlas miniature. The muster and cavern coordinates are in metres.
+// Atlas miniature. The muster and cavern coordinates are in metres.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 import { formationAnchor, MARCH_SPEED, packFormation } from './musterFormation.mjs';
 import { CAVERN_PITS, computeSpoilHeapFootprints, pitParamToWorldJS } from './isengardCaverns.mjs';
@@ -12,23 +12,29 @@ function muster() {
     filmCompact: true, fullCircle: false }, 12.5 * MARCH_SPEED);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute([
-    -.43, 0, .34, .43, 0, .34, .43, 0, -.34, -.43, 0, -.34, 0, 2.15, -.08,
+    -.27,0,.16, .27,0,.16, .27,0,-.16, -.27,0,-.16,
+    -.38,1.5,.2, .38,1.5,.2, .38,1.5,-.2, -.38,1.5,-.2, 0,2.01,-.08,
   ], 3));
-  geo.setIndex([0,1,4, 1,2,4, 2,3,4, 3,0,4]);
+  geo.setIndex([0,1,4, 4,1,5, 1,2,5, 5,2,6, 2,3,6, 6,3,7, 3,0,7, 7,0,4,
+    4,5,8, 5,6,8, 6,7,8, 7,4,8]);
   geo.scale(KM, KM, KM);
   geo.computeVertexNormals();
-  const ranks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0x171619 }), count);
+  const ranks = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ flatShading:true }), count);
   const matrix = new THREE.Matrix4();
+  const steel = new THREE.Color();
   for (let i = 0; i < count; i++) {
     const { x, z } = formationAnchor(layout, i);
-    ranks.setMatrixAt(i, matrix.makeTranslation(x * KM, 0, z * KM));
+    const variation = Math.sin(i*73.7);
+    ranks.setColorAt(i,steel.setHex(i%7 === 0 ? 0x80797a : 0x3f3a3b).multiplyScalar(1+.34*variation));
+    matrix.makeScale(1,1+.073*variation,1);
+    ranks.setMatrixAt(i, matrix.setPosition(x * KM, 0, z * KM));
   }
   // The compact layout fits this envelope. Avoid traversing every matrix for culling.
   ranks.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, .19), .23);
   return ranks;
 }
 
-function ironworks() {
+function ironworks(vents) {
   // Loft coloured contours into a single opaque mesh, including the road surfaces.
   const xyz = [], rgb = [], indices = [];
   const tint = new THREE.Color();
@@ -58,6 +64,24 @@ function ironworks() {
   }
   function lid(q) {
     indices.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+  }
+
+  // Standards and signal fires are visible above the ranks at atlas scale.
+  for (let row=0; row<6; row++) for (let file=-3; file<=3; file++) {
+    const x=file*42+4*Math.sin(row+file), z=49+row*53;
+    const h=8+1.4*Math.cos(row+file);
+    join(circle(x,z,.28,0,0x201e1e,4),circle(x,z,.17,h,0x4b4343,4));
+    if ((row+file)%2) {
+      const low=circle(x,z,.67,h,0xcf4d0a,6);
+      cap(low,point(x+.39,h+1.87,z,0xffcd62,3));
+    } else {
+      const flag=(u,v)=>point(x+u,h+v,z+Math.sin(u*1.24)*.53,0x842f24,.9+.29*Math.cos(u*1.24));
+      for(let k=0;k<5;k++) {
+        const a=flag(k,-.2), b=flag(k,-3.4+k*.22);
+        const c=flag(k+1,-.2), d=flag(k+1,-3.4+(k+1)*.22);
+        indices.push(a,b,c,c,b,d);
+      }
+    }
   }
 
   // The southern road meets the rear ranks. Its two neighbours resume at
@@ -111,6 +135,7 @@ function ironworks() {
     if (seed % 3 === 0) return;
     const sx = x + 13*Math.cos(a), sz = z - 13*Math.sin(a);
     const top = h + 13 + seed % 15;
+    vents.push([sx, top, sz]);
     const neck = circle(sx, sz, 3.3, top-3, 0x302b29);
     const rim = circle(sx, sz, 4.6, top, 0x59493c);
     join(circle(sx, sz, 7, 0, 0x564438), neck);
@@ -138,5 +163,7 @@ function ironworks() {
 }
 
 export function dressBasin(root) {
-  root.add(ironworks(), muster());
+  const vents = [];
+  root.add(ironworks(vents), muster());
+  return vents;
 }

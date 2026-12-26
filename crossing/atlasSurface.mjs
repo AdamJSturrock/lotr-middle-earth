@@ -3,7 +3,7 @@ import { crossingAssetUrl } from './crossingAssets.mjs';
 
 const {
   Fn, If, attribute, cameraViewMatrix, float, mix, mx_noise_float, normalViewGeometry,
-  normalWorldGeometry, positionView, positionWorld, smoothstep, struct, texture,
+  normalWorldGeometry, positionView, positionWorld, screenUV, smoothstep, struct, texture,
   transformNormalByViewMatrix, uniform, vec2, vec3,
 } = THREE.TSL;
 
@@ -30,13 +30,61 @@ function ripples(p, time, footprint, bend) {
     const fade = smoothstep(wavelength * .13, wavelength * .45, footprint).oneMinus();
     return direction.mul(angle.cos().mul(fade));
   };
-  const swell = wave(.42, .91, .022, 1.45, bend.mul(4));
-  const chop = wave(-.64, .77, .0073, 2.7, swell.y.mul(1.6).add(bend.mul(7)));
-  return swell.mul(.045).add(chop.mul(.067))
-    .add(wave(.19, .98, .0026, 4.1, chop.x.mul(2)).mul(.052));
+  const swell = wave(.42, .91, .014, 1.45, bend.mul(6));
+  const chop = wave(-.64, .77, .0057, 2.7, swell.y.mul(1.6).add(bend.mul(7)));
+  const lapping = wave(.96, -.28, .0037, 3.17, bend.mul(12).add(swell.x.mul(3.1)));
+  return swell.mul(.023).add(chop.mul(.031)).add(lapping.mul(.042))
+    .add(wave(.19, .98, .0026, 4.1, chop.x.mul(2).add(lapping.x.mul(1.8))).mul(.034));
+}
+
+// Only mirror the local architecture and ships. Share their geometry,
+// including moving hulls, with one unlit draw at reduced resolution.
+function harbourMirror() {
+  const target = new THREE.RenderTarget(640, 400);
+  const scene = new THREE.Scene();
+  const level = uniform(0), amount = uniform(0);
+  const material = new THREE.MeshBasicNodeMaterial({vertexColors:true, side:THREE.DoubleSide});
+  material.maskNode = positionWorld.y.lessThanEqual(level);
+  const empty = new THREE.BufferGeometry();
+  const mirror = new THREE.Mesh(empty, material);
+  mirror.scale.y = -1;
+  scene.add(mirror);
+  const clear = new THREE.Color();
+  return {
+    target, amount,
+    update(renderer, camera, harbour, range) {
+      amount.value = harbour ? 1 - THREE.MathUtils.smoothstep(range,.52,1.05) : 0;
+      if (!amount.value) {
+        mirror.geometry = empty;
+        return;
+      }
+      const {mesh, waterline} = harbour;
+      mirror.geometry = mesh.geometry;
+      mirror.position.copy(mesh.position);
+      mirror.position.y = 2*waterline - mesh.position.y;
+      level.value = waterline;
+      const previous = renderer.getRenderTarget();
+      const alpha = renderer.getClearAlpha();
+      renderer.getClearColor(clear);
+      try {
+        renderer.setRenderTarget(target);
+        renderer.setClearColor(0,0);
+        renderer.render(scene,camera);
+      } finally {
+        renderer.setRenderTarget(previous);
+        renderer.setClearColor(clear,alpha);
+      }
+    },
+    dispose() {
+      empty.dispose();
+      material.dispose();
+      target.dispose();
+    },
+  };
 }
 
 export function makeSurface(time) {
+  const mirror = harbourMirror();
   const loader = new THREE.TextureLoader();
   function tile(path) {
     const map = loader.load(crossingAssetUrl(path));
@@ -52,6 +100,7 @@ export function makeSurface(time) {
   const obsidian = tile('textures/obsidian_stone_albedo.webp');
   const material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .89 });
   material.addEventListener('dispose', () => {
+    mirror.dispose();
     ground.dispose();
     alpine.dispose();
     obsidian.dispose();
@@ -102,9 +151,13 @@ export function makeSurface(time) {
       const landRough = mix(mix(.93, .81, rock).sub(ash.mul(.13)), .86, cover.b)
         .add(land.g.oneMinus().mul(.13)).clamp(.53, .98);
 
-      const slope = ripples(p.xz, time, footprint, patch);
+      const drift = mx_noise_float(domain.mul(39).add(time.mul(.12)))
+        .mul(smoothstep(.006, .024, footprint).oneMinus());
+      const wind = mx_noise_float(domain.mul(129).sub(time.mul(.31)))
+        .mul(smoothstep(.001, .006, footprint).oneMinus());
+      const slope = ripples(p.xz, time, footprint, patch.add(drift).add(wind.mul(.55)));
       const sheen = slope.y.mul(1.45).add(slope.x.mul(.75));
-      const lake = vec3(1).add(sheen).add(broad.mul(.09));
+      const lake = vec3(.62,.78,.85).add(sheen.mul(.61)).add(broad.mul(.15));
       const tint = mix(land, lake, water);
       const rough = mix(landRough, sheen.mul(.24).add(.29), water);
       result.get('tint').assign(mix(vec3(1), tint, weight));
@@ -122,6 +175,15 @@ export function makeSurface(time) {
       const fresnel = facing.oneMinus().pow(5).mul(.72).add(.023);
       const sky = vec3(.42,.57,.72).mul(fresnel).mul(water).mul(weight);
       result.get('reflection').assign(sky);
+      If(mirror.amount.greaterThan(0), () => {
+        const uv = screenUV.add(slope.mul(vec2(.12, .32)));
+        const image = texture(mirror.target.texture, uv);
+        const visibility = water.mul(mirror.amount).mul(fresnel.mul(.42).add(.4));
+        const opacity = image.a.mul(visibility);
+        result.get('tint').mulAssign(opacity.oneMinus());
+        result.get('reflection').assign(sky.mul(opacity.oneMinus())
+          .add(image.rgb.mul(vec3(.45,.54,.59)).mul(visibility)));
+      });
       const localNormal = mix(normalViewGeometry.sub(relief), waveNormal, water);
       result.get('direction').assign(mix(normalViewGeometry, localNormal, weight).normalize());
     });
@@ -134,5 +196,5 @@ export function makeSurface(time) {
   const surface = new THREE.Mesh(new THREE.BufferGeometry(), material);
   surface.visible = false;
   surface.receiveShadow = true;
-  return { surface, weight };
+  return { surface, weight, reflect:mirror.update };
 }
