@@ -414,7 +414,7 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
   // Long shoulders continue past the rocky outcrops into wooded scree.
   // Irregular gullies descend from a single folded ridge behind the falls.
   const shoulder = (u,t)=>{
-    const a = (u-.5)*PI, x = 302*sin(a)*(1-.28*t);
+    const a = (u-.5)*PI, x = 297*sin(a)*(1-.28*t);
     const z = -240*cos(a)+t*93+6*sin(19*a);
     const crest = (.65+.14*cos(7*a)+.095*sin(17*a)+.05*cos(33*a));
     const height = 168*max(0,cos(a))**.43*crest;

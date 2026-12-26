@@ -210,7 +210,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     ...viewpoints,
     // Look up the Water, over the inn roofs and along the river quays.
     // Keep the far edge of the town above the foreground roof ridges.
-    hobbiton: [.155, 5, 14, .014],
+    hobbiton: [.17, 5, 9, .014],
     bywater: [.145, 5, -13, .009],
     bree: [.161, 8, -23, .009],
     esgaroth: [.315, 6, 17, .011],
@@ -412,7 +412,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.normalBias = clamp(span * .00042, .00005, .00048);
       sun.shadow.bias = -span * .000012;
       sun.target.position.copy(center);
-      sun.position.set(lerp(-4.1, -4.6, ash), 3.75 - 1.36 * close, 2.6 - 3.5 * close).add(center);
+      sun.position.set(lerp(-4.1, -4.6, ash), 3.75 - 1.36 * close, 2.6 - 2.15 * close).add(center);
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();

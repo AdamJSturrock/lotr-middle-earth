@@ -20,6 +20,8 @@ Press **J** to pick a journey. Use **Space** to play or pause, choose a stop by 
 
 Distances follow the routes in atlas kilometres. Cross-country stretches are interpretations, and underground passages are shown on the surface. The place index includes regions, rivers, ruins and other geographical features. For close views of settlements, try [Hobbiton](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=hobbiton), Bywater, Bree, [Rivendell](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=rivendell), Dale and [Esgaroth](https://adamjsturrock.github.io/lotr-middle-earth/atlas/?place=esgaroth).
 
+[See the film, series and game references and compare settlement dimensions.](docs/SETTLEMENTS.md)
+
 ## Highlights
 
 - **Unified HD Middle-earth World**: HD Isengard sits at world origin `(0, 0, 0)` inside the full continental landscape — no separate map split. Web Worker concentric clipmap terrain streaming (`25–160 km` live Render Distance slider) with automatic HD Isengard GPU army culling beyond `6.2 km` (`60 FPS` in Gondor & Mordor).

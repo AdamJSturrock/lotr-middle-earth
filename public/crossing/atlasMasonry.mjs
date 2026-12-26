@@ -3,7 +3,7 @@
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
 const { abs, floor, max, min, sin } = Math;
-const { attribute, mix, normalViewGeometry, normalWorldGeometry, positionLocal,
+const { attribute, cameraViewMatrix, transformNormalByViewMatrix, mix, normalViewGeometry, normalWorldGeometry, positionLocal,
   positionView, smoothstep, texture, varying, vec2, vec3 } = THREE.TSL;
 
 function ramp(a, b, x) {
@@ -150,6 +150,11 @@ export function createTownMaterial() {
   const slope = positionView.dFdx().mul(bump.dFdx()).add(positionView.dFdy().mul(bump.dFdy()))
     .div(positionView.fwidth().length().max(.000001));
   const strength = smoothstep(.045,.37,pixel).oneMinus().mul(windows.oneMinus());
-  material.normalNode = normalViewGeometry.sub(slope.mul(strength)).normalize();
+  // The grass grids share vertices between adjacent slopes. Buildings need
+  // hard edges at the eaves even where both faces share a vertex.
+  const groundNormal = varying(transformNormalByViewMatrix(attribute('normal', 'vec3'), cameraViewMatrix));
+  const turf = canopy.mul(smoothstep(.46, .82, face.y));
+  const baseNormal = mix(normalViewGeometry, groundNormal, turf);
+  material.normalNode = baseNormal.sub(slope.mul(strength)).normalize();
   return material;
 }
