@@ -80,7 +80,7 @@ export async function treeMaps(loader, base, set) {
 export const classicTrees = () => typeof document === 'undefined'
   || new URLSearchParams(globalThis.location?.search).get('trees') === 'classic';
 
-export async function loadGrownTrees() {
+export async function loadGrownTrees({ signal } = {}) {
   const base = new URL('./forest-trees/', import.meta.url), loader = new THREE.TextureLoader();
   const species = {}, kinds = {}, clumps = {};
   let beard;
@@ -95,7 +95,7 @@ export async function loadGrownTrees() {
     }),
     ...Object.entries(grownTreeFiles.kinds).map(async ([kind, variants]) => {
       kinds[kind] = await Promise.all(variants.map(async v => {
-        const [response, sheet] = await Promise.all([fetch(new URL(v.file, base)), loader.loadAsync(new URL(v.views.file, base).href)]);
+        const [response, sheet] = await Promise.all([fetch(new URL(v.file, base), { signal }), loader.loadAsync(new URL(v.views.file, base).href)]);
         if (!response.ok) throw Error('Could not read ' + v.file);
         const buffer = await inflate(response);
         sheet.colorSpace = THREE.SRGBColorSpace;
@@ -305,7 +305,7 @@ function beardMaterial(map, env) {
 // ---------------------------------------------------------------------------
 const HYSTERESIS = .12;
 
-export function buildGrownForest(library, speciesList, { haze, timeU, gustStrengthU, sunU, cShad = float(1), shadows = false, materials = {} }) {
+export function buildGrownForest(library, speciesList, { haze, timeU, gustStrengthU, sunU, cShad = float(1), shadows = false, materials = {}, cardEye }) {
   const root = new THREE.Group();
   root.name = 'GrownTrees';
   const env = { clock: timeU, gust: gustStrengthU, sun: sunU, shade: cShad, haze, shadows };
@@ -363,7 +363,7 @@ export function buildGrownForest(library, speciesList, { haze, timeU, gustStreng
         return bucket;
       });
       for (const horizon of [false, true]) {
-        const card = forestCardBatch(root, variant.sheet, capacity, horizon, { shade: cShad.mul(1.12), clock: timeU, haze });
+        const card = forestCardBatch(root, variant.sheet, capacity, horizon, { shade: cShad.mul(1.12), clock: timeU, haze, source: { eye: cardEye } });
         const bucket = { card, meshes: [], tint: card.tint, ids: new Int32Array(capacity).fill(-1), count: 0, dirty: false, triangles: 2 };
         buckets.push(bucket);
         levels.push(bucket);

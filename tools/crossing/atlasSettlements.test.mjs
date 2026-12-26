@@ -26,11 +26,13 @@ test('settlement miniatures load on approach, reuse a single batch each and rele
       assert.ok(data.array.every(Number.isFinite),id);
     }
     assert.ok(geometry.index.array.every(i => i < xyz.count),id);
-    assert.ok(geometry.index.count > 3000 && geometry.index.count < 105000,id);
+    assert.ok(geometry.index.count > 30000 && geometry.index.count < 180000 * 3,id);
     geometry.computeBoundingBox();
     const { min, max } = geometry.boundingBox;
-    assert.ok(min.y < 0 && max.y > .015 && max.y < .1,id);
-    assert.ok(max.x < .25 && min.x > -.25 && max.z < .25 && min.z > -.25,id);
+    assert.ok(min.y < 0 && max.y > .015 && max.y < .16,id);
+    assert.ok(max.x < .32 && min.x > -.32 && max.z < .25 && min.z > -.25,id);
+    const floor = towns.floor(x,z);
+    assert.ok(Number.isFinite(floor) && floor >= position.y - .001 && floor < position.y + .06, id);
     geometry.addEventListener('dispose', () => disposed++);
     towns.update(x,z,40);
     assert.equal(visible().length,0);

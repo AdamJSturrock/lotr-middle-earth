@@ -1,6 +1,10 @@
 // Atlas coordinates and heights are kilometres. Keep the continuous canopy
 // field independent of camera position and of the resident tree cells.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
+import { forestCardBatch } from './forestImpostors.mjs';
+import { RECIPE_TONE } from './forestSpecies.mjs';
+import { buildGrownForest, realmTint } from './grownTrees.mjs';
+import { disposeForestMaterials, disposeLocalForest, readAtlasTrees, updateLocalForest } from './atlasSettlementTrees.mjs';
 import {
   FIR, LEAF, FOREST_GOLD as GOLD, MIRK, OLD, hash, noise, smooth, forestDensity, forestPalette,
 } from './atlasWoodlands.mjs';
@@ -163,7 +167,99 @@ function wrap(i, width) {
   return ((i % width) + width) % width;
 }
 
-export function createWoodland(scene, sample) {
+// Feed the same resident cells to the detailed models and their baked views.
+// Keeping a pair of fixed-capacity lists per species lets a moving camera refill
+// the buffers without creating geometries or recompiling materials.
+function growAtlas(scene, library) {
+  const { uniform } = THREE.TSL;
+  const timeU = uniform(0), cardEye = uniform(new THREE.Vector3()), materials = {};
+  const species = ['MethedrasSpruce', 'FangornOak', 'FangornBeech'].map((name, k) => {
+    const capacity = TREES.capacity;
+    const stands = library.kinds[name].map(() => ({
+      capacity, count: 0, matrices: [],
+      tintData: new Float32Array(4 * capacity), windData: new Float32Array(4 * capacity),
+    }));
+    return { name, stands, height: 1, conifer: k === 0 };
+  });
+  const forest = buildGrownForest(library, species, {
+    timeU, cardEye, materials, gustStrengthU: uniform(.35),
+    sunU: uniform(new THREE.Vector3(.35, .51, .78).normalize()),
+  });
+  forest.root.scale.setScalar(.001);
+  for (const mesh of forest.root.children) if (mesh.isInstancedMesh) {
+    mesh.castShadow = mesh.receiveShadow = true;
+  }
+  scene.add(forest.root);
+
+  // At the edge of the fine grid, a single card carries an entire copse.
+  // The card's positions are already in world kilometres.
+  const groves = ['broadSmall', 'firSmall'].map(id => {
+    const sheet = library.clumps[id];
+    const card = forestCardBatch(scene, sheet, STANDS.capacity, false, { clear: true });
+    return { sheet, card, count: 0 };
+  });
+  const scale = new THREE.Vector3();
+  return {
+    reset(coarse) {
+      if (coarse) for (const g of groves) g.count = 0;
+      else for (const s of species) {
+        for (const stand of s.stands) stand.count = 0;
+      }
+    },
+    add(data, i, coarse, height, tint) {
+      const x = data[i], y = data[i+1], z = data[i+2], c = data[i+4], s = data[i+5];
+      const kind = data[i+7], seed = data[i+9], width = Math.sqrt(c*c + s*s);
+      if (coarse) {
+        const fir = kind === FIR;
+        const g = groves[fir ? 1 : 0], slot = g.count++;
+        const tone = fir ? RECIPE_TONE.conifer : RECIPE_TONE.broadleaf;
+        g.card.write(slot, x, y - height * .05, z, c / width, s / width,
+          .62 * width / g.sheet.radiusM, height / g.sheet.height);
+        g.card.tint.setXYZW(slot, tint.r / tone[0], tint.g / tone[1], tint.b / tone[2], seed);
+        return;
+      }
+      const beech = kind === GOLD ? .82 : kind === OLD ? .43 : kind === MIRK ? .24 : .55;
+      const group = species[kind === FIR ? 0 : seed < beech ? 2 : 1];
+      // Keep the silhouette fixed even when a neighbouring cell streams out.
+      const variant = hash(Math.floor(x / TREES.spacing), Math.floor(z / TREES.spacing), 613) < .5 ? 0 : 1;
+      const stand = group.stands[variant], slot = stand.count++;
+      const matrix = stand.matrices[slot] ??= new THREE.Matrix4();
+      const spread = width * (kind === FIR ? 940 : 720);
+      matrix.makeRotationY(Math.atan2(s, c)).scale(scale.set(spread, height * 1000, spread))
+        .setPosition((x - forest.root.position.x) * 1000, y * 1000, (z - forest.root.position.z) * 1000);
+      realmTint(stand.tintData, slot * 4, data[i+6], data[i+8], kind === FIR);
+      const wind = stand.windData;
+      wind[slot*4] = .81; wind[slot*4+1] = .59;
+      wind[slot*4+2] = seed * 6.28; wind[slot*4+3] = .6 + .25 * seed;
+    },
+    finish(coarse) {
+      if (coarse) for (const g of groves) {
+        g.card.finish(g.count, true);
+        g.card.tint.needsUpdate = true;
+      }
+      else forest.replant();
+    },
+    anchor(x, z) {
+      forest.root.position.set(x, 0, z);
+    },
+    update(camera) {
+      timeU.value = performance.now() * .001;
+      updateLocalForest(forest, cardEye, camera, globalThis.innerHeight || 900);
+    },
+    dispose() {
+      disposeLocalForest(forest);
+      disposeForestMaterials(materials);
+      for (const { card } of groves) {
+        card.mesh.removeFromParent();
+        card.mesh.geometry.dispose();
+        card.mesh.material.dispose();
+      }
+    },
+  };
+}
+
+export function createWoodland(scene, sample, library) {
+  let source, grown, dead = false;
   const material = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
   // Dapple overlapping crowns in world metres. Filter the detail as the
   // canopy recedes so the far cells read as continuous groups of trees.
@@ -269,6 +365,10 @@ export function createWoodland(scene, sample) {
         mesh = meshes[near ? detailed : kind === FIR ? 0 : 1];
         tint.setHex(data[i + 6]);
       }
+      if (grown) {
+        grown.add(data, i, stands, height, tint);
+        continue;
+      }
       const c = data[i + 4], s = data[i + 5];
       matrix.set(c, 0, s, data[i], 0, height, 0, data[i + 1],
         -s, 0, c, data[i + 2], 0, 0, 0, 1);
@@ -282,11 +382,14 @@ export function createWoodland(scene, sample) {
     const cells = Array.from({ length: width * width }, () => ({
       x: NaN, z: NaN, count: 0, trees: new Float64Array(side * side * STRIDE),
     }));
-    let lastX = NaN, lastZ = NaN, lastAltitude = NaN, cursor = 0, unordered = false;
+    let lastX = NaN, lastZ = NaN, lastAltitude = NaN, cursor = 0, unordered = false, current;
+    const coarse = grid === STANDS;
     return (x, z, altitude) => {
-      const reset = x !== lastX || z !== lastZ || altitude !== lastAltitude;
+      const reset = current !== grown || x !== lastX || z !== lastZ || altitude !== lastAltitude;
       if (!reset && cursor === offsets.length) return;
       if (reset) {
+        current = grown;
+        grown?.reset(coarse);
         unordered = false;
         lastX = x;
         lastZ = z;
@@ -317,6 +420,7 @@ export function createWoodland(scene, sample) {
       // Cached cells can arrive ahead of missing neighbours during a pan.
       // Once settled, restore the same order as a cold visit.
       if (unordered && cursor === offsets.length) {
+        grown?.reset(coarse);
         for (const mesh of batches) mesh.count = 0;
         for (const offset of offsets) {
           const cell = cells[wrap(cz + offset.z, width) * width + wrap(cx + offset.x, width)];
@@ -324,6 +428,7 @@ export function createWoodland(scene, sample) {
         }
         unordered = false;
       }
+      grown?.finish(coarse);
       for (const mesh of batches) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
@@ -337,16 +442,29 @@ export function createWoodland(scene, sample) {
   }
 
   const trees = stream(TREES, meshes.slice(0, 5)), canopy = stream(STANDS, meshes.slice(5));
-  function update(x, z, altitude) {
+  function update(x, z, altitude, camera) {
     const step = TREES.side * TREES.spacing;
     const px = (Math.floor(x / step) + .5) * step, pz = (Math.floor(z / step) + .5) * step;
     const h = Math.max(0, Math.round(altitude * 40) / 40);
+    if (camera?.matrixWorldInverse && h < 3.2 && !grown) {
+      if (library) grown = growAtlas(scene, library);
+      else if (!source) {
+        source = readAtlasTrees(scene);
+        source.ready.then(models => { if (!dead) library = models; });
+      }
+    }
+    grown?.anchor(px, pz);
     trees(px, pz, Math.min(.9, h));
     // The stand mix is constant through the middle stretch of an orbit.
     canopy(px, pz, h >= .88 && h <= 1.55 ? 1 : Math.min(3.2, Math.max(.32, h)));
+    if (grown && camera?.matrixWorldInverse) grown.update(camera);
   }
 
   function dispose() {
+    dead = true;
+    grown?.dispose();
+    source?.dispose();
+    library = null;
     for (const mesh of meshes) {
       mesh.removeFromParent();
       mesh.dispose();

@@ -59,8 +59,8 @@ const MIN_RENDER_DIST_M = 20000;
 const MAX_RENDER_DIST_M = 160000;
 const ISENGARD_HD_RADIUS_M = 6200;
 const villageApproaches = {
-  hobbiton: [58, 72, 263], bywater: [-105, 95, 330], bree: [-170, 149, 390],
-  esgaroth: [175, 137, 410], dale: [118, 209, 463], rivendell: [122, 128, 321],
+  hobbiton: [25, 54, 188, 16], bywater: [-63, 56, 211, 9], bree: [-77, 82, 211, 9],
+  esgaroth: [137, 105, 361, 15], dale: [191, 165, 384, 22], rivendell: [107, 133, 342, 54],
 };
 
 function clampNum(v, lo, hi) {
@@ -2303,7 +2303,7 @@ export function createUnifiedMiddleEarth({
   }
 
   // --- 3. Streamed Regional Woodlands ---
-  const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth);
+  const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth, grown);
   const woodlands = createRegionalWoodlands({
     grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock, renderer,
     parent: worldGroup,
@@ -2354,10 +2354,10 @@ export function createUnifiedMiddleEarth({
 
     const approach = villageApproaches[place.id];
     if (approach) {
-      const [dx, dy, dz] = approach;
+      const [dx, dy, dz, lift] = approach;
       return {
         pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 24), wz + dz),
-        look: new THREE.Vector3(wx, wy + (place.id === 'rivendell' ? 24 : 8), wz),
+        look: new THREE.Vector3(wx, wy + lift, wz),
         fov: 46, speed: 48, place,
       };
     }
@@ -2600,7 +2600,7 @@ export function createUnifiedMiddleEarth({
     worldGroup.visible = true;
     requestTerrainStream(cx, cz, altitudeM);
     updateLandmarks(cx, cy, cz);
-    settlements.update(cx, cz, altitudeM);
+    settlements.update(cx, cz, altitudeM, camera);
     woodlands.update(camera, screenHeight);
     beacons.update(camera, clock.value);
 
@@ -2652,6 +2652,7 @@ export function createUnifiedMiddleEarth({
 
   return {
     group: worldGroup,
+    settlementFloor: settlements.floor,
     terrainMesh,
     eyeTarget,
     traceRoad(active) { trace.value = active ? 1 : 0; },

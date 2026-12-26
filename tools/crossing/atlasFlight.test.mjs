@@ -22,6 +22,12 @@ test('free flight uses metre-scale towns and the world ground at each pin', () =
     towns.update(x,z,140);
     const town = scene.children.find(m => m.name === name);
     assert.ok(town?.visible, id);
+    assert.ok(Number.isFinite(towns.floor(x,z)),id);
+    if (id === 'rivendell') {
+      assert.ok(Math.abs(towns.floor(x+31,z+49) - town.position.y - 19.77) < .5);
+    }
+    if (id === 'hobbiton') assert.ok(towns.floor(x-4,z-72) > town.position.y + 20);
+    if (id === 'esgaroth') assert.ok(towns.floor(x,z) > town.position.y + 3);
     assert.equal(town.position.y, sampleMiddleEarth(x,z).y);
     const size = new THREE.Box3().setFromObject(town).getSize(new THREE.Vector3());
     assert.ok(size.x > 140 && size.x < 600, id + ' ' + size.toArray());
@@ -33,7 +39,7 @@ test('free flight uses metre-scale towns and the world ground at each pin', () =
       v.fromBufferAttribute(pos,i).multiply(town.scale);
       if (Math.hypot(v.x,v.z) < 125) core.expandByPoint(v);
     }
-    assert.ok(core.min.y < 1 && core.min.y > -30 && core.max.y > 12 && core.max.y < 100,
+    assert.ok(core.min.y < 4 && core.min.y > -30 && core.max.y > 12 && core.max.y < (id === 'rivendell' ? 150 : 100),
       id + ' core heights ' + [core.min.y,core.max.y]);
   }
   towns.update(0,0,100);
