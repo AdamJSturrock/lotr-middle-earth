@@ -35,7 +35,9 @@ import { buildRecipeForest, buildBroadleafFoliageTexture, buildConiferNeedleText
 import { createMountainBeacons } from './mountainBeacons.mjs';
 import { createIsenFord, rampFoot, roadCoverage } from './musterRoad.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
-import { anduinReach, bridge } from './anduin.mjs';
+import { anduinReach } from './anduin.mjs';
+import { dressRiverStone } from './riverStone.mjs';
+import { buildOsgiliathBridge } from './osgiliathBridge.mjs';
 import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
 
 const {
@@ -537,7 +539,6 @@ function makeTriplanarStoneMaterial({
   metalness = 0.04,
   alpineAlb = null,
   alpineNrm = null,
-  earthAlb = null,
   renderDistU,
   ENV_U,
   doomWorldXZ,
@@ -545,6 +546,7 @@ function makeTriplanarStoneMaterial({
   courseScale = 0.26,
   mortarDepth = 0.36,
   waterlineY = null,
+  rubble = false,
   baseAOY = null,
   sootTint = 0.0,
   extraEmissiveNode = null,
@@ -558,6 +560,12 @@ function makeTriplanarStoneMaterial({
 
   const { horizonCol, aerialAmt } = buildContinentalAerialNodes(renderDistU, ENV_U, doomWorldXZ);
   const keep = aerialAmt.oneMinus();
+
+  if (waterlineY !== null) {
+    dressRiverStone(mat, { baseHex, roughness, alpineAlb, alpineNrm, waterlineY, sootTint, rubble }, keep);
+    mat.emissiveNode = horizonCol.mul(aerialAmt);
+    return mat;
+  }
 
   const nW = normalWorld.normalize();
   const nAbs = abs(nW);
@@ -631,24 +639,6 @@ function makeTriplanarStoneMaterial({
   if (baseAOY !== null) {
     const baseDark = smoothstep(float(baseAOY + 26.0), float(baseAOY - 4.0), positionWorld.y);
     colNode = colNode.mul(mix(float(1.0), float(0.62), baseDark));
-  }
-
-  // Optional mossy wet Anduin waterline (for Osgiliath bridge piers & river quays!)
-  if (waterlineY !== null) {
-    const mossNoise = mx_noise_float(positionWorld.mul(0.048)).mul(0.45).add(0.62);
-    const mossBand = smoothstep(float(waterlineY + 18.0), float(waterlineY - 1.5), positionWorld.y)
-      .mul(mossNoise).clamp(0.0, 1.0);
-    const wetBand = smoothstep(float(waterlineY + 6.5), float(waterlineY - 1.5), positionWorld.y).clamp(0.0, 1.0);
-    let mossCol = color(0x2d3f23);
-    if (earthAlb) {
-      const eTri = texture(earthAlb, uvX.mul(1.6)).rgb.mul(triW.x)
-        .add(texture(earthAlb, uvY.mul(1.6)).rgb.mul(triW.y))
-        .add(texture(earthAlb, uvZ.mul(1.6)).rgb.mul(triW.z));
-      mossCol = mossCol.mul(eTri.g.mul(0.7).add(0.65));
-    }
-    colNode = mix(colNode, mossCol, mossBand.mul(0.78));
-    colNode = colNode.mul(mix(float(1.0), float(0.58), wetBand));
-    roughNode = mix(roughNode, float(0.32), wetBand);
   }
 
   mat.colorNode = colNode.mul(keep);
@@ -920,7 +910,7 @@ async function buildMinasTirithLandmark({ signal, clock, alpineAlb, alpineNrm, E
 }
 
 /** 2b. Osgiliath — textured weathered Gondor ruins spanning BOTH banks of the ~320m River Anduin */
-function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAlb, ENV_U, renderDistU, doomWorldXZ, posXZ }) {
+function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, ENV_U, renderDistU, doomWorldXZ, posXZ }) {
   const root = new THREE.Group();
   root.name = 'Landmark_Osgiliath';
 
@@ -950,63 +940,10 @@ function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAl
   const darkRuinsParts = [];
   const rubbleParts = [];
 
-  // 1. Great Arched Gothic Stone Bridge spanning 400m across the 320m Anduin
-  const { span: spanLen, piers: pierCount, pierWidth, cutwaterOffset } = bridge;
-  const bayLen = spanLen / (pierCount - 1);
-  for (let i = 0; i < pierCount; i++) {
-    const u = -spanLen * 0.5 + i * bayLen;
-    const [bx, bz] = toRiverFrame(u, 0);
-    const pierH = i === 3 ? 38 : 42;
-    // Deep masonry pier plunging into the river bed (mossy waterline wraps around pier!)
-    addLocalPart(stoneParts, new THREE.BoxGeometry(pierWidth, pierH, 26), 0, pierH * 0.30 - 15, 0, 0, 0, 0, bx, 0, bz, riverYaw);
-    // Pointed upstream & downstream stone cutwater prows
-    addLocalPart(darkRuinsParts, new THREE.CylinderGeometry(9.5, 12.5, pierH * 0.82, 4),
-      0, pierH * 0.20 - 14, -cutwaterOffset, 0, PI / 4, 0, bx, 0, bz, riverYaw);
-    addLocalPart(darkRuinsParts, new THREE.CylinderGeometry(9.5, 12.5, pierH * 0.82, 4),
-      0, pierH * 0.20 - 14, cutwaterOffset, 0, PI / 4, 0, bx, 0, bz, riverYaw);
-    // Pier capital cornice
-    addLocalPart(stoneParts, new THREE.BoxGeometry(18.5, 3.2, 30), 0, 14.5, 0, 0, 0, 0, bx, 0, bz, riverYaw);
-
-    if (i < pierCount - 1) {
-      const nextU = -spanLen * 0.5 + (i + 1) * bayLen;
-      const midU = (u + nextU) * 0.5;
-      const [ax, az] = toRiverFrame(midU, 0);
-      const isCentralBreach = i === 2;
-      if (isCentralBreach) {
-        // Shattered central Gothic arch stubs jutting over the breached span!
-        addLocalPart(stoneParts, new THREE.BoxGeometry(bayLen * 0.34, 7.2, 22),
-          -bayLen * 0.32, 16.5, 0, 0, 0, 0.24, ax, 0, az, riverYaw);
-        addLocalPart(darkRuinsParts, new THREE.BoxGeometry(bayLen * 0.28, 6.4, 21),
-          bayLen * 0.34, 15.8, 0, 0, 0, -0.28, ax, 0, az, riverYaw);
-        // Broken parapet fragments on the breach edges
-        addLocalPart(stoneParts, new THREE.BoxGeometry(14, 5.2, 2.8),
-          -bayLen * 0.36, 21.5, -9.8, 0, 0, 0.12, ax, 0, az, riverYaw);
-        addLocalPart(stoneParts, new THREE.BoxGeometry(12, 4.8, 2.8),
-          bayLen * 0.36, 20.8, 9.8, 0, 0, -0.14, ax, 0, az, riverYaw);
-      } else {
-        // Pointed Gothic vaulted arch ribs beneath the roadway deck
-        addLocalPart(stoneParts, new THREE.BoxGeometry(bayLen * 0.54, 6.2, 21.5),
-          -bayLen * 0.23, 14.2, 0, 0, 0, 0.34, ax, 0, az, riverYaw);
-        addLocalPart(stoneParts, new THREE.BoxGeometry(bayLen * 0.54, 6.2, 21.5),
-          bayLen * 0.23, 14.2, 0, 0, 0, -0.34, ax, 0, az, riverYaw);
-        // Bridge deck & stepped stone cornice
-        const deckY = i === 3 ? 19.2 : 20.6;
-        addLocalPart(stoneParts, new THREE.BoxGeometry(bayLen + 4, 5.6, 22.5),
-          0, deckY, 0, 0, 0, 0, ax, 0, az, riverYaw);
-        // Crenellated bridge parapets & merlons along BOTH upstream & downstream edges
-        for (const pSide of [-1, 1]) {
-          addLocalPart(stoneParts, new THREE.BoxGeometry(bayLen + 2, 3.2, 2.4),
-            0, deckY + 4.0, pSide * 10.2, 0, 0, 0, ax, 0, az, riverYaw);
-          for (let m = 0; m < 6; m++) {
-            if (hash2D(i * 11 + m, pSide + 3, 19) < 0.26) continue;
-            const mu = -bayLen * 0.42 + (m / 5) * bayLen * 0.84;
-            addLocalPart(stoneParts, new THREE.BoxGeometry(4.2, 3.8, 2.6),
-              mu, deckY + 7.0, pSide * 10.2, 0, 0, 0, ax, 0, az, riverYaw);
-          }
-        }
-      }
-    }
-  }
+  const span = buildOsgiliathBridge();
+  stoneParts.push(span.stone.rotateY(riverYaw));
+  darkRuinsParts.push(span.dark.rotateY(riverYaw));
+  rubbleParts.push(span.worn.rotateY(riverYaw));
 
   // 2. Twin Fortified Bridgehead Gatehouses (recessed Gothic portals + crenellated flanking towers)
   for (const side of [-1, 1]) {
@@ -1152,13 +1089,9 @@ function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAl
     roughness: 0.86,
     alpineAlb,
     alpineNrm,
-    earthAlb,
     renderDistU,
     ENV_U,
     doomWorldXZ,
-    uvScale: 0.022,
-    courseScale: 0.28,
-    mortarDepth: 0.38,
     waterlineY: waterlineWorldY,
     sootTint: 0.18,
   });
@@ -1167,28 +1100,21 @@ function buildOsgiliathLandmark({ clock, smokeTex, alpineAlb, alpineNrm, earthAl
     roughness: 0.90,
     alpineAlb,
     alpineNrm,
-    earthAlb,
     renderDistU,
     ENV_U,
     doomWorldXZ,
-    uvScale: 0.025,
-    courseScale: 0.26,
-    mortarDepth: 0.42,
     waterlineY: waterlineWorldY,
     sootTint: 0.42,
   });
   const rubbleMat = makeTriplanarStoneMaterial({
     baseHex: 0x948d7e,
+    rubble: true,
     roughness: 0.92,
     alpineAlb,
     alpineNrm,
-    earthAlb,
     renderDistU,
     ENV_U,
     doomWorldXZ,
-    uvScale: 0.036,
-    courseScale: 0.12,
-    mortarDepth: 0.14,
     waterlineY: waterlineWorldY,
     sootTint: 0.25,
   });
@@ -1601,7 +1527,7 @@ async function buildBaradDurLandmark({ signal, clock, ENV_U, renderDistU, doomWo
 }
 
 /** 2f. Helm's Deep — sweeping Deeping Wall, Hornburg Citadel Keep & Glittering Caves gorge buttresses */
-function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, earthAlb, ENV_U, renderDistU, doomWorldXZ, posXZ }) {
+function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, ENV_U, renderDistU, doomWorldXZ, posXZ }) {
   const root = new THREE.Group();
   root.name = 'Landmark_HelmsDeep';
   const baseY = sampleGroundY(posXZ.x, posXZ.z);
@@ -1777,7 +1703,6 @@ function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, earthAlb, ENV_U, 
     roughness: 0.84,
     alpineAlb,
     alpineNrm,
-    earthAlb,
     renderDistU,
     ENV_U,
     doomWorldXZ,
@@ -1792,7 +1717,6 @@ function buildHelmsDeepLandmark({ clock, alpineAlb, alpineNrm, earthAlb, ENV_U, 
     roughness: 0.88,
     alpineAlb,
     alpineNrm,
-    earthAlb,
     renderDistU,
     ENV_U,
     doomWorldXZ,
@@ -2244,7 +2168,7 @@ export function createUnifiedMiddleEarth({
       marginM: 3500,
       build() {
         return buildOsgiliathLandmark({
-          clock, smokeTex, alpineAlb, alpineNrm, earthAlb, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, posXZ: POS.osgiliath,
+          clock, smokeTex, alpineAlb, alpineNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, posXZ: POS.osgiliath,
         });
       },
     },
@@ -2284,7 +2208,7 @@ export function createUnifiedMiddleEarth({
       marginM: 2500,
       build() {
         return buildHelmsDeepLandmark({
-          clock, alpineAlb, alpineNrm, earthAlb, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, posXZ: POS.helmsDeep,
+          clock, alpineAlb, alpineNrm, ENV_U, renderDistU, doomWorldXZ: POS.mountDoom, posXZ: POS.helmsDeep,
         });
       },
     },
