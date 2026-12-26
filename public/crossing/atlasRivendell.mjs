@@ -26,7 +26,7 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
     }
   }
   registerFloor?.((x,z)=>{
-    if (abs(x)>250 || abs(z)>250) return -Infinity;
+    if (abs(x)>320 || abs(z)>250) return -Infinity;
     let height = -Infinity;
     const faces = cliffs.get(Math.floor(x/8)+128*Math.floor(z/8));
     if (faces) for (const [a,b,y,u,v,p,q,m,n] of faces) {
@@ -119,26 +119,45 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
     }
   }
 
-  // Arc of the river. The width feathers into a tarn below each fall.
+  // Both streams empty into the same tarn. Flatten the last reach as
+  // it meets the water, with an apron of alluvium down to the valley floor.
+  const stage = ground(-39,116) + .76;
   function brook(start,end,axis,width) {
     const n = 84;
+    const surface = (x,z) => {
+      const t = min(1,max(0,(z-82)/40));
+      return max(ground(x,z)+.54,stage*t+(ground(x,z)+.65)*(1-t));
+    };
     sheet(14,n,(u,t,i)=>{
       const z = start+(end-start)*t;
       const r = width(z)*sqrt(min(1,t*16,(1-t)*10));
       const x = axis(z)+(2*u-1)*r;
       const shade = .98+.08*sin(59*u+z*.25)+.15*random();
-      return [x,ground(x,z)+.65+.05*sin(58*u+z*.23),z,
+      return [x,surface(x,z)+.05*sin(58*u+z*.23),z,
         !i || i===14 ? 0x678257 : i===1 || i===13 ? 0x87b6a6 : 0x337476,shade];
     });
     for(let i=0;i<88;i++) {
       const z = start+6+(end-start-15)*random();
       const x = axis(z)+width(z)*(i%2 ? 1:-1)*(.75+random()*.63);
       const h = 1.2+3.2*random();
-      lathe(x,z,ground(x,z)-1,h,h*.62,[[0,.94,.4],[h*.62,1,.7],[h,.62]],i%3 ? 0x807963 : moss,8);
+      lathe(x,z,surface(x,z)-1.65,h,h*.62,[[0,.94,.4],[h*.62,1,.7],[h,.62]],i%3 ? 0x807963 : moss,8);
     }
   }
-  brook(-126,225,z=>-46+10*sin(.038*z)+z*.072,z=>9+11*cos(.027*z)**4+14*Math.exp(-(((z-64)/31)**2)));
-  brook(-130,133,z=>79+10*cos(z*.059)-.14*z,z=>7+6*sin(.056*z)**2);
+  brook(-126,149,z=>-46+10*sin(.038*z)+z*.072,z=>9+11*cos(.027*z)**4+14*Math.exp(-(((z-64)/31)**2)));
+  brook(-130,148,z=>74+10*cos(z*.059)-.17*z,z=>7+6*sin(.056*z)**2);
+  const rim = a => 1+.063*sin(5*a)+.044*cos(9*a)+.026*sin(16*a);
+  sheet(80,13,(u,t,i,j)=>{
+    const a = u*PI*2, r = rim(a)*(j<=9 ? j/9 : 1+(j-9)*.095);
+    const x = 12+74*r*cos(a), z = 145+39*r*sin(a);
+    const ripple = .012*sin(1.1*x+3*z), edge = .5+.32*sin(8*a)+.17*sin(17*a);
+    if (j<=9) return [x,stage+ripple,z,j<8 ? 0x265964 : j===8 ? 0x47827e : 0x78a195,
+      .93+.1*sin(15*u+5*t)+.07*cos(69*u+t*16)];
+    // Leave a gap in the bank beneath each incoming stream.
+    const gap = z<136 && (abs(x+43)<25 || abs(x-62)<18);
+    const shore = gap ? ground(x,z)-.2 : stage+.37+edge*2.3;
+    const f = (j-10)/3;
+    return [x,shore*(1-f)+(ground(x,z)-1.4)*f,z, j===10 ? 0x7e8062 : moss,.72+.32*edge];
+  },true);
 
   // Each fall breaks into separate strands over the upper lip and fans
   // back out below. White vertical threads and foam catch the light.
@@ -147,8 +166,8 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
     const floor = ground(x+dx,z+run);
     for(let i=0;i<28;i++) {
       const u = (i+.5)/28-.5, drift = 1.6*random(), throwZ = run-2+4*random();
-      const width = w*(.015+.047*random());
-      sheet(1,20,(v,t)=>{
+      const width = w*(.042+.063*random());
+      sheet(1,14,(v,t)=>{
         const px = x + dx*t*t + (w*u + (v-.5)*width)*(1+.25*t*t) + .38*sin(11*t+i);
         const s = sin(PI*.5*t);
         return [px, y - (y-floor+1)*t*t + .23*cos(i),z+throwZ*s+drift,
@@ -166,12 +185,17 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
   // The projecting balconies carry the stone fillets around every corner.
   function ledge(x,z,w,d,y) {
     floors.push((u,v)=> ((u-x)/w)**2+((v-z)/d)**2 <= 1 ? y : -Infinity);
-    outcrop(x,z,w*1.24,d*1.2,y-2);
+    // A solid, flared root keeps each cut stone cap seated even
+    // where the natural outcrop retreats from its edge.
+    lathe(x,z,0,w,d,[[-7,1.33,.45],[y*.39,1.13,.63],[y*.72,.87,.68],
+      [y-4.6,.84,.78],[y-2.5,.94,.71]],0x807463,27);
+    outcrop(x,z,w*1.31,d*1.27,y-2);
     for(let i=0;i<13;i++) {
-      const a = i*2*PI/13, u=x+.87*w*sin(a), v=z+.87*d*cos(a);
-      const top = y*(.52+.39*random());
+      const a = i*2*PI/13, u=x+.97*w*sin(a), v=z+.97*d*cos(a);
+      const top = y*(.68+.30*random());
       outcrop(u,v,6+8*random(),7+5*random(),top,11);
-      if (i%3) grove(u,v,top-3,9+13*random());
+      if (i%3) grove(u,v,top-1.6,12+16*random());
+      if (i%2) lathe(u,v,y-9,1.1,1.1,[[0,.72,.43],[3,.86,.65],[6,2.7,.79],[7.4,2.9]],stone,9);
     }
     lathe(x,z,y,w,d,[[-5,.79,.45],[-2.4,.96,.6],[-1.8,1,.75],[-1,.995],[-.76,.97],[-.06,.985]],stone,48);
     lathe(x,z,y,w,d,[[-.65,1,.77],[0,1]],ivory,48);
@@ -384,6 +408,37 @@ export function rivendell({ ground, registerFloor, box, lathe, tree, copse, poin
 
   for (const [x,z,h] of [[21,36,22],[39,33,31],[44,39,26],[32,30,23]]) grove(x,z,level,h);
   for (const [x,z,w,d,n,h] of [[-172,-24,39,93,48,32],[172,-28,38,117,64,30],
-    [-153,104,58,62,46,27],[153,118,51,66,37,24],[-18,142,27,61,19,18],
-    [91,169,22,46,13,16],[-97,168,29,46,19,21]]) copse(x,z,w,d,n,h,true);
+    [-153,104,58,62,46,27],[153,118,51,66,37,24],[-59,199,24,31,17,17],
+    [121,179,28,36,22,21],[-97,168,29,46,19,21]]) copse(x,z,w,d,n,h,true);
+
+  // Long shoulders continue past the rocky outcrops into wooded scree.
+  // Irregular gullies descend from a single folded ridge behind the falls.
+  const shoulder = (u,t)=>{
+    const a = (u-.5)*PI, x = 302*sin(a)*(1-.28*t);
+    const z = -240*cos(a)+t*93+6*sin(19*a);
+    const crest = (.65+.14*cos(7*a)+.095*sin(17*a)+.05*cos(33*a));
+    const height = 168*max(0,cos(a))**.43*crest;
+    const weight = sin(PI*t)**.51;
+    const base = ground(x,z);
+    const y = min(150,base-5+height)*weight+(1-weight)*(min(0,base)-11);
+    return [x,y,z,t<.53 || t>.84 ? moss : 0x71695a,.79+.18*sin(36*a+2*t)];
+  };
+  sheet(96,13,shoulder,true);
+  for(let i=0;i<120;i++) {
+    const u=(i+random())/120, t=.35+random()*.32;
+    const [x,y,z] = shoulder(u,t);
+    if (y > ground(x,z)) grove(x,z,y-4,18+26*random());
+  }
+  for(const side of sides) copse(233*side,-17,69,129,68,31,true);
+
+  // Birch and alder crowd the shallows. Submerged stones and moss
+  // continue up the outer bank so there is no exposed water edge.
+  for (let i=0;i<96;i++) {
+    const a = (i+random())*PI/48, r = rim(a)*(.99+random()*.18);
+    const x = 12+74*r*cos(a), z = 145+39*r*sin(a);
+    if (z<136 && (abs(x+43)<23 || abs(x-62)<15)) continue;
+    const h = 1+random()*3.6;
+    lathe(x,z,stage-1,h*1.5,h,[[0,1,.38],[h*.79,.87,.69],[h,.49]],i%2 ? moss:0x827a68,7);
+    if(i%3===0) grove(x,z,stage+.25,6+random()*10);
+  }
 }

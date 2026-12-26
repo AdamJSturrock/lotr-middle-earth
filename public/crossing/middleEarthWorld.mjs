@@ -59,8 +59,8 @@ const MIN_RENDER_DIST_M = 20000;
 const MAX_RENDER_DIST_M = 160000;
 const ISENGARD_HD_RADIUS_M = 6200;
 const villageApproaches = {
-  hobbiton: [25, 54, 188, 16], bywater: [-63, 56, 211, 9], bree: [-77, 82, 211, 9],
-  esgaroth: [137, 105, 361, 15], dale: [191, 165, 384, 22], rivendell: [107, 133, 342, 54],
+  hobbiton: [26, 20, 133, 15], bywater: [-33, 17, 122, 9], bree: [-52, 25, 129, 9],
+  esgaroth: [71, 38, 249, 12], dale: [51, 49, 239, 18], rivendell: [69, 68, 239, 54],
 };
 
 function clampNum(v, lo, hi) {
@@ -2356,7 +2356,7 @@ export function createUnifiedMiddleEarth({
     if (approach) {
       const [dx, dy, dz, lift] = approach;
       return {
-        pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 24), wz + dz),
+        pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 8), wz + dz),
         look: new THREE.Vector3(wx, wy + lift, wz),
         fov: 46, speed: 48, place,
       };

@@ -91,3 +91,71 @@ test('each visible tree is drawn once, at its planted height, and idle frames up
   forest.update(camera, 1080);
   assert.deepEqual(forest.counts, [0, 0, 0, 0, 0]);
 });
+
+test('settlement trees retain their height, tint and depth in atlas and flight coordinates', async () => {
+  const { createSettlementTrees } = await import('../../public/crossing/atlasSettlementTrees.mjs');
+  const observations = [];
+  for (const units of [1, 1000]) {
+    const scene = new THREE.Scene(), parent = new THREE.Mesh();
+    parent.position.set(-651 * units, .205 * units, -521 * units);
+    parent.scale.setScalar(units);
+    scene.add(parent);
+    const trees = createSettlementTrees(scene, grown);
+    trees.plant(parent, [{ x: 0, y: 0, z: 0, h: 18, color: 0x516832 }]);
+    const camera = new THREE.PerspectiveCamera(40, 1, .0001, 6000);
+    const visible = distance => {
+      camera.position.copy(parent.position).add(new THREE.Vector3(0, .01 * units, distance * units));
+      camera.updateMatrixWorld();
+      trees.update(camera);
+      return parent.children[0].children.filter(mesh => mesh.visible);
+    };
+    try {
+      const near = visible(.09);
+      const leaves = near.find(mesh => mesh.name.endsWith('leaf'));
+      assert.ok(leaves?.isInstancedMesh && leaves.castShadow && leaves.receiveShadow);
+      assert.ok(near.every(mesh => mesh.material.depthTest && mesh.material.depthWrite && !mesh.material.transparent));
+      const variant = grown.kinds[leaves.name.replace(/\dL\dleaf$/, '')][0];
+      const matrix = new THREE.Matrix4();
+      leaves.getMatrixAt(0, matrix);
+      assert.ok(Math.abs(matrix.elements[5] * variant.height - 18) < .001);
+      const tint = leaves.geometry.attributes.aTreeTint.array.slice(0, 3);
+      assert.ok(tint.every(value => value > 0 && value < 2));
+      observations.push([leaves.name, ...tint, visible(.25).map(m => m.name)]);
+      const far = visible(.8);
+      assert.equal(far.length, 1);
+      assert.ok(far[0].name.startsWith('Octahedral_') && far[0].material.depthWrite);
+      camera.rotation.y = Math.PI;
+      assert.equal(visible(.8).length, 0);
+    } finally {
+      trees.dispose();
+      assert.equal(parent.children.length, 0);
+    }
+  }
+  assert.deepEqual(observations[0], observations[1]);
+});
+
+test('atlas trees use real branches nearby and baked groves beyond the clearing', async () => {
+  const { createWoodland } = await import('../../public/crossing/atlasForest.mjs');
+  const { sample } = await import('../../public/crossing/atlasTerrain.mjs');
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, .0001, 5000);
+  const clumps = Object.fromEntries(Object.entries(grownTreeFiles.clumps).map(([id, v]) =>
+    [id, { ...v, texture: new THREE.Texture() }]));
+  const wood = createWoodland(scene, sample, { ...grown, clumps });
+  try {
+    for (const [x, z, fir] of [[68, -79, true], [120, -279, false]]) {
+      const y = sample(x, z, {}).y;
+      camera.position.set(x, y + .055, z + .06);
+      camera.lookAt(x, y, z);
+      camera.updateMatrixWorld();
+      wood.update(x, z, .055, camera);
+      const active = scene.getObjectByName('GrownTrees').children.filter(mesh => mesh.visible);
+      assert.ok(active.some(mesh => mesh.isInstancedMesh && mesh.name.endsWith('leaf')));
+      assert.equal(active.some(mesh => mesh.name.startsWith('MethedrasSpruce')), fir);
+      assert.ok(scene.children.some(mesh => mesh.name.startsWith('Octahedral_broadSmall') && mesh.visible));
+      assert.ok(scene.children.every(mesh => !mesh.name.startsWith('Atlas ') || !mesh.visible));
+    }
+  } finally {
+    wood.dispose();
+    assert.equal(scene.children.length, 0);
+  }
+});

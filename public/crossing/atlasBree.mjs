@@ -8,7 +8,7 @@ const oak = 0x39291e, plank = 0x594232, iron = 0x241f1e, slate = 0x404444;
 const flint = 0x746c5d, clay = 0x80543b, chalk = 0xb2a084, mud = 0x5a4635;
 const plaster = [0xb4a487, 0xa89678, 0xb79c76, 0x998c74, 0x918571, 0xc5b599];
 const roofing = [0x514439, 0x614a39, slate, 0x726044, 0x554d41, 0x4b4640, 0x58392d];
-const scrub = [0x596033, 0x46502f, 0x39422b, 0x665f33, 0x4a552b];
+const scrub = [0x77803e, 0x556c3c, 0x495532, 0x8a743a, 0x597343];
 const sides = [-1,1];
 
 export function bree({ ground, registerFloor, box, point, quad, lathe, tree, copse }) {
@@ -45,7 +45,8 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
     const tones = [0x54462e,0x69543d,0x4b3b2d,0x745d47,0x49392b,0x6f5d48,0x54462e];
     for (let u = start; u <= end; u+=2) {
       const row = cols.map((v,i) => {
-        const [x,z] = at(u,v*width+.09*sin(.53*u+i));
+        const verge = (i===0 || i===cols.length-1) ? .62*sin(.56*u+i)+.94*cos(.18*u+i) : 0;
+        const [x,z] = at(u,v*(width+verge)+.09*sin(.53*u+i));
         return [x,land(x,z)+(paved ? .26 : .13)+.03*cos(i*1.7),z];
       });
       if (previous) for (let i = 0; i < cols.length-1; i++) {
@@ -72,8 +73,28 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
   }
   street(-149,149,x=>zAt(x,0),9,false,true);
   street(-119,119,z=>xAt(0,z),9,true,true);
+  // Uneven trampled earth under each frontage, fading to rough grass
+  // in the yards. Use overlapping rings rather than rectangular lots.
+  function yard(x,z,w,d,colour=0x756043) {
+    const n = 13;
+    let prev;
+    const seed = rand()*8;
+    for (const size of [0,.33,.64,1]) {
+      const row = [];
+      for (let i=0;i<n;i++) {
+        const a = i*2*PI/n, r = size*(1+.13*cos(3*a+seed)+.08*cos(5*a));
+        const u = x+w*r*cos(a), v = z+d*r*sin(a);
+        row.push(point(u,land(u,v)+.072-size**4*.13,v,size===1 ? 0x606234 : colour,.72+rand()*.34));
+      }
+      if (prev) for (let i=0;i<n;i++) {
+        const j = (i+1)%n;
+        quad(prev[i],prev[j],row[j],row[i]);
+      }
+      prev = row;
+    }
+  }
   function bush(x,z,r) {
-    lathe(x,z,land(x,z)-.3,r,r*.82,[[0,.8,.32],[r*.95,1,.69],[r*1.44,.62],[r*1.53,0]],choose(scrub),5);
+    tree(x,z,r*(1.1+rand()*.9),choose(scrub),land(x,z)-.15);
   }
 
   // Each frame faces local +Z. Build the projecting storeys, trusses and
@@ -139,7 +160,9 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
     return {block, p, panel, brace, window, roof};
   }
 
+  const plots = [];
   function house(x,z,w,d,floors,angle,inn=false,base=land(x,z)+.23) {
+    plots.push({x,z,r:hypot(w,d)*.48});
     const {block, panel, window, roof, brace, p} = frame(x,z,base,angle);
     const wall = inn ? chalk : choose(plaster);
     const cover = inn ? slate : choose(roofing);
@@ -148,6 +171,7 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
     block(0,0,-2,w-.36,d-.43,2.9,flint);
     block(0,0,.8,w-.5,d-.56,floors===1 ? h-.8 : 1.97,wall);
     if (floors>1) block(0,0,2.7,w,d,h-2.7,wall);
+    else block(0,0,h-.32,w,d,.32,oak);
     for (const k of sides) {
       const v = d*.5*k;
       // Fill each gable with two halves.
@@ -248,32 +272,60 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
   }
   pony();
 
-  // Narrow alleys bend around the old coaching yard and the market.
+  // Lanes arc around the hill, with the eaves turned along the
+  // local contour. Cross paths link the plots to the East Road.
   for (const sign of sides) {
+    const bend = (x,r) => sign*(12+18*r) - x*.064
+      + Math.min(1,Math.max(0,r*.62))*(7.9*sin(.046*x+sign*1.7)+3.6*cos(.081*x+r*.61));
+    const cross = (x,z) => xAt(x,z)+3*sin(z*.085+sign);
+    for (const [x,end] of [[-78,65], [60,72]]) {
+      street(sign<0 ? -end : 0,sign<0 ? 0 : end,z=>cross(x,z),3,true);
+    }
     for (let row=0;row<5;row++) {
-      const edge = [123,117,103,80,45][row];
-      const v = sign*(12+18*row);
-      const curve = u => !row ? 0 : 2.1*sin(.056*u+row+sign);
-      if (row) street(-edge,edge,x=>zAt(x,v-sign*8.8)+curve(x),3.85);
+      const edge = [128,119,102,77,45][row];
+      if (row) {
+        const west = Math.round(xAt(-edge,sign*row*18));
+        const east = Math.round(xAt(edge,sign*row*18));
+        street(west,east,x=>bend(x,row-.5),3.5+rand());
+        for (const x of [west,east]) {
+          const z = bend(x,row-.5);
+          yard(x,z,5,4);
+          bush(x+3,z+2,4.3);
+        }
+      }
       for (const side of sides) {
-        let last = 6.1;
+        let last = 6.8;
         while (last < edge-7) {
-          const w = 6.2+rand()*4.5, d = 9.7+rand()*3.8;
+          const w = 6.1+rand()*4.9, d = 9.1+rand()*3.9;
           const u = (last+w*.5)*side;
-          last += w+1.38+rand()*2.1;
-          const x = xAt(u,v), z = zAt(u,v)+curve(u)+1.28*(rand()-.5);
+          last += w+1.51+rand()*3.3;
+          const x = xAt(u,sign*(12+18*row));
+          const z = bend(x,row)+(row ? 3.8 : 1.62)*(rand()-.5);
           if ((sign<0 && row<2 && x>-57 && x< -6) ||
               (sign>0 && row<2 && x>0 && x<43)) continue;
-          if (rand()<.105) {
-            tree(x,z,8+rand()*8,choose(scrub),land(x,z));
-            bush(x+1,z+3,2.1);
+          const cut = cross(side<0 ? -78 : 60,z);
+          if (abs(x-cut)<w/2+1.6 && abs(z)<77) continue;
+          if (rand()<.17 || hypot(u/140,(z+.064*x)/110)>.84) {
+            tree(x,z,11+rand()*10,choose(scrub),land(x,z));
+            for(let i=0;i<5;i++) bush(x+6*rand()-3,z+7*rand()-3,2+rand()*3);
             continue;
           }
-          house(x,z,w,d,rand()<.13 ? 3 : 2,(sign<0 ? 0 : PI)+.064+.16*(rand()-.5));
+          const bearing = atan2(bend(x-2,row)-bend(x+2,row),4);
+          const sideOn = rand()<.35;
+          const floors = rand()<.24 ? 3 : rand()<.26 ? 1 : 2;
+          yard(x,z,w*.92,d*.99,choose([0x665a3f,0x786645,0x5d503b]));
+          const angle = (sign<0 ? 0 : PI)+bearing+.23*(rand()-.5);
+          if (sideOn) house(x,z,Math.min(9,d),w,floors,angle+PI/2);
+          else house(x,z,w,d,floors,angle);
+          if (rand()<.53) {
+            const u = x+cos(angle)*(w/2+1);
+            bush(u,z-1,1.7+rand()*2);
+          }
         }
       }
     }
   }
+  yard(25,17,25,21,0x80674b);
   // Oak-framed booths with a dip in the middle of each canvas awning.
   for (let i=0;i<8;i++) {
     const x = 14+i%4*6.7, z = i<4 ? 9 : 23;
@@ -303,7 +355,10 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
   // A timber wall on an earthen bank, with lanterns and oak gatehouses
   // spanning the four openings. A thorn hedge follows the outer face.
   const rim = (a,r=0) => {
-    const u = (140+r)*cos(a), v = (110+r)*sin(a);
+    // Leave the gate centres surveyed, but let the rampart detour
+    // around wooded knolls instead of inscribing a perfect ellipse.
+    const bulge = sin(2*a)**2*(6*sin(5*a)+4*cos(9*a)+3*sin(17*a));
+    const u = (140+r+bulge)*cos(a), v = (110+r+bulge)*sin(a);
     return [xAt(u,v), zAt(u,v)];
   };
   for (let i=0;i<128;i++) {
@@ -340,11 +395,20 @@ export function bree({ ground, registerFloor, box, point, quad, lathe, tree, cop
     for (let j=0;j<n;j++) block(((j+.5)/n-.5)*d,0,.83,d/n-.04,1.28,3.03+.44*rand(),rand()>.5 ? oak : plank);
     for (const k of sides) block(0,k*.7,2.87,d+.23,.16,.23,oak);
     block(-d*.5,0,-.52,.96,1.77,5.12,oak);
-    bush(...rim(a,2.8),2.4+rand());
-    bush(...rim(a+PI/128,2.7),1.9+rand());
-    if (i%4===1) {
-      const [px,pz] = rim(a+PI/128,7.8);
-      tree(px,pz,7+rand()*10,choose(scrub),land(px,pz));
+    if (rand()<.79) {
+      const height = 3.5+2.4*sin(a*11);
+      for (let j=0;j<2;j++) bush(...rim(a+rand()*.05,1.7+4*rand()),height*.73+rand()*2.2);
+    }
+    if (i%32>1 && i%32<30 && rand()<.53) {
+      const [px,pz] = rim(a+PI/128,rand()>.43 ? -5.6 : 4+rand()*12);
+      tree(px,pz,8+rand()*14,choose(scrub),land(px,pz));
+    }
+  }
+  for (const [x,z] of [[-87,58],[-32,94],[83,58],[109,-33],[76,-87],[-48,-80]]) {
+    for (let i=0;i<8;i++) {
+      const u=x+rand()*14-7, v=z+rand()*10-5;
+      if (plots.some(plot => hypot(u-plot.x,v-plot.z)<plot.r)) continue;
+      tree(u,v,6+rand()*9,choose(scrub),land(u,v));
     }
   }
   copse(-161,-121,72,32,26,18);

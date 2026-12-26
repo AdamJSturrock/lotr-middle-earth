@@ -259,7 +259,7 @@ function growAtlas(scene, library) {
 }
 
 export function createWoodland(scene, sample, library) {
-  let source, grown, dead = false;
+  let source, grown, loading = false, dead = false;
   const material = new THREE.MeshLambertNodeMaterial({ vertexColors: true });
   // Dapple overlapping crowns in world metres. Filter the detail as the
   // canopy recedes so the far cells read as continuous groups of trees.
@@ -450,9 +450,16 @@ export function createWoodland(scene, sample, library) {
       if (library) grown = growAtlas(scene, library);
       else if (!source) {
         source = readAtlasTrees(scene);
-        source.ready.then(models => { if (!dead) library = models; });
+        loading = true;
+        source.ready.then(models => {
+          loading = false;
+          if (!dead) library = models;
+        });
       }
     }
+    // Only fall back to the simple silhouettes after a failed load. Avoid
+    // flashing a different set of crowns before detailed trees arrive.
+    if (loading) return;
     grown?.anchor(px, pz);
     trees(px, pz, Math.min(.9, h));
     // The stand mix is constant through the middle stretch of an orbit.

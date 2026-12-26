@@ -114,16 +114,16 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   orbit.zoomSpeed = 1.8;
   const center = orbit.target;
   const t = uniform(0);
-  const air = uniform(new THREE.Color(0xcddcd7));
+  const air = uniform(new THREE.Color(0xc7d6db));
   const zenith = uniform(new THREE.Color(0x3e6c96));
   const dir = positionWorldDirection;
   const cloudPoint = dir.div(dir.y.max(.05).add(.15));
   const cumulus = mx_noise_float(cloudPoint.mul(2.1)).mul(.65)
     .add(mx_noise_float(cloudPoint.mul(6.8)).mul(.23))
     .add(mx_noise_float(cloudPoint.mul(28)).mul(.08));
-  scene.backgroundNode = mix(air, zenith, smoothstep(.01, .85, dir.y))
+  scene.backgroundNode = mix(air, zenith, smoothstep(.015, .48, dir.y))
     .add(smoothstep(.02,.45,cumulus).mul(.32).mul(smoothstep(.01,.22,dir.y)));
-  const fog = new THREE.FogExp2(0xcddcd7, .02);
+  const fog = new THREE.FogExp2(0xc7d6db, .02);
   scene.fog = fog;
   const sky = new THREE.HemisphereLight(0xe0efff, 0xc8a982, 1.34);
   const sun = new THREE.DirectionalLight(0xffebba, 2.1);
@@ -208,12 +208,14 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   // local ground. Both building heights and distances use the map scale.
   const views = {
     ...viewpoints,
-    hobbiton: [.223, 11, 7, .016],
-    bywater: [.26, 12, -18, .009],
-    bree: [.273, 20, -16, .009],
-    esgaroth: [.47, 14, 18, .015],
-    rivendell: [.46, 14, 16, .055],
-    dale: [.6, 20, 28, .024],
+    // Look up the Water, over the inn roofs and along the river quays.
+    // Keep the far edge of the town above the foreground roof ridges.
+    hobbiton: [.155, 5, 14, .014],
+    bywater: [.145, 5, -13, .009],
+    bree: [.161, 8, -23, .009],
+    esgaroth: [.315, 6, 17, .011],
+    rivendell: [.295, 5, 21, .054],
+    dale: [.316, 8, 14, .019],
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.139, 28, 22, .007],
@@ -314,8 +316,9 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   window.addEventListener('keyup', e => keys.delete(e.code), opts);
   window.addEventListener('blur', () => keys.clear(), opts);
   orbit.addEventListener('change', () => { dirty = true; });
-  const cold = new THREE.Color(0xcddcd7), ember = new THREE.Color(0x875a48);
-  const blue = new THREE.Color(0x38668f), smoke = new THREE.Color(0x30293a);
+  const sunset = new THREE.Color(0xffdea8);
+  const cold = new THREE.Color(0xc7d6db), ember = new THREE.Color(0x875a48);
+  const blue = new THREE.Color(0x38638a), smoke = new THREE.Color(0x30293a);
   function frame(now) {
     const dt = min(.08, (now - (lastTime ?? now)) / 1000);
     lastTime = now;
@@ -400,15 +403,16 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       fog.color.copy(cold).lerp(ember, ash);
       air.value.copy(fog.color);
       zenith.value.copy(blue).lerp(smoke, ash);
-      sky.intensity = lerp(.94, 1.64, ash);
-      sun.intensity = lerp(2.8, 2.1, ash);
-      sun.color.setHex(0xffedd5).lerp(ember, ash * .26);
+      const close = 1 - THREE.MathUtils.smoothstep(range, .45, 2.5);
+      sky.intensity = lerp(.94 - .14 * close, 1.64, ash);
+      sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
+      sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
       weight.value = 1 - THREE.MathUtils.smoothstep(range, 2, 12);
       const span = clamp(range * .82, .12, 3.8);
       sun.shadow.normalBias = clamp(span * .00042, .00005, .00048);
       sun.shadow.bias = -span * .000012;
       sun.target.position.copy(center);
-      sun.position.set(lerp(-4.1, -4.6, ash), 3.75, 2.6).add(center);
+      sun.position.set(lerp(-4.1, -4.6, ash), 3.75 - 1.36 * close, 2.6 - 3.5 * close).add(center);
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();

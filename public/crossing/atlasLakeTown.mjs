@@ -221,7 +221,11 @@ export function lakeTown({ point, quad, box, lathe, registerFloor }) {
   quay(0,-21.5,83,50);
   for (const k of sides) {
     quay(k*33,15,17,23);
-    for (let i=0; i<8; i++) box(k*(24.3-.48*i),23,2.55-.29*i,.53,8,.59,ash);
+    for (let i=0; i<8; i++) {
+      const x = k*(24.3-.48*i);
+      box(x,23,2.55-.29*i,.53,8,.59,ash);
+      floors.push({x,z:23,w:.265,d:4,y:3.14-.29*i});
+    }
     footbridge(k*33,27.5,4,0.5*PI,.15);
   }
 

@@ -93,7 +93,7 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
     for (let i=0;i<nodes.length-1;i++) {
       const [x,z] = nodes[i], [u,v] = nodes[i+1];
       const [ax,az] = nodes[i-1] ?? nodes[i], [bx,bz] = nodes[i+2] ?? nodes[i+1];
-      const steps = Math.ceil(hypot(u-x,v-z)/2);
+      const steps = Math.ceil(hypot(u-x,v-z)/(crop ? 2 : .78));
       for (let j=i ? 1 : 0;j<=steps;j++) {
         const t = j/steps, blend = t*t*(3-2*t), left = t*(1-t)**2*.5, right = t*t*(t-1)*.5;
         const px = x+(u-x)*blend+(u-ax)*left+(bx-x)*right;
@@ -105,7 +105,7 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
           const a = px-w*sin(angle), b = pz+w*cos(angle);
           const color = crop ? (k===0 || k===6 ? 0x847637 : 0xb8a456)
             : k===0 || k===6 ? 0x879350 : k===3 && width>3 ? 0xada065 : 0xc4a471;
-          return point(a,turf(a,b)+(crop ? .41+rand()*.13 : .105),b,color,.86+.19*rand());
+          return point(a,turf(a,b)+(crop ? .41+rand()*.13 : .13),b,color,.86+.19*rand());
         });
         if (last) for (let k=0;k<6;k++) quad(last[k],last[k+1],row[k+1],row[k]);
         last = row;
@@ -171,8 +171,8 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
   }
   const stone = 0xa69a83;
   function smial(x,z,i) {
-    const y = levels[i], hero = north && !i, w = hero ? 9.7 : 7+rand()*1.8;
-    const roof = q => (hero ? 4.3 : 3.64)-1.2*q*q+.2*sin(q*5+i);
+    const y = levels[i], hero = north && !i, w = hero ? 9.7 : 6.4+rand()*2.9;
+    const roof = q => (hero ? 4.3 : 3.36+.32*cos(i*3))-1.2*q*q+.2*sin(q*5+i);
     // Turf slopes into the hillside at the back, wraps the gable on both sides.
     let last;
     for (let j=0;j<=12;j++) {
@@ -195,7 +195,7 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
       beam(u,a-.11,z+.94,v,b-.11,z+.94,.21,oak);
     }
     for (const k of [-1,1]) {
-      opening(x+k*3.66,y+1.65,z,.76,0xffc373,false);
+      opening(x+k*(3.55+.4*cos(i)),y+1.62,z,.69+.07*sin(i),i%3 ? 0xffc373 : 0xffd690,false);
       if (hero) opening(x+k*6.59,y+1.74,z,.68,0xffd690,false);
       box(x+k*2,z,y-.21,.26,.49,3.97,oak);
       box(x+k*4.5,z+.55,y-.27,5.3,1.12,.83,pick(rubble));
@@ -207,11 +207,12 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
     }
     const radius = hero ? .93 : .78;
     opening(x,y+.32+radius,z,radius,[0x205c38,0x8a2e2a,0x426481,0xb7802a,0x742c31][i%5],true);
-    chimney(x-3.8,z-4,y+2,5.85);
+    chimney(x+(i%2 ? 3.8 : -3.8),z-4,y+2,5.42+.91*cos(i*2));
     if (hero) chimney(x+6.2,z-6,y+2,6.1);
     for (let j=0;j<3;j++) box(x,z+.42+j*.9,y-.5,3.11+j*.53,.93,.83-.09*j,stone);
     for (const k of [-1,1]) wall(x+k*2.25,z+4,x+k*10.2,z+2,7);
-    tree(x+3,z-8,hero ? 28 : 11+rand()*5,pick(leaf),max(y+4.1,turf(x+3,z-8))-.5);
+    const u = x+(hero ? 3 : 6*cos(i*2)), v = z-(hero ? 8 : 7+rand()*6);
+    if (hero || i%3 !== 2) tree(u,v,hero ? 28 : 9+rand()*10,pick(leaf),max(y+3.6,turf(u,v))-.75);
   }
   homes.forEach((p,i)=>smial(...p,i));
 
@@ -362,23 +363,39 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
     }
     for (const k of [-1,1]) {
       const a = z+w*k,b = a+9*k;
-      const h = turf(x,b)+.17;
-      quad(point(x-2.6,top(1),a,stone),point(x+2.6,top(1),a,stone),
-        point(x+2.5,h,b,0xc4a471),point(x-2.5,h,b,0xc4a471));
-      path([[x,b],[x+2,b+7*k],[x+4,b+16*k]],4.5);
+      let prev;
+      for (let j=0;j<=10;j++) {
+        const t = j/10, v = a+10*k*t;
+        const row = [-1,1].map(side => {
+          const u = x+side*(2.6-.18*t);
+          const y = top(1)+(turf(u,v)+.11-top(1))*t;
+          return point(u,y,v,j<4 ? stone : 0xc4a471);
+        });
+        if (prev) quad(prev[0],prev[1],row[1],row[0]);
+        prev=row;
+      }
+      const bend = [ [x,b-1*k], [x+.3,b+6*k], [x+4,b+14*k] ];
+      path(bend.concat(k===1 ? [[65,142],[89,147],[137,178],[184,181]]
+        : [[45,44],[25,31],[2,18],[-22,24],[-36,37],[-52,42]]),4.1);
     }
   }
 
   const doorLane = homes.map(([x,z])=>[x+2,z+8]).sort((a,b)=>a[0]-b[0]);
-  path(doorLane,3.45);
+  if (!north) path(doorLane,2.7);
   for (const [x,z] of homes) path([[x,z+2],[x+.37,z+5],[x+2,z+8]],1.83);
   if (north) {
     mill(-43,stream(-43)-16);
     bridge(47);
-    path([[-43,stream(-43)-5],[-25,24],[2,18],[27,32],[51,stream(47)-radius(47)-27]],4.8);
-    path([[51,stream(47)+radius(47)+27],[65,142],[89,147],[137,178],[184,181]],5.2);
-    path([[-2,-64],[18,-59],[22,-39],[11,-16],[2,18]],3.71);
-    path([[-161,27],[-123,23],[-72,31],[-48,23],[-25,24]],4);
+    // Follow the shoulders of the hill, with one switchback behind
+    // Bagshot Row instead of joining the front doors in a straight line.
+    path([[-2,-64],[-14,-61],[-28,-55],[-32,-51],[-30,-47],
+      [-17,-43],[-1,-36],[18,-32],[36,-37],[44,-38]],2.45);
+    path([[-131,-34],[-146,-27],[-150,-17],[-138,-7],[-118,-3],[-101,-4],
+      [-78,-12],[-60,-26],[-47,-25],[-34,-19],[-16,-15],[3,-8],[13,-11],
+      [23,-22],[44,-38],[60,-34],[81,-22],[103,-26],[127,-36]],2.91);
+    path([[3,-8],[8,1],[2,18]],3.23);
+    path([[-161,27],[-123,23],[-72,31],[-48,23],[-22,24]],3.72);
+    path([[-101,-4],[-95,7],[-107,18],[-123,23]],2.5);
     tree(-21,3,27,0x516932,turf(-21,3));
     for (let i=0;i<8;i++) {
       const u=-40+i*4.2,v=11+3*cos(i*.75);
@@ -419,6 +436,59 @@ export function shire({ground, registerFloor, point, quad, tree, lathe, box}, vi
     }
     fence(-61,25,-32,21,10);
     fence(33,23,66,43,12);
+  }
+
+  // Lay hazel hedges in short irregular runs. Bury the trunks so the
+  // thickets knit into one another instead of reading as rows of saplings.
+  function hedge(x,z,u,v,h=3.1) {
+    const n = Math.ceil(hypot(u-x,v-z)/1.85);
+    for (let i=0;i<n;i++) {
+      const t=(i+rand()*.65)/n;
+      const a=x+(u-x)*t+rand()-.5, b=z+(v-z)*t+.83*sin(7*t)+rand()-.5;
+      const height=h*(.87+rand()*.51);
+      tree(a,b,height*1.46,pick(leaf),turf(a,b)-height*.55);
+    }
+  }
+  for (const [x,z] of homes) {
+    const side = x < 0 ? -1 : 1;
+    hedge(x+side*11,z+4,x+side*15,z-7,2.75);
+    hedge(x-10,z+3,x-3,z+4,1.68);
+    hedge(x+4,z+5,x+10,z+4,1.73);
+    for (let i=0;i<4;i++) {
+      const u=x-side*(12+i*1.53), v=z-4;
+      const shade = [0x8c703d,0x9c9848,0x97803e,0xa8a452][i];
+      for (let j=0;j<7;j++) {
+        const a=u+.2*sin(j), b=v+j;
+        lathe(a,b,turf(a,b),.75,.91,[[-.39,1,.5],[.42+rand()*.41,.84],[.92,0]],shade,7);
+      }
+    }
+  }
+  const runs = north ? [
+    [-121,17,-86,24],[-84,42,-58,37],[-92,39,-131,46],
+    [52,25,90,9],[95,6,123,-3],[127,-3,158,8],[91,15,103,56],
+    [-18,-55,-28,-49],[-46,-41,-22,-33],[-18,-32,8,-24],
+    [43,-58,15,-49],[49,37,56,52],[53,77,71,75],[-34,56,-24,50],
+    [-14,26,8,31],[23,40,25,52],[-100,81,-55,92],[60,115,90,110]
+  ] : [
+    [-61,26,-33,22],[33,22,57,35],[-52,-4,-35,7],[31,-16,61,4],
+    [75,4,98,-10],[-138,31,-112,24],[-110,26,-100,39],[-93,43,-67,48],
+    [106,33,150,31],[-134,10,-148,12],[47,97,100,81],[-91,72,-66,80],
+    [-177,47,-153,37],[11,-33,30,-31],[39,-3,36,12],[150,47,173,54]
+  ];
+  for (const line of runs) hedge(...line);
+  const clusters = north ? [[-41,-36],[-81,-3],[10,-47],[63,-20],
+    [-124,9],[113,15],[-68,40],[81,48],[25,38],[-156,54]] :
+    [[-26,-12],[47,-23],[-74,5],[74,8],[160,7],[52,30],[-134,23],[-52,29]];
+  for (const [x,z] of clusters) {
+    for (let i=0;i<8;i++) {
+      const a=x+rand()*13-6, b=z+rand()*9-4;
+      tree(a,b,4+rand()*8,pick(leaf),turf(a,b)-1);
+    }
+  }
+  for (let i=0;i<82;i++) {
+    const x=rand()*329-160, z=stream(x)+(radius(x)+3)*(i%2 ? -1 : 1);
+    if (north && (abs(x-47)<9 || abs(x+43)<15)) continue;
+    hedge(x,z,x+5,z+1,1.85+rand()*1.7);
   }
 
   // Brush along the field margins, with little sprays of grass and wildflowers.
