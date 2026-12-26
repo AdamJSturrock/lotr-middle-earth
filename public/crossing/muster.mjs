@@ -11,6 +11,7 @@ import { calibrateHead, fitCastProfile } from './musterFaceCalibration.mjs';
 import { refineHeadGeometry } from './musterHeadGeometry.mjs';
 import { bindRobe } from './musterDrape.mjs';
 import { bindCandleGrip, bindCostumeHands } from './musterHands.mjs';
+import { bindSkirt, loadRobe, resamplePanel, sampleRobe } from './musterRobeMotion.mjs';
 import { bakeTrain, TRAIN_COLS, TRAIN_ROWS, TRAIN_TOP, TRAIN_BOTTOM } from './musterTrain.mjs';
 import { bindGaze, isStockMusterHead, paintedEyeRegion } from './musterGaze.mjs';
 import { fitTearPath, tearTravel } from './musterTear.mjs';
@@ -1301,11 +1302,13 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   scene.add(rim, rim.target);
 
   // 1. Await our parallel-cached 1:1 Weta Bigature Orthanc + Heroes GLBs alongside Dual-IBL!
-  const [[orthancFile, sarumanFile, grimaFile, urukHeroFile], , guidePaths, offlineTrain] = await Promise.all([
+  const [[orthancFile, sarumanFile, grimaFile, urukHeroFile], , guidePaths, offlineTrain, leadRobe, followerRobe] = await Promise.all([
     heroGlbsPromise,
     dualEnvPromise,
     readFit('guides.json'),
     readFit('train.json'),
+    loadRobe('saruman'),
+    loadRobe('grima'),
   ]);
 
   const orthanc = orthancFile.scene;
@@ -1463,7 +1466,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     } catch (err) {
       console.warn('[muster] Strand fallback', err);
     }
-    const controller = createCharacterController(root, file.animations, lead, costume, eyeLighting, offlineTrain);
+    const controller = createCharacterController(root, file.animations, lead, costume, eyeLighting,
+      offlineTrain, lead ? leadRobe : followerRobe);
     const beard = hair?.group.getObjectByName('Saruman_StrandBeard');
     if (beard) beard.visible = !hiddenBeard;
     return {
@@ -3275,6 +3279,18 @@ export function trainYaw(t, w) {
   return lerp(lerp(profile, heading, ramp(t, 4.95, 6.5)), 0.03, ramp(t, 13.5, 14.7));
 }
 
+// The listener holds his own profile past the table. The offline robe bake
+// reads the same facing as the live pose.
+export function heroYaw(t, w, isSaruman) {
+  if (isSaruman) return trainYaw(t, w);
+  const profileHold = ramp(t, 2.50, 3.90) * (1.0 - ramp(t, 4.3, 8.1));
+  const baseYaw = lerp(lerp(-0.10, -0.05, ramp(t, 7.0, 13.8)), 0.92, profileHold);
+  const moveBlend = smooth(clamp01((w.speed - 0.15) / 0.55))
+    * (1.0 - profileHold)
+    * (1.0 - ramp(t, 13.7, 15.1));
+  return lerp(baseYaw, clampNum(w.heading, -0.45, 0.55), moveBlend * 0.65);
+}
+
 // Keep the fallback catchlight inside the same aperture that bindGaze
 // replaces. Otherwise a second glint can survive on the skin during a blink.
 function bindPaintedEyes(root, isSaruman) {
@@ -3313,7 +3329,7 @@ export function closeWalkCycle(source) {
   return clip;
 }
 
-function createCharacterController(root, animations, isSaruman, fabric, eyeLighting = ENV_U, offlineTrain = null) {
+function createCharacterController(root, animations, isSaruman, fabric, eyeLighting = ENV_U, offlineTrain = null, robeTrack = null) {
   const mixer = new THREE.AnimationMixer(root);
   const idleClip = THREE.AnimationClip.findByName(animations, 'idle');
   const walkClip = closeWalkCycle(THREE.AnimationClip.findByName(animations, 'walk'));
@@ -3342,7 +3358,12 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
   const drape = uniform(new THREE.Vector4()); // sway, depth, clock, movement
   const shoulderPull = uniform(new THREE.Vector2());
   const trainPoints = isSaruman ? Array.from({ length: TRAIN_COLS * TRAIN_ROWS }, () => new THREE.Vector3()) : null;
-  let robe;
+  // The baked back panel at its own density. The coarse train still drives
+  // the sleeves and the drawn folds, read from the same solve.
+  const panelRows = isSaruman && robeTrack ? robeTrack.rows : TRAIN_ROWS;
+  const panelCols = isSaruman && robeTrack ? robeTrack.cols : TRAIN_COLS;
+  const panelPoints = isSaruman ? Array.from({ length: panelCols * panelRows }, () => new THREE.Vector3()) : null;
+  let robe, skirt;
   if (costume?.material?.isNodeMaterial && !costume.material.positionNode) {
     const bind = THREE.TSL.positionGeometry;
     const cloth = float(1).sub(smoothstep(0.02, 0.085, bind.z));
@@ -3369,26 +3390,30 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
       // Bind each back vertex to four points of a coarse shoulder-to-hem
       // simulation. Using the original local coordinates keeps both sides
       // of every texture seam on the same patch when a leg bends.
-      const table = uniformArray(trainPoints);
       const drop = clamp(float(TRAIN_TOP).sub(bind.y).div(TRAIN_TOP - TRAIN_BOTTOM), 0, 1);
       const across = bind.x.div(drop.mul(drop).mul(0.13).add(0.18));
-      const row = drop.mul(TRAIN_ROWS - 1);
-      const col = clamp(across.mul(0.5).add(0.5), 0, 1).mul(TRAIN_COLS - 1);
-      const r = min(floor(row), float(TRAIN_ROWS - 2));
-      const c = min(floor(col), float(TRAIN_COLS - 2));
-      const i = r.mul(TRAIN_COLS).add(c);
-      const strip = (base) => mix(table.element(uint(base)), table.element(uint(base.add(1))), col.sub(c));
-      const wave = mix(strip(i), strip(i.add(TRAIN_COLS)), row.sub(r));
+      const patch = (points, rows, cols) => {
+        const table = uniformArray(points);
+        const row = drop.mul(rows - 1);
+        const col = clamp(across.mul(0.5).add(0.5), 0, 1).mul(cols - 1);
+        const r = min(floor(row), float(rows - 2));
+        const c = min(floor(col), float(cols - 2));
+        const i = r.mul(cols).add(c);
+        const strip = (base) => mix(table.element(uint(base)), table.element(uint(base.add(1))), col.sub(c));
+        return mix(strip(i), strip(i.add(cols)), row.sub(r));
+      };
+      const wave = patch(trainPoints, TRAIN_ROWS, TRAIN_COLS);
+      const cloak = patch(panelPoints, panelRows, panelCols);
       // Keep the original broad train at rest. The walk now drives its
       // movement through the cloth instead of swinging both legs' pleats
       // through the same sine curve. Keep cuffs clear of the moving panel.
       const outer = float(1).sub(smoothstep(1.0, 1.32, abs(across)));
       const weight = max(train, back.mul(outer));
       const lag = bind.sub(positionLocal).mul(train);
-      dx = lag.x.mul(0.89).sub(direction.mul(inset)).add(wave.x.mul(weight));
-      dy = dy.add(lag.y.mul(0.91)).add(wave.y.mul(weight));
+      dx = lag.x.mul(0.89).sub(direction.mul(inset)).add(cloak.x.mul(weight));
+      dy = dy.add(lag.y.mul(0.91)).add(cloak.y.mul(weight));
       dz = lag.z.mul(0.94).sub(hem.mul(0.068).add(0.018).mul(train))
-        .sub(inset.mul(0.20)).add(wave.z.mul(weight));
+        .sub(inset.mul(0.20)).add(cloak.z.mul(weight));
 
       // Shape broad folds around the moving calf. As the lower edge is
       // swept back, the fold opens towards that foot and gathers above it.
@@ -3436,6 +3461,13 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
     } else {
       dx = bind.x.mul(shoulder.mul(0.23).add(drop.mul(0.12))).mul(cloth);
       dz = float(0);
+      if (robeTrack) {
+        skirt = bindSkirt(costume, robeTrack, followerWalk.tEnd);
+        dx = dx.mul(skirt.weight.oneMinus()).add(skirt.offset.x);
+        dy = dy.add(skirt.offset.y);
+        dz = skirt.offset.z;
+        costume.material.normalNode = skirt.shade(costume.material.normalNode ?? THREE.TSL.normalView);
+      }
     }
     const motion = vec3(
       dx.add(drape.x.mul(free)).add(billow.mul(0.011)),
@@ -3547,18 +3579,20 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
   const cycles = isSaruman ? 10 : 15;
   const firstPlant = 1 / 33;
   const strideLen = walk.sample(walk.tEnd).dist / (cycles + firstPlant);
-  const sampleTrain = robe ? bakeTrain(walk, strideLen, offlineTrain) : null;
+  // A local preview train still wins over the shipped solve.
+  const trackTrain = robe && (offlineTrain || !robeTrack) ? bakeTrain(walk, strideLen, offlineTrain) : null;
+  const sampleTrain = robe && ((t) => {
+    if (trackTrain) {
+      trackTrain(t, trainPoints);
+      resamplePanel(trainPoints, TRAIN_ROWS, TRAIN_COLS, panelPoints, panelRows, panelCols);
+    } else {
+      sampleRobe(robeTrack, t, panelPoints);
+      resamplePanel(panelPoints, panelRows, panelCols, trainPoints, TRAIN_ROWS, TRAIN_COLS);
+    }
+  });
   robe?.bakeSleeves(walk, strideLen, balconyLift);
 
-  function walkYaw(t, w) {
-    if (isSaruman) return trainYaw(t, w);
-    const profileHold = ramp(t, 2.50, 3.90) * (1.0 - ramp(t, 4.3, 8.1));
-    const baseYaw = lerp(lerp(-0.10, -0.05, ramp(t, 7.0, 13.8)), 0.92, profileHold);
-    const moveBlend = smooth(clamp01((w.speed - 0.15) / 0.55))
-      * (1.0 - profileHold)
-      * (1.0 - ramp(t, 13.7, 15.1));
-    return lerp(baseYaw, clampNum(w.heading, -0.45, 0.55), moveBlend * 0.65);
-  }
+  const walkYaw = (t, w) => heroYaw(t, w, isSaruman);
 
   // Both walk clips begin with a bind sample. The ankle passes under the
   // hip on frames 1 and 17.5 of the 33-frame cycle. Pin that central stance
@@ -3773,6 +3807,7 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
       releaseCandleGrip?.();
       hands?.dispose();
       robe?.dispose();
+      skirt?.dispose();
       gaze?.dispose();
       mouth?.dispose();
     },
@@ -3867,10 +3902,11 @@ function createCharacterController(root, animations, isSaruman, fabric, eyeLight
       const stride = distTraveled * (2 * Math.PI / strideLen);
       const sway = Math.sin(stride) * walkW;
       const breeze = ramp(t, 11.8, 13.8);
-      sampleTrain?.(t, trainPoints);
+      sampleTrain?.(t);
+      skirt?.update(t);
       drape.value.set(
-        (robe ? 0.009 : 0.038) * Math.sin(stride - 1.15) * walkW - breeze * (0.024 + 0.015 * Math.sin(clothTime * 2.1)),
-        (robe ? -0.009 : -0.033) * walkW - breeze * (0.021 + 0.010 * Math.sin(clothTime * 3.1 + 0.5)),
+        (robe || skirt ? 0.009 : 0.038) * Math.sin(stride - 1.15) * walkW - breeze * (0.024 + 0.015 * Math.sin(clothTime * 2.1)),
+        (robe || skirt ? -0.009 : -0.033) * walkW - breeze * (0.021 + 0.010 * Math.sin(clothTime * 3.1 + 0.5)),
         clothTime + (isSaruman ? 0 : 0.43),
         Math.min(1, walkW * 0.86 + breeze * (0.71 + 0.24 * Math.sin(clothTime * 1.15))),
       );
