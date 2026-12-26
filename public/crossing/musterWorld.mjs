@@ -1,3 +1,5 @@
+import { districts } from './atlasDistricts.mjs';
+import { createWildlife } from './atlasWildlife.mjs';
 import { initRaster } from './raster.mjs';
 import { THREE, OrbitControls } from '../vendor/crossing-cf7c979f.mjs';
 import { makeSurface } from './atlasSurface.mjs';
@@ -14,7 +16,10 @@ import { createWoodland } from './atlasForest.mjs';
 import { rivers } from './atlasWaters.mjs';
 import { sample } from './atlasTerrain.mjs';
 import { createSites, releaseTree } from './atlasSites.mjs';
-export const places = [...majorPlaces, ...extraPlaces];
+const landmarks = new Set(['isengard','helms-deep','edoras','minas-tirith','mount-doom','barad-dur','weathertop']);
+export const places = [...majorPlaces, ...extraPlaces].map(p => ({
+  ...p, landmark: districts.has(p.id) || landmarks.has(p.id),
+}));
 export { journeys };
 const byId = new Map(places.map(p => [p.id, p]));
 const itinerary = new Set(journeys.map(j => j.id));
@@ -141,6 +146,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   const report = message => { error = message; dirty = true; };
   const sites = createSites(scene, t, lifetime.signal, report);
   const settlements = createSettlements(scene);
+  const wildlife = createWildlife(scene, 1, sample, settlements.floor);
   let trail, trailId, routeFraction = 0, playing = false, chartView, followMarker = false;
   function roadPoint() {
     return itinerary.has(active) ? sampleJourney(active, routeFraction) : null;
@@ -208,18 +214,11 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   // local ground. Both building heights and distances use the map scale.
   const views = {
     ...viewpoints,
-    // Look up the Water, over the inn roofs and along the river quays.
-    // Keep the far edge of the town above the foreground roof ridges.
-    hobbiton: [.17, 5, 9, .014],
-    bywater: [.145, 5, -13, .009],
-    bree: [.161, 8, -23, .009],
-    esgaroth: [.315, 6, 17, .011],
-    rivendell: [.295, 5, 21, .054],
-    dale: [.316, 8, 14, .019],
+    ...Object.fromEntries(Array.from(districts, ([id,d]) => [id,d.view])),
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.139, 28, 22, .007],
-    isengard: [1.53, 18, 23, .072],
+    isengard: [1.21, 7, 21, .133],
     'minas-tirith': [1.39, 18, 104, .295],
     'barad-dur': [2.34, 10, -119, .675],
     'mount-doom': [8.6, 16, -45, .16],
@@ -425,7 +424,8 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     const focus = THREE.MathUtils.smoothstep(orbit.getDistance(), .18, .85);
     const eyeX = lerp(center.x, camera.position.x, 1 - focus);
     const eyeZ = lerp(center.z, camera.position.z, 1 - focus);
-    settlements.update(center.x, center.z, orbit.getDistance(), camera);
+    settlements.update(center.x, center.z, orbit.getDistance(), camera, dt);
+    wildlife.update(camera,dt);
     trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y, camera);
     beacons.update(camera, t.value);
     renderer.render(scene, camera);
@@ -456,6 +456,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       labels.replaceChildren();
       beacons.dispose();
       sites.dispose();
+      wildlife.dispose();
       settlements.dispose();
       chartView?.dispose();
       trees.dispose();

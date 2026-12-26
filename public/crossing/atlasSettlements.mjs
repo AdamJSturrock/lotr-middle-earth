@@ -1,7 +1,14 @@
 // Atlas miniatures. Work in metres relative to each pin to retain details
 // such as timber frames hundreds of kilometres from the world origin.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
-import { places, extraPlaces } from './atlasPlaces.mjs';
+import { sites, districts } from './atlasDistricts.mjs';
+import { elven } from './atlasElven.mjs';
+import { dwarven } from './atlasDwarven.mjs';
+import { gondor } from './atlasGondor.mjs';
+import { haven } from './atlasHavens.mjs';
+import { stronghold } from './atlasStrongholds.mjs';
+import { hamlet } from './atlasHamlets.mjs';
+import { createVillagers } from './atlasVillagers.mjs';
 import { sample } from './atlasTerrain.mjs';
 
 import { shire } from './atlasShire.mjs';
@@ -35,6 +42,7 @@ function shelter(vertices, colors, trees) {
   const nearby = [-768, -1, 1, 768, -767, 767, -769, 769];
   for (let i=0; i<vertices.length; i+=3) {
     const k = texel(vertices[i]*1000,vertices[i+2]*1000);
+    if (k < 8*769 || k >= height.length-8*769) continue;
     const y = vertices[i+1]*1000 + .4;
     let occlusion = 0;
     for (const d of nearby) {
@@ -127,35 +135,57 @@ function miniature(site, build, material, units, terrain) {
   mesh.position.set(cx,base,cz);
   mesh.scale.setScalar(1000 * metre);
   mesh.castShadow = mesh.receiveShadow = true;
-  return {mesh, trees, floorAt};
+  return {id:site.id, mesh, trees, floorAt};
 }
 
-const builders = { hobbiton: shire, bywater: shire, bree, rivendell, dale, esgaroth: lakeTown };
-const sites = [...places, ...extraPlaces].filter(site => Object.hasOwn(builders,site.id));
+const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet };
 
 export function createSettlements(scene, units = 1, terrain = sample, grown) {
   const loaded = new Map();
   const forest = createSettlementTrees(scene, grown);
   const metre = units === 1 ? .001 : 1;
-  let material;
+  const residents = typeof document === 'undefined' ? null : createVillagers(scene, units);
+  const visibleSites = [];
+  let material, frame = 0;
   return {
-    update(x,z,range,camera) {
+    update(x,z,range,camera,dt=0) {
+      frame++;
+      visibleSites.length = 0;
       for (const site of sites) {
         const distance = hypot(x - site.x * units, z - site.z * units);
-        const visible = units === 1 ? range < 8 && distance < .35 + 1.8*range
-          : distance < 4000 && range < 3400;
+        const {kind} = districts.get(site.id);
+        const small = kind === 'hamlet';
+        const visible = units === 1 ? range < (small ? 2 : 6) && distance < .35 + 1.8*range
+          : distance < (small ? 1350 : 3200) && range < (small ? 1200 : 3000);
         let town = loaded.get(site);
         if (visible && !town) {
           material ??= createTownMaterial();
-          town = miniature(site, builders[site.id], material, units, terrain);
+          town = miniature(site, builders[kind], material, units, terrain);
           loaded.set(site,town);
           scene.add(town.mesh);
           if (typeof document !== 'undefined') forest.plant(town.mesh, town.trees);
           town.trees = null;
         }
-        if (town) town.mesh.visible = visible;
+        if (!town) continue;
+        town.mesh.visible = visible;
+        if (visible) {
+          visibleSites.push(town);
+          town.lastSeen = frame;
+        }
+      }
+      // Keep recent stops for the return journey. Never evict a visible neighbour.
+      if (loaded.size > 7) {
+        const stale = [...loaded].filter(([,t]) => !t.mesh.visible).sort((a,b) => a[1].lastSeen-b[1].lastSeen);
+        for (const [site,town] of stale) {
+          if (loaded.size <= 7) break;
+          forest.remove(town.mesh);
+          town.mesh.removeFromParent();
+          town.mesh.geometry.dispose();
+          loaded.delete(site);
+        }
       }
       forest.update(camera);
+      residents?.update(camera,dt,visibleSites);
     },
     floor(x,z) {
       for (const {mesh,floorAt} of loaded.values()) {
@@ -168,6 +198,7 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
       return -Infinity;
     },
     dispose() {
+      residents?.dispose();
       forest.dispose();
       for (const {mesh} of loaded.values()) {
         mesh.removeFromParent();

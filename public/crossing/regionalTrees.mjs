@@ -1,3 +1,4 @@
+import { cleared } from './atlasDistricts.mjs';
 // Generate stable tree sites on the terrain worker. Near the camera every root
 // is a tree. Farther out the same grids carry whole groves, each drawn from one
 // sheet, so a wood stays closed from the ground to high above the mountains.
@@ -88,6 +89,7 @@ export function regionalTreeSites({ cx, cz, alt, field = 0 }, terrain) {
       const ax = x/WORLD_KM_TO_M, az = z/WORLD_KM_TO_M;
       const roll = hash(i,j,step+73), cover = forestDensity(ax, az, .1), least = step > 200 ? .42 + .2 * roll : .16 + .34 * roll;
       if (clump ? cover < least : roll >= cover || crowded(x, z, step)) continue;
+      if (cleared(ax,az,WORLD_KM_TO_M,roll)) continue;
       const y = rootHeight(terrain, dx, dz);
       if (!Number.isFinite(y)) continue;
       sampleMiddleEarth(x, z, s);
@@ -154,7 +156,7 @@ export function forestFieldCover(terrain) {
     const pale = Math.max(0, biomes[a * 4 + 1] - .15) / .25 + Math.max(0, biomes[a * 4 + 2] - .3) / .3;
     const bare = Math.min(1, Math.max(0, (biomes[a * 4] - .5) / .4));
     let cover = Math.min(forest, forestDensity(ax, az, .1)) * Math.max(0, 1 - pale) * (1 - bare * bare * (3 - 2 * bare));
-    if (!(cover > 0)) continue;
+    if (!(cover > 0) || cleared(ax,az,WORLD_KM_TO_M,.5)) continue;
     // A road between two vertices still opens the wood, so widen it to the grid.
     const wide = .045 + .5 * step * 2 ** Math.floor(a / area) / WORLD_KM_TO_M;
     const road = roadDistance(ax, az);
