@@ -93,7 +93,10 @@ function tint(c, i, x, z, s, slope, cover, j, spacing) {
     (1 - smooth(875, 1170, x));
   const basin = 1 - smooth(.56, .92, hypot(x, z));
   const arid = max(ash, basin, smooth(460, 810, z) * smooth(122, 328, x), smooth(600, 1250, x));
-  const snow = smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
+  // Snow gathers in the hanging valleys and on shoulders, leaving the
+  // steep rock ribs bare. Broad distant mesh cells average over the ribs.
+  const exposure = smooth(.42, 1.02, slope + ridge * .22) * (1 - smooth(.16, .85, spacing));
+  const snow = (1 - exposure) * smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
   const meadow = smooth(-.62, .96, ridge + .22 * noise(x*.97, z*1.05));
   const granite = smooth(.16, .76, slope + y * .18 + ridge * .09 + ash * .23);
   cover[j+1] = Math.round(ash * 255);
@@ -113,9 +116,12 @@ function tint(c, i, x, z, s, slope, cover, j, spacing) {
     g += (c[i+1] - g) * land;
     b += (c[i+2] - b) * land;
   }
-  r += (.20 - r) * granite + .21 * beach;
-  g += (.19 - g) * granite + .16 * beach;
-  b += (.18 - b) * granite + .11 * beach;
+  // Iron-stained beds distinguish the Redhorn from the paler southern summits.
+  const face = exposure * smooth(1.8, 2.65, y);
+  const iron = face > 0 ? face * (1 - smooth(2, 7, hypot(x - 50, z + 327))) : 0;
+  r += (.20 - .076 * face + .065 * iron - r) * granite + .21 * beach;
+  g += (.19 - .068 * face - .025 * iron - g) * granite + .16 * beach;
+  b += (.18 - .045 * face - .05 * iron - b) * granite + .11 * beach;
   c[i]   = r * dark * (1 - snow) + snow * .80;
   c[i+1] = g * dark * (1 - snow) + snow * .84;
   c[i+2] = b * dark * (1 - snow) + snow * .90;

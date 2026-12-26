@@ -2131,7 +2131,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
       return Math.max(0, valleyY);
     }
     const sample = sampleMiddleEarth(x, z, crowSurface);
-    return Math.max(sample.y, sample.isWater ? sample.waterY : -Infinity, fordHeight(x, z));
+    return Math.max(sample.y, sample.isWater ? sample.waterY : -Infinity, fordHeight(x, z), middleEarth.settlementFloor(x, z));
   }
   function launchCrow(yaw) {
     focus.reset();
@@ -2614,7 +2614,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
         return Math.max(0, valleySurface(x, z), sampleMiddleEarth(x, z, _walkSample).y) + 1.85;
       }
       const sampled = sampleMiddleEarth(x, z, _walkSample);
-      if (Number.isFinite(sampled?.y)) return Math.max(sampled.y, fordHeight(x, z)) + 1.85;
+      if (Number.isFinite(sampled?.y)) return Math.max(sampled.y, fordHeight(x, z), middleEarth.settlementFloor(x, z)) + 1.85;
       if (Number.isFinite(latestWorldInfo?.altitudeM)) return (camera.position.y - latestWorldInfo.altitudeM) + 1.85;
       return groundYAt(x, z) + 1.85;
     },

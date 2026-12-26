@@ -23,6 +23,7 @@ import {
   poseColumns, poses, rankJitter, shadowCellM, shadowGrid, sizeSpread, spacing,
   strikePoses, sunFrame, sunTurns, surgeM, surgePeriod, viewColumns, walkSpeed, pictureLayout, pictureBytes,
 } from './armyLayout.mjs';
+import { closeGround, closeGroundOn } from './closeGround.mjs';
 
 const {
   Fn, If, Loop, uniform, uniformArray, storage, instancedArray, instanceIndex, atomicAdd, atomicStore, atomicLoad,
@@ -2410,6 +2411,13 @@ export async function mount(canvas, settings, report, signal, fail) {
     const agl = Number.isFinite(worldInfo?.altitudeM)
       ? Math.max(0, worldInfo.altitudeM)
       : Math.max(0, camera.position.y);
+    // The continental cruise speed can cross a village in one second.
+    // Keep a walking-scale approach until the camera clears the rooftops.
+    const floor = dressed.middleEarth?.settlementFloor(camera.position.x, camera.position.z);
+    if (Number.isFinite(floor) && agl < 200) {
+      const above = Math.max(0, camera.position.y - floor);
+      return Math.min(120, 5 + above * .58) * flySpeedScale;
+    }
     // Smooth scale from intimate Isengard detail (5..360 m/s) up to soaring continental jet cruise (400..3500 m/s)
     const outsideT = Math.min(1, Math.max(0, (dist - 1800) / 4400));
     const outsideSmooth = outsideT * outsideT * (3 - 2 * outsideT);
@@ -2487,7 +2495,8 @@ export async function mount(canvas, settings, report, signal, fail) {
     const upIn = (flyHeld.has('KeyE') || flyHeld.has('Space') ? 1 : 0) - (flyHeld.has('KeyQ') || flyHeld.has('KeyC') ? 1 : 0);
     if (!f && !r && !upIn) return;
     const mult = (flyHeld.has('ShiftLeft') || flyHeld.has('ShiftRight')) ? 4.0 : (flyHeld.has('AltLeft') || flyHeld.has('AltRight')) ? 0.20 : 1.0;
-    const baseSpd = flyNav === 'walk' ? 12.0 : adaptiveFlySpeed();
+    const walkingTown = flyNav === 'walk' && Number.isFinite(dressed.middleEarth?.settlementFloor(camera.position.x, camera.position.z));
+    const baseSpd = flyNav === 'walk' ? (walkingTown ? 1.8 : 12.0) : adaptiveFlySpeed();
     const dist = baseSpd * mult * dt;
     const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     if (flyNav === 'walk') { fwd.y = 0; if (fwd.lengthSq() > 1e-6) fwd.normalize(); }
@@ -2503,6 +2512,10 @@ export async function mount(canvas, settings, report, signal, fail) {
   };
 
   function drawFrame() {
+    if (dressed && !filming && flyNav === 'fly') {
+      const floor = dressed.middleEarth?.settlementFloor(camera.position.x, camera.position.z);
+      if (Number.isFinite(floor)) camera.position.y = Math.max(camera.position.y, floor + 1.6);
+    }
     aim();
     const activePasses = meshletsActive && expand
       ? (shadowsOn ? passesMeshlets : passesMeshletsNoShadow)
@@ -3117,7 +3130,10 @@ function ground(pit = false, shade = null, planShade = null, cutout = null) {
     const roadCol = mix(muddyRoad, outsideRoad, outsideMask);
     const baseSurface = mix(mix(ashPit, nzMeadow, outsideMask), roadCol, roadMask.mul(0.46))
       .mul(float(1.0).add(fine.mul(0.05)).max(0.75));
-    material.colorNode = baseSurface.mul(planShade ?? 1);
+    // Close to, the maps give way to mud and crushed stone worked out per pixel. Standing water lies smooth.
+    const paved = roadMask.mul(0.6);
+    const close = closeGroundOn() ? closeGround({ soil: paved.oneMinus(), stone: paved }) : null;
+    material.colorNode = baseSurface.mul(planShade ?? 1).mul(close?.tone ?? 1);
     const pitRough = mix(float(0.95), puddleRough, wetMask);
     const landRough = mix(pitRough, float(0.95), outsideMask);
     const roadRough = clamp(mix(float(0.91), float(0.76), rutTrack.mul(0.55).add(wetMask.mul(0.30))).add(fine.mul(0.04)), float(0.74), float(0.94));
@@ -3126,6 +3142,15 @@ function ground(pit = false, shade = null, planShade = null, cutout = null) {
     material.normalMap = nrm;
     material.normalScale = new THREE.Vector2(1.05, 1.05);
     nrm.repeat.set(320, 320);
+    if (close) {
+      // The plane is level, so the map's axes are the world's: x east, y north. Reading them off pixel to pixel, as
+      // the built-in normal map does, runs out of digits at a boot's height and draws lines.
+      const { cameraViewMatrix, transformNormalByViewMatrix, uv } = THREE.TSL;
+      const t = texture(nrm, uv().mul(320)).xyz.mul(2).sub(1);
+      const mapped = vec3(t.x.mul(1.05), t.z, t.y.mul(-1.05)).normalize();
+      const dryness = smoothstep(float(0.72), float(0.95), puddleField).mul(outsideMask.oneMinus()).mul(0.7).oneMinus();
+      material.normalNode = transformNormalByViewMatrix(close.bend(mapped, dryness), cameraViewMatrix);
+    }
   } else {
     material.colorNode = mix(color(0x2c2a12), color(0x4b4220), broad).add(fine.mul(0.035));
   }

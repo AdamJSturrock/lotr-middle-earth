@@ -1,4 +1,4 @@
-:HL["/lotr-middle-earth/_next/static/chunks/e59b7716d317d6aa.css","style"]
+:HL["/lotr-middle-earth/_next/static/chunks/383f2a615a261083.css","style"]
 :HL["/lotr-middle-earth/_next/static/media/Exo2_wght-s.p.f338120e.ttf","font",{"crossOrigin":"","type":"font/ttf"}]
 :HL["/lotr-middle-earth/_next/static/chunks/e79b1853deb4011d.css","style"]
-0:{"buildId":"NOoWYiy56YfaNwmlI-D2a","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":true},"staleTime":300}
+0:{"buildId":"qnU9Jp3jcC2cBB3w3pe8X","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":true},"staleTime":300}

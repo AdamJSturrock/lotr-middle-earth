@@ -315,11 +315,33 @@ function glacialValley(h, x, z, fold, stone, gully, scree) {
   return ground;
 }
 
-// Intersect three irregular rock faces. Rotating their axes for each
-// summit leaves narrow aretes between the faces of the three peaks.
-function horn(x, z, height, fracture) {
-  const face = Math.max(.85 * x + .12 * z, -.61 * x + .68 * z, -.32 * x - .72 * z);
-  return height - face * (.40 + fracture);
+// The spurs run downhill from a knife-edge crest. Carve the cirques
+// between them before the glacial passes cut across their lower ends.
+function horn(h, x, z, height, stone, gully, scree, rocks, grit) {
+  const d2 = x*x + z*z;
+  if (d2 >= 64) return h;
+  const d = Math.sqrt(d2);
+  const apron = smooth((8 - d) / 4);
+  // Warp the three intersecting faces, preserving the survey point.
+  const flank = smooth(d / .68);
+  const u = x + flank * (.34 * stone + .13 * gully + .046 * scree);
+  const v = z + flank * (.31 * gully + .08 * scree);
+  const face = Math.max(.93*u + .25*v, -.64*u + .81*v, -.32*u - .79*v);
+  // Broken side summits on the east and west shoulders leave saddles
+  // between the pinnacles. The summit pyramid rises above the divide.
+  const crest = Math.min(face * 1.24,
+    .66 + 1.12 * Math.abs(u + 1.43) + .72 * Math.abs(v + .24),
+    .92 + .86 * Math.abs(u - 2.15) + 1.25 * Math.abs(v - .15),
+    .62 + .39 * Math.abs(u) + .97 * Math.abs(v - .09*u));
+  // Sample in a fan so flutes spread below the headwall. Finer scree
+  // breaks up the rock without cutting a seam across the angular wrap.
+  const spread = 5 / (d + 1.4);
+  const rib = noise(11 + u*spread, 43 + v*spread);
+  const chute = noise(u*spread*2.6 + .21*gully, v*spread*2.6 + .32*stone);
+  const cut = .47 * Math.abs(rib) + .21 * Math.abs(chute)
+    + .13 * Math.abs(scree) + .051 * Math.abs(rocks) + .012 * Math.abs(grit);
+  const ridge = Math.max(h - .31 * smooth((h - 1.7) / 1.4), height - crest);
+  return h + apron * (ridge - h - flank * cut * smooth((ridge - 1.4) / 1.1));
 }
 
 // Locally fit a valley floor or terrace to a known elevation. Smooth the
@@ -465,9 +487,9 @@ export function relief(x, z) {
   // Caradhras, Celebdil and Fanuidhol stand above the two approaches
   // to Moria. Keep the sharp tips fixed as the flanks break into ribs.
   if (x > 0 && x < 100 && z > -370 && z < -250) {
-    const fracture = .063 * fold + .036 * stone + .018 * gully + .009 * scree;
-    h = Math.max(h, horn(x - 50, z + 327, 4.48, fracture),
-      horn(-z - 305, x - 44, 4.28, fracture), horn(58 - x, -298 - z, 4.07, fracture));
+    h = horn(h, x - 50, z + 327, 4.48, stone, gully, scree, rocks, grit);
+    h = horn(h, -z - 305, x - 44, 4.28, stone, gully, scree, rocks, grit);
+    h = horn(h, 58 - x, -298 - z, 4.07, stone, gully, scree, rocks, grit);
   }
   h = glacialValley(h, x, z, fold, stone, gully, scree);
 

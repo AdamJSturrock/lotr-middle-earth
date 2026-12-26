@@ -7,6 +7,7 @@ import { roads } from './atlasRoads.mjs';
 import { createVolcano } from './atlasVolcano.mjs';
 import { createMountainBeacons } from './mountainBeacons.mjs';
 import { places as majorPlaces, extraPlaces } from './atlasPlaces.mjs';
+import { viewpoints } from './atlasViewpoints.mjs';
 import { createChart } from './atlasChart.mjs';
 import { createSettlements } from './atlasSettlements.mjs';
 import { createWoodland } from './atlasForest.mjs';
@@ -107,26 +108,26 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   const camera = new THREE.PerspectiveCamera(43, 1, .0001, 5000);
   const orbit = new OrbitControls(camera, canvas);
   orbit.screenSpacePanning = false;
-  orbit.minDistance = .055;
+  orbit.minDistance = .014;
   orbit.maxPolarAngle = 1.51;
   orbit.minPolarAngle = .001;
   orbit.zoomSpeed = 1.8;
   const center = orbit.target;
   const t = uniform(0);
-  const air = uniform(new THREE.Color(0xcddcd7));
+  const air = uniform(new THREE.Color(0xc7d6db));
   const zenith = uniform(new THREE.Color(0x3e6c96));
   const dir = positionWorldDirection;
   const cloudPoint = dir.div(dir.y.max(.05).add(.15));
   const cumulus = mx_noise_float(cloudPoint.mul(2.1)).mul(.65)
     .add(mx_noise_float(cloudPoint.mul(6.8)).mul(.23))
     .add(mx_noise_float(cloudPoint.mul(28)).mul(.08));
-  scene.backgroundNode = mix(air, zenith, smoothstep(.01, .85, dir.y))
+  scene.backgroundNode = mix(air, zenith, smoothstep(.015, .48, dir.y))
     .add(smoothstep(.02,.45,cumulus).mul(.32).mul(smoothstep(.01,.22,dir.y)));
-  const fog = new THREE.FogExp2(0xcddcd7, .02);
+  const fog = new THREE.FogExp2(0xc7d6db, .02);
   scene.fog = fog;
   const sky = new THREE.HemisphereLight(0xe0efff, 0xc8a982, 1.34);
   const sun = new THREE.DirectionalLight(0xffebba, 2.1);
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = .00048;
   sun.shadow.bias = -.00014;
   sun.castShadow = true;
@@ -206,12 +207,15 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   // Radius, elevation, azimuth (from south), and orbit pivot relative to
   // local ground. Both building heights and distances use the map scale.
   const views = {
-    hobbiton: [.323, 18, 11, .008],
-    bywater: [.49, 23, -18, .007],
-    bree: [.63, 24, -24, .009],
-    esgaroth: [.591, 19, 20, .017],
-    rivendell: [.53, 17, 21, .025],
-    dale: [.70, 25, 12, .013],
+    ...viewpoints,
+    // Look up the Water, over the inn roofs and along the river quays.
+    // Keep the far edge of the town above the foreground roof ridges.
+    hobbiton: [.17, 5, 9, .014],
+    bywater: [.145, 5, -13, .009],
+    bree: [.161, 8, -23, .009],
+    esgaroth: [.315, 6, 17, .011],
+    rivendell: [.295, 5, 21, .054],
+    dale: [.316, 8, 14, .019],
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.139, 28, 22, .007],
@@ -312,8 +316,9 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   window.addEventListener('keyup', e => keys.delete(e.code), opts);
   window.addEventListener('blur', () => keys.clear(), opts);
   orbit.addEventListener('change', () => { dirty = true; });
-  const cold = new THREE.Color(0xcddcd7), ember = new THREE.Color(0x875a48);
-  const blue = new THREE.Color(0x38668f), smoke = new THREE.Color(0x30293a);
+  const sunset = new THREE.Color(0xffdea8);
+  const cold = new THREE.Color(0xc7d6db), ember = new THREE.Color(0x875a48);
+  const blue = new THREE.Color(0x38638a), smoke = new THREE.Color(0x30293a);
   function frame(now) {
     const dt = min(.08, (now - (lastTime ?? now)) / 1000);
     lastTime = now;
@@ -377,9 +382,11 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       previousCrown = crown;
       center.x += .268 * crown;
       center.z += .148 * crown;
-      center.y = sample(center.x,center.z,temp).y + lerp(lift, 1.342, crown);
+      const pivotLift = viewpoints[active] ? lift * min(1, dist / viewpoints[active][0]) : lift;
+      center.y = sample(center.x,center.z,temp).y + lerp(pivotLift, 1.342, crown);
       camera.position.addVectors(center, offset);
-      camera.position.y = max(camera.position.y, sample(camera.position.x,camera.position.z,temp).y + .014);
+      camera.position.y = max(camera.position.y, sample(camera.position.x,camera.position.z,temp).y + .004,
+        settlements.floor(camera.position.x, camera.position.z) + .003);
       orbit.update();
       const range = orbit.getDistance();
       if (active === 'overview' && (range < 900 || hypot(center.x - 12, center.z + 95) > range * .1)) active = '';
@@ -389,20 +396,23 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       camera.updateMatrixWorld();
       stream(range);
       sites.update(center.x, center.z, range);
-      settlements.update(center.x, center.z, range);
       doom.update(center.x, center.z, range);
       network.update(center.x, center.z, range, orbit.getPolarAngle());
       const ash = 1 - THREE.MathUtils.smoothstep(hypot(center.x-677,center.z-297), 110, 226);
-      fog.density = 1.32 / max(25, 7.5 * range) * (1 - THREE.MathUtils.smoothstep(range, 24, 500));
+      fog.density = 1.32 / max(2.4, 6.5 * range) * (1 - THREE.MathUtils.smoothstep(range, 24, 500));
       fog.color.copy(cold).lerp(ember, ash);
       air.value.copy(fog.color);
       zenith.value.copy(blue).lerp(smoke, ash);
-      sky.intensity = lerp(1.18, 1.64, ash);
-      sun.color.setHex(0xffedd5).lerp(ember, ash * .26);
+      const close = 1 - THREE.MathUtils.smoothstep(range, .45, 2.5);
+      sky.intensity = lerp(.94 - .14 * close, 1.64, ash);
+      sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
+      sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
       weight.value = 1 - THREE.MathUtils.smoothstep(range, 2, 12);
-      const span = clamp(range, 1.2, 3.8);
+      const span = clamp(range * .82, .12, 3.8);
+      sun.shadow.normalBias = clamp(span * .00042, .00005, .00048);
+      sun.shadow.bias = -span * .000012;
       sun.target.position.copy(center);
-      sun.position.set(lerp(2.1, -4.6, ash), 3.1, 4.8).add(center);
+      sun.position.set(lerp(-4.1, -4.6, ash), 3.75 - 1.36 * close, 2.6 - 2.15 * close).add(center);
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();
@@ -415,7 +425,8 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     const focus = THREE.MathUtils.smoothstep(orbit.getDistance(), .18, .85);
     const eyeX = lerp(center.x, camera.position.x, 1 - focus);
     const eyeZ = lerp(center.z, camera.position.z, 1 - focus);
-    trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y);
+    settlements.update(center.x, center.z, orbit.getDistance(), camera);
+    trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y, camera);
     beacons.update(camera, t.value);
     renderer.render(scene, camera);
     publish(now);

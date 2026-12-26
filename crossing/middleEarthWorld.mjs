@@ -40,6 +40,7 @@ import { anduinReach } from './anduin.mjs';
 import { dressRiverStone } from './riverStone.mjs';
 import { buildOsgiliathBridge } from './osgiliathBridge.mjs';
 import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
+import { closeGround, closeGroundOn } from './closeGround.mjs';
 
 const {
   Fn, uniform, float, vec2, vec3, vec4, color, mix, max, min, clamp, smoothstep,
@@ -59,8 +60,8 @@ const MIN_RENDER_DIST_M = 20000;
 const MAX_RENDER_DIST_M = 160000;
 const ISENGARD_HD_RADIUS_M = 6200;
 const villageApproaches = {
-  hobbiton: [58, 72, 263], bywater: [-105, 95, 330], bree: [-170, 149, 390],
-  esgaroth: [175, 137, 410], dale: [118, 209, 463], rivendell: [122, 128, 321],
+  hobbiton: [26, 20, 133, 15], bywater: [-33, 17, 122, 9], bree: [-52, 25, 129, 9],
+  esgaroth: [71, 38, 249, 12], dale: [51, 49, 239, 18], rivendell: [69, 68, 239, 54],
 };
 
 function clampNum(v, lo, hi) {
@@ -365,6 +366,12 @@ function createContinentTerrainMaterial({
     .mul(mix(float(1), granite, 0.21));
   const snowMod = mix(rockMod.mul(0.15), powder.mul(float(1).sub(alpine.mul(.22))), deposit);
 
+  // Underfoot the maps are stretched past their texels. Soil, rock and snow are worked out per pixel there.
+  const bare = snowCover.oneMinus().mul(landW);
+  const close = closeGroundOn() ? closeGround({
+    soil: steepRock.oneMinus().mul(bare), stone: steepRock.mul(bare), snow: snowCover.mul(landW),
+  }) : null;
+
   // Reorient each map's tangent slopes along its actual projection axes.
   // Project onto the terrain tangent plane so a flat map preserves the mesh normal.
   if (alpineNrm || earthNrm) {
@@ -381,7 +388,8 @@ function createContinentTerrainMaterial({
     const relief = mix(vec3(soil.x, 0, soil.y), cliff, steepRock);
     const tangent = relief.sub(groundN.mul(dot(groundN, relief)));
     const strength = microFade.mul(landW).mul(snowCover.mul(-0.77).add(1));
-    mat.normalNode = transformNormalByViewMatrix(groundN.add(tangent.mul(strength)), cameraViewMatrix);
+    const mapped = groundN.add(tangent.mul(strength));
+    mat.normalNode = transformNormalByViewMatrix(close ? close.bend(mapped.normalize()) : mapped, cameraViewMatrix);
   }
 
   // Dark volcanic obsidian-basalt on Mount Doom (~92% charred basalt) + razor-thin
@@ -468,7 +476,7 @@ function createContinentTerrainMaterial({
     .mul(mix(.55, 1, beyond));
   const canopyMod = wood.rgb.div(wood.w.max(.01)).mul(CANOPY_GAIN).sub(CANOPY_SHEEN).max(.003).mul(canopyShade).mul(clouds ?? 1).mul(mix(.5, 1, beyond)).div(attribute('color', 'vec3').max(.004));
   const dryMod = mix(mix(ashMod, snowMod, snowW), canopyMod, closed)
-    .mul(mix(vec3(1), vec3(.31, .32, .29), river.wet));
+    .mul(mix(vec3(1), vec3(.31, .32, .29), river.wet)).mul(close?.tone ?? 1);
   const surfaceMod = mix(dryMod, waterMod.mul(river.reach.oneMinus()), waterW);
 
   // Subtle directional relief so continental mountain chains read crisply under overcast light
@@ -2303,7 +2311,7 @@ export function createUnifiedMiddleEarth({
   }
 
   // --- 3. Streamed Regional Woodlands ---
-  const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth);
+  const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth, grown);
   const woodlands = createRegionalWoodlands({
     grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock, renderer,
     parent: worldGroup,
@@ -2354,10 +2362,10 @@ export function createUnifiedMiddleEarth({
 
     const approach = villageApproaches[place.id];
     if (approach) {
-      const [dx, dy, dz] = approach;
+      const [dx, dy, dz, lift] = approach;
       return {
-        pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 24), wz + dz),
-        look: new THREE.Vector3(wx, wy + (place.id === 'rivendell' ? 24 : 8), wz),
+        pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 8), wz + dz),
+        look: new THREE.Vector3(wx, wy + lift, wz),
         fov: 46, speed: 48, place,
       };
     }
@@ -2600,7 +2608,7 @@ export function createUnifiedMiddleEarth({
     worldGroup.visible = true;
     requestTerrainStream(cx, cz, altitudeM);
     updateLandmarks(cx, cy, cz);
-    settlements.update(cx, cz, altitudeM);
+    settlements.update(cx, cz, altitudeM, camera);
     woodlands.update(camera, screenHeight);
     beacons.update(camera, clock.value);
 
@@ -2652,6 +2660,7 @@ export function createUnifiedMiddleEarth({
 
   return {
     group: worldGroup,
+    settlementFloor: settlements.floor,
     terrainMesh,
     eyeTarget,
     traceRoad(active) { trace.value = active ? 1 : 0; },
