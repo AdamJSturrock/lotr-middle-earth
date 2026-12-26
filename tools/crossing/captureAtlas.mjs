@@ -43,7 +43,7 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text()); });
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   await page.setViewport({width:1440, height:900});
   await page.goto('http://127.0.0.1:' + server.address().port + prefix + 'atlas/');
   await page.waitForSelector('[aria-label="Overview"]');

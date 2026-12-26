@@ -78,7 +78,7 @@ function miniature(site, build, material, units, terrain) {
   const ground = (x, z) => (terrain(cx + x * metre, cz + z * metre, surface).y - base) / metre;
   const natural = [];
   const point = (x, y, z, color, light = 1, rock = false) => {
-    natural.push(rock ? 255 : 0);
+    natural.push(rock ? 1 : 0);
     tint.setHex(color).multiplyScalar(light).toArray(colors, colors.length);
     return vertices.push(x / 1000, y / 1000, z / 1000) / 3 - 1;
   };
@@ -138,7 +138,7 @@ function miniature(site, build, material, units, terrain) {
   shelter(vertices, colors, trees);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
-  geometry.setAttribute('natural', new THREE.Uint8BufferAttribute(natural, 1, true));
+  geometry.setAttribute('natural', new THREE.Float32BufferAttribute(natural, 1));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
