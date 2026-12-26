@@ -18,7 +18,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 const {
   Break, Fn, If, Loop,
   abs, atan, clamp, cos, dot, exp, float, floor, fract, hash, length, max, min, mix,
-  mx_noise_float, positionWorldDirection, pow, screenCoordinate, sin, smoothstep, sqrt,
+  mx_noise_float, positionWorldDirection, pow, screenCoordinate, screenUV, sin, smoothstep, sqrt,
   texture, texture3D, uint, vec2, vec3,
 } = THREE.TSL;
 
@@ -175,7 +175,11 @@ export function volumetricCloudShadowAt(xz, clock, ENV_U) {
 // ---------------------------------------------------------------------------
 // 3. Full WebGPU TSL Volumetric 3D Raymarched Cloud Sky Dome
 // ---------------------------------------------------------------------------
-export function buildVolumetricCloudSky(clock, skyTex, ENV_U) {
+/**
+ * `fine` swaps the clouds marched here for a layer drawn elsewhere (fineClouds.mjs), by `fine.share` from 0 to 1. The sky, sun,
+ * stars and high cirrus stay. Without it this is the same shader as ever.
+ */
+export function buildVolumetricCloudSky(clock, skyTex, ENV_U, fine = null) {
   const cloudTex = getVolumetricCloudTexture();
   return Fn(() => {
     const dir = positionWorldDirection;
@@ -419,7 +423,7 @@ export function buildVolumetricCloudSky(clock, skyTex, ENV_U) {
     // Let the distant stratus sheet bridge the most oblique rays into haze.
     const cloudVis = smoothstep(0.012, 0.125, dir.y).mul(covGain);
 
-    If(cloudVis.greaterThan(0.002), () => {
+    If(fine ? cloudVis.greaterThan(0.002).and(fine.share.lessThan(0.999)) : cloudVis.greaterThan(0.002), () => {
       Loop(STEPS, ({ i }) => {
         const tCur = firstSample.add(dt.mul(float(i)));
         const p = dir.mul(tCur);
@@ -480,19 +484,29 @@ export function buildVolumetricCloudSky(clock, skyTex, ENV_U) {
       });
     });
 
+    // Both decks as light to add and sky to let through, so one can fade into the other at nightfall.
+    let gap = trans, deckLight = null, deckGap = null;
+    if (fine) {
+      const layer = fine.layer.sample(vec2(screenUV.x, float(1).sub(screenUV.y))).toVar();
+      deckLight = mix(accumLight.mul(cloudVis), layer.rgb, fine.share);
+      deckGap = mix(mix(float(1.0), trans, cloudVis), layer.a, fine.share).toVar();
+      gap = deckGap;
+    }
+
     // Subtle volumetric crepuscular sun-shafts strictly through actual cloud gaps (`trans`),
     // tamed in heavy storm overcast so they never whitewash solid storm stratus!
     const shaftMask = pow(clamp(mu, 0.0, 1.0), float(5.5))
       .mul(smoothstep(0.01, 0.25, dir.y))
       .mul(smoothstep(0.95, 0.20, dir.y))
-      .mul(trans.mul(0.75))
+      .mul(gap.mul(0.75))
       .mul(smoothstep(0.18, 0.65, cov))
       .mul(smoothstep(0.92, 0.58, cov))
       .mul(dayWeight)
       .mul(mix(float(1.0), float(0.22), lotrStorm));
     const godRays = ENV_U.sunGlowU.mul(shaftMask.mul(0.15));
 
-    let withClouds = skyCol.mul(mix(float(1.0), trans, cloudVis)).add(accumLight.mul(cloudVis)).add(godRays);
+    let withClouds = fine ? skyCol.mul(deckGap).add(deckLight).add(godRays)
+      : skyCol.mul(mix(float(1.0), trans, cloudVis)).add(accumLight.mul(cloudVis)).add(godRays);
 
     // Soft photographic highlight roll-off in LOTR Storm so sunward/horizon sky keeps rich
     // cold steel-blue (#7d96a2..#b4c5cc) & warm cream-ochre (#cdd0c4) detail — NEVER white!

@@ -2,7 +2,7 @@
 // Listens for { seq, cx, cz, alt, renderDistM, half } and posts back zero-copy
 // Transferable Float32Array/Uint32Array buffers.
 
-import { regionalTreeSites } from './regionalTrees.mjs';
+import { forestFieldCover, regionalTreeSites } from './regionalTrees.mjs';
 import { buildMiddleEarthTerrain } from './middleEarthTerrain.mjs';
 
 self.onmessage = ({ data }) => {
@@ -14,22 +14,25 @@ self.onmessage = ({ data }) => {
     alt = 400,
     renderDistM = 60000,
     half = 52,
+    field = 0,
   } = data;
 
-  const request = { cx, cz, alt, renderDistM, half };
+  const request = { cx, cz, alt, renderDistM, half, field };
   const mesh = buildMiddleEarthTerrain(request);
 
   const trees = regionalTreeSites(request, mesh);
+  const cover = field ? forestFieldCover(mesh) : null;
   self.postMessage(
     {
       seq,
-      request, trees,
+      request, trees, field: cover,
       positions: mesh.positions,
       colors: mesh.colors,
       biomes: mesh.biomes,
       canopy: mesh.canopy,
       indices: mesh.indices,
       step: mesh.step,
+      half: mesh.half,
       rings: mesh.rings,
       vertexCount: mesh.vertexCount,
       triangleCount: mesh.triangleCount,
@@ -40,6 +43,7 @@ self.onmessage = ({ data }) => {
       mesh.colors.buffer,
       mesh.biomes.buffer, mesh.canopy.buffer,
       mesh.indices.buffer, trees.buffer,
+      ...(cover ? [cover.buffer] : []),
     ],
   );
 };

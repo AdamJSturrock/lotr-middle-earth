@@ -2,16 +2,21 @@ import { initRaster } from './raster.mjs';
 import { THREE, OrbitControls } from '../vendor/crossing-cf7c979f.mjs';
 import { makeSurface } from './atlasSurface.mjs';
 import { createPaths } from './atlasPaths.mjs';
-import { createJourneyLine, deepingJourney } from './atlasJourney.mjs';
+import { createJourneyLine, journeys, sampleJourney } from './atlasJourney.mjs';
 import { roads } from './atlasRoads.mjs';
 import { createVolcano } from './atlasVolcano.mjs';
 import { createMountainBeacons } from './mountainBeacons.mjs';
-import { places } from './atlasPlaces.mjs';
+import { places as majorPlaces, extraPlaces } from './atlasPlaces.mjs';
+import { createChart } from './atlasChart.mjs';
+import { createSettlements } from './atlasSettlements.mjs';
 import { createWoodland } from './atlasForest.mjs';
 import { rivers } from './atlasWaters.mjs';
 import { sample } from './atlasTerrain.mjs';
 import { createSites, releaseTree } from './atlasSites.mjs';
-export { places };
+export const places = [...majorPlaces, ...extraPlaces];
+export { journeys };
+const byId = new Map(places.map(p => [p.id, p]));
+const itinerary = new Set(journeys.map(j => j.id));
 
 const { sin, cos, min, max, hypot } = Math;
 const { uniform, positionWorldDirection, smoothstep, mix, mx_noise_float } = THREE.TSL;
@@ -35,31 +40,39 @@ function chart(scene, labels, go) {
   scene.add(ink);
   const order = [...new Set([...keyPlaces, ...places.map(p => p.id)])];
   const markers = order.map(id => {
-    const p = places.find(o => o.id === id);
+    const p = byId.get(id);
     const button = document.createElement('button');
     button.type = 'button';
+    button.hidden = true;
     button.textContent = p.name;
     button.className = 'atlas-pin';
     button.addEventListener('click', () => go(id));
     labels.appendChild(button);
-    return { button, id, anchor: new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z), width: p.name.length * 7.5 + 23 };
+    const maxRange = keyPlaces.includes(id) ? Infinity : majorPlaces.includes(p) ? 1150 : 285;
+    const anchor = new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z);
+    return { button, id, maxRange, anchor, width: p.name.length * 7.5 + 23 };
   });
+  const traveller = document.createElement('span');
+  traveller.className = 'atlas-traveller';
+  labels.appendChild(traveller);
   const v = new THREE.Vector3();
-  return (camera, range, tilt, w, h) => {
+  return (camera, range, tilt, w, h, following) => {
+    traveller.hidden = !following;
     ink.visible = range > 12 && tilt < 1.05;
     ink.material.opacity = .78 * THREE.MathUtils.smoothstep(range, 12, 85) * (1 - THREE.MathUtils.smoothstep(tilt, .63, 1.05));
-    const boxes = [];
-    for (const {button, anchor, width, id} of markers) {
-      if (range < 35 || tilt > 1.14) { button.hidden = true; continue; }
+    const boxes = following ? [{x: w / 2 - 14, y: h / 2, width: 28}] : [];
+    for (const {button, anchor, width, id, maxRange} of markers) {
+      if (range < 35 || range > maxRange || tilt > 1.14) { if (!button.hidden) button.hidden = true; continue; }
       v.copy(anchor).project(camera);
       const x = (1 + v.x) * .5 * w, y = (1 - v.y) * .5 * h;
       const collides = (tx, ty) => boxes.some(b => b.x < tx + width && b.x + b.width > tx && Math.abs(b.y-ty) < 31);
       const west = id === 'minas-tirith';
       let left = west ? x - width + 16 : x;
       if (collides(left, y)) left = west ? x : x - width + 16;
-      button.hidden = v.z < -1 || v.z > 1 || left < 15 || left > w - width - 8 || y < 108 || y > h - 89 ||
+      const hidden = v.z < -1 || v.z > 1 || left < 15 || left > w - width - 8 || y < 108 || y > h - 89 ||
         collides(left, y);
-      if (button.hidden) continue;
+      if (hidden !== button.hidden) button.hidden = hidden;
+      if (hidden) continue;
       button.dataset.side = left === x ? 'east' : 'west';
       boxes.push({x:left, y, width});
       button.style.transform = 'translate(' + Math.round(left-8) + 'px,' + Math.round(y-13) + 'px)';
@@ -67,20 +80,28 @@ function chart(scene, labels, go) {
   };
 }
 
-export async function mountWorld({canvas, labels, place, onView, signal}) {
+export async function mountWorld({canvas, paper, labels, place, fraction = 0, illustrated = false, onView, signal}) {
   const lifetime = new AbortController();
-  const renderer = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
-  renderer.setPixelRatio(min(devicePixelRatio, 1.8));
-  renderer.shadowMap.enabled = true;
-  try {
-    await initRaster(renderer);
-  } catch (error) {
-    renderer.dispose();
-    throw error;
-  }
-  if (signal.aborted) {
-    renderer.dispose();
-    return {go() {}, dispose() {}};
+  // Reading the illustrated atlas needs no GPU device, even when a browser
+  // blocks accelerated rendering. Initialise the 3D context on its first use.
+  let renderer, starting = false, unavailable3D = false;
+  async function prepareRenderer() {
+    starting = true;
+    try {
+      const next = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
+      next.setPixelRatio(min(devicePixelRatio, 1.8));
+      next.shadowMap.enabled = true;
+      await initRaster(next);
+      if (signal.aborted || lifetime.signal.aborted) { next.dispose(); return; }
+      renderer = next;
+      renderer.setSize(w, h, false);
+      dirty = true;
+    } catch {
+      unavailable3D = true;
+      if (!signal.aborted && !lifetime.signal.aborted) setIllustrated(true);
+    } finally {
+      starting = false;
+    }
   }
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(43, 1, .0001, 5000);
@@ -118,7 +139,19 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
   let error = '', active = '', dirty = true;
   const report = message => { error = message; dirty = true; };
   const sites = createSites(scene, t, lifetime.signal, report);
-  let trail, routeFraction = 0;
+  const settlements = createSettlements(scene);
+  let trail, trailId, routeFraction = 0, playing = false, chartView, followMarker = false;
+  function roadPoint() {
+    return itinerary.has(active) ? sampleJourney(active, routeFraction) : null;
+  }
+  function play(value) {
+    if (!itinerary.has(active)) return;
+    if (value && routeFraction >= 1) go(active, 0);
+    playing = value;
+    followMarker = value;
+    dirty = true;
+  }
+  orbit.addEventListener('start', () => play(false));
   const plot = chart(scene, labels, go);
   const worker = new Worker(new URL('./atlasStream.mjs', import.meta.url), {type: 'module'});
   let loaded, pending, dead = false;
@@ -154,9 +187,10 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
   const beacons = createMountainBeacons({ parent: scene, mode: 'atlas', heightAt: (x, z) => sample(x, z, temp).y });
   const offset = new THREE.Vector3();
   function size() {
-    w = max(1, canvas.clientWidth);
-    h = max(1, canvas.clientHeight);
-    renderer.setSize(w, h, false);
+    w = max(1, canvas.parentElement.clientWidth);
+    h = max(1, canvas.parentElement.clientHeight);
+    chartView?.resize(w, h);
+    renderer?.setSize(w, h, false);
     camera.aspect = w/h;
     orbit.maxDistance = max(4400, 4200 / camera.aspect);
     dirty = true;
@@ -164,14 +198,20 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
   size();
   const scale = Math.tan(degToRad(camera.fov / 2));
   const resize = new ResizeObserver(() => {
-    const previousAspect = camera.aspect;
+    if (w === canvas.parentElement.clientWidth && h === canvas.parentElement.clientHeight) return;
     size();
-    if (active && Math.abs(camera.aspect - previousAspect) > .2) go(active);
+    if (active) position(active, routeFraction, true);
   });
-  resize.observe(canvas);
+  resize.observe(canvas.parentElement);
   // Radius, elevation, azimuth (from south), and orbit pivot relative to
   // local ground. Both building heights and distances use the map scale.
   const views = {
+    hobbiton: [.323, 18, 11, .008],
+    bywater: [.49, 23, -18, .007],
+    bree: [.63, 24, -24, .009],
+    esgaroth: [.591, 19, 20, .017],
+    rivendell: [.53, 17, 21, .025],
+    dale: [.70, 25, 12, .013],
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.139, 28, 22, .007],
@@ -184,25 +224,38 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     lorien: [.42, 17, 21, .023],
   };
   let lift = 0, previousCrown = 0;
-  function go(id, fraction = routeFraction) {
-    const route = id === 'deeping-road';
-    if (route) {
-      trail ??= createJourneyLine(scene);
-      routeFraction = clamp(fraction, 0, 1);
+  function go(id, progress = 0) {
+    playing = false;
+    followMarker = true;
+    position(id, progress, active !== id || !itinerary.has(id));
+  }
+  function position(id, progress, reframe) {
+    const route = itinerary.has(id);
+    routeFraction = Number.isFinite(progress) ? clamp(progress, 0, 1) : 0;
+    const point = route ? sampleJourney(id, routeFraction) : null;
+    const p = route ? { ...point, id } : byId.get(id);
+    active = p?.id ?? 'overview';
+    dirty = true;
+    if (illustrated) {
+      if (reframe) chartView.focus(active, p, route);
+      return;
+    }
+    if (route && id !== trailId) {
+      if (trail) releaseTree(trail);
+      trail = createJourneyLine(scene, id);
+      trailId = id;
     }
     if (trail) trail.visible = route;
-    const point = route ? deepingJourney(routeFraction) : null;
-    const p = route ? { ...point, id } : places.find(v => v.id === id);
     const summit = beacons.summitFor(id);
-    const [radius, elevation, angle, dy] = summit ? [.18, 16, 64, .015] : route
-      ? [lerp(.67, 4, THREE.MathUtils.smoothstep(Math.min(point.km, point.total - point.km), 0, 4)),
+    const [radius, elevation, angle, dy] = summit ? [.18, 16, 64, .015] : route && id !== 'deeping-road'
+      ? [38, 56, 0, .12]
+      : route ? [lerp(.67, 4, THREE.MathUtils.smoothstep(Math.min(point.km, point.total - point.km), 0, 4)),
          38, THREE.MathUtils.radToDeg(Math.atan2(-point.dx, -point.dz)) + 18, .026]
       : !p ? [max(3160, 3520 / camera.aspect), 87, 0, 0]
       : views[id] ?? [p.range, 33, 17, 0];
     const range = p ? radius * clamp(.59 / camera.aspect, 1, 2.5) : radius;
     const anchor = summit ?? p;
     const x = anchor?.x ?? 12, z = anchor?.z ?? -95;
-    active = p?.id ?? 'overview';
     lift = dy;
     previousCrown = 0;
     const a = degToRad(angle), b = degToRad(elevation);
@@ -213,10 +266,47 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     dirty = true;
     stream(range);
   }
-  go(place);
+  function setIllustrated(value) {
+    if (!value && unavailable3D) return;
+    illustrated = value;
+    canvas.hidden = value;
+    paper.hidden = !value;
+    labels.style.display = value ? 'none' : '';
+    orbit.enabled = !value;
+    keys.clear();
+    if (value && !chartView) {
+      chartView = createChart(paper, go, () => {
+        dirty = true;
+        followMarker = false;
+        if (!itinerary.has(active)) {
+          const {x, z, kmPerPixel} = chartView.view();
+          const site = byId.get(active);
+          if (active === 'overview' || (site && hypot(x - site.x, z - site.z) > min(w, h) * kmPerPixel * .32)) {
+            active = '';
+            chartView.clearSelection();
+          }
+        }
+      }, lifetime.signal);
+      chartView.resize(w, h);
+    }
+    if (active) position(active, routeFraction, true);
+    else if (value) chartView.focus('', center, false, 2 * orbit.getDistance() * scale / h);
+    else if (!value && chartView) {
+      if (trail) trail.visible = false;
+      lift = previousCrown = 0;
+      const { x, z, kmPerPixel } = chartView.view();
+      center.set(x, sample(x, z, temp).y, z);
+      camera.position.copy(center).add(offset.set(0, kmPerPixel * h / (2 * scale), .001));
+      orbit.update();
+    }
+    dirty = true;
+  }
+  setIllustrated(illustrated);
+  go(place, fraction);
   const opts = {signal: lifetime.signal};
   window.addEventListener('keydown', e => {
-    if (e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return;
+    if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented ||
+        e.target.matches?.('select,input,textarea,[contenteditable]')) return;
     if (['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight'].includes(e.code)) keys.add(e.code);
   }, opts);
   window.addEventListener('keyup', e => keys.delete(e.code), opts);
@@ -228,8 +318,36 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     const dt = min(.08, (now - (lastTime ?? now)) / 1000);
     lastTime = now;
     t.value += dt;
+    if (playing && (illustrated || loaded)) {
+      // Follow the traveller at a steady atlas speed. Keep a north-up aerial
+      // view on the long journeys so hairpin bends don't spin the camera.
+      const duration = active === 'deeping-road' ? 90 : clamp(roadPoint().total / 15, 65, 185);
+      position(active, routeFraction + dt / duration, false);
+      if (routeFraction >= 1) playing = false;
+    }
+    if (illustrated) {
+      if (keys.size) {
+        const speed = h * dt * .55;
+        chartView.drag((+keys.has('KeyA') - keys.has('KeyD')) * speed,
+          (+keys.has('KeyW') - keys.has('KeyS')) * speed);
+      }
+      if (dirty) {
+        chartView.draw(roadPoint(), followMarker);
+        dirty = false;
+        needsStats = true;
+      }
+      publish(now);
+      frameId = requestAnimationFrame(frame);
+      return;
+    }
+    if (!renderer) {
+      if (!starting) void prepareRenderer();
+      frameId = requestAnimationFrame(frame);
+      return;
+    }
     const dist = orbit.getDistance();
     if (keys.size) {
+      playing = false;
       const yaw = orbit.getAzimuthalAngle();
       const speed = dist * dt * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.6 : .53);
       const dx = (Number(keys.has('KeyD')) - Number(keys.has('KeyA'))) * speed;
@@ -246,9 +364,10 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       // Undo the previous lens offset before measuring deliberate panning.
       center.x -= previousCrown * .268;
       center.z -= previousCrown * .148;
-      const p = active === 'deeping-road' ? deepingJourney(routeFraction) : beacons.summitFor(active) ?? places.find(p => p.id === active);
+      const p = roadPoint() ?? beacons.summitFor(active) ?? byId.get(active);
       if (p && hypot(p.x - center.x, p.z - center.z) > min(.3, dist * .13)) {
         active = '';
+        playing = false;
         if (trail) trail.visible = false;
         lift = 0;
       }
@@ -263,13 +382,14 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       camera.position.y = max(camera.position.y, sample(camera.position.x,camera.position.z,temp).y + .014);
       orbit.update();
       const range = orbit.getDistance();
-      if (active === 'overview' && range < 900) active = '';
+      if (active === 'overview' && (range < 900 || hypot(center.x - 12, center.z + 95) > range * .1)) active = '';
       camera.near = max(.0001, range * .001);
       camera.far = max(120, 14 * range);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       stream(range);
       sites.update(center.x, center.z, range);
+      settlements.update(center.x, center.z, range);
       doom.update(center.x, center.z, range);
       network.update(center.x, center.z, range, orbit.getPolarAngle());
       const ash = 1 - THREE.MathUtils.smoothstep(hypot(center.x-677,center.z-297), 110, 226);
@@ -286,7 +406,7 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();
-      plot(camera, range, orbit.getPolarAngle(), w, h);
+      plot(camera, range, orbit.getPolarAngle(), w, h, itinerary.has(active));
       dirty = false;
       needsStats = true;
     }
@@ -298,19 +418,24 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
     trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y);
     beacons.update(camera, t.value);
     renderer.render(scene, camera);
-    if (needsStats && now - lastStats > 160) {
-      needsStats = false;
-      lastStats = now;
-      const road = active === 'deeping-road' ? deepingJourney(routeFraction) : null;
-      onView({ id:active, road, altitude:camera.position.y, distance:hypot(center.x, center.z),
-        bearing:(360 - THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle())) % 360,
-        kmPerPixel: 2 * orbit.getDistance() * scale / h, busy:!!pending, error });
-    }
+    publish(now);
     frameId = requestAnimationFrame(frame);
+  }
+  function publish(now) {
+    if (!needsStats || now - lastStats < (playing ? 85 : 40)) return;
+    needsStats = false;
+    lastStats = now;
+    const road = roadPoint();
+    const map = illustrated ? chartView.view() : null;
+    const pivot = map ?? center;
+    onView({ id:active, illustrated, unavailable3D, road: road && { ...road, playing },
+      altitude:map ? sample(map.x, map.z, temp).y : camera.position.y, distance:hypot(pivot.x, pivot.z),
+      bearing:map ? 0 : (360 - THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle())) % 360,
+      kmPerPixel: map?.kmPerPixel ?? 2 * orbit.getDistance() * scale / h, busy:!map && !!pending, error });
   }
   frameId = requestAnimationFrame(frame);
   return {
-    go,
+    go, play, setIllustrated,
     dispose() {
       lifetime.abort();
       cancelAnimationFrame(frameId);
@@ -320,12 +445,14 @@ export async function mountWorld({canvas, labels, place, onView, signal}) {
       labels.replaceChildren();
       beacons.dispose();
       sites.dispose();
+      settlements.dispose();
+      chartView?.dispose();
       trees.dispose();
       doom.dispose();
       network.dispose();
       sun.shadow.dispose();
       releaseTree(scene);
-      renderer.dispose();
+      renderer?.dispose();
     },
   };
 }
