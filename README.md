@@ -52,6 +52,8 @@ npm run dev         # Start Next.js dev server on http://localhost:3055
 npm run build       # Production Next.js build
 npm run typecheck   # TypeScript strict check
 npm test            # Run all unit tests (engine, terrain, world, timing, army)
+npm run film:match  # Score the scene against the film, shot by shot (see tools/film/README.md)
+npm run test:film   # Python tests for the film tools
 npm run sync:r2     # Optimize, pre-gzip, and sync local public/crossing binary assets to R2
 ```
 

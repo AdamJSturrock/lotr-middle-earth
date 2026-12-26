@@ -272,7 +272,7 @@ try {
     console.log('saved', name);
   };
 
-  const results = {};
+  const results = {}, cameras = {};
   for (const task of job.tasks) {
     const { type, name } = task;
     if (lost) throw new Error('The GPU device was lost before ' + name);
@@ -281,6 +281,12 @@ try {
       await settle(task.rounds ?? (type === 'film' ? 4 : 14), task.frames ?? 8, task.dt);
       if (task.eval) await page.evaluate(task.eval);
       save(name, await page.evaluate((n, d) => window.__lab.step(n, d, true), task.last ?? 2, task.dt ?? 1 / 60));
+      // The drawn camera, so that film matching can turn picture offsets into engine moves.
+      if (type === 'film') cameras[name] = await page.evaluate(() => {
+        const cam = window.__cam;
+        cam.updateMatrixWorld();
+        return { matrix: cam.matrixWorld.toArray(), fov: cam.fov, aspect: cam.aspect, zoom: cam.zoom };
+      });
       if (task.state) console.log(name, JSON.stringify(await page.evaluate(() => window.__musterWeather?.())));
     } else if (type === 'clip') {
       await settle(task.rounds);
@@ -348,6 +354,7 @@ try {
     }
   }
   if (Object.keys(results).length) writeFileSync(join(out, (job.name ?? 'timings') + '.json'), JSON.stringify(results, null, 1));
+  if (Object.keys(cameras).length) writeFileSync(join(out, (job.name ?? 'job') + '-cameras.json'), JSON.stringify(cameras, null, 1));
   const errors = await page.evaluate(() => window.__lab.errors);
   for (const e of errors) log.push('gpu: ' + e);
 } catch (error) {

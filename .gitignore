@@ -28,3 +28,6 @@ tmp/
 
 # Fangorn test grove, grown by tools/crossing/bake-fangorn-grove.mjs
 public/crossing/grove/
+
+# Python caches
+__pycache__/
