@@ -162,7 +162,9 @@ function miniature(site, build, material, units, terrain) {
     }
     pos.needsUpdate = true;
   }
-  return {id:site.id, mesh, trees, floorAt, vents, animate};
+  const vessel = motion.find(part => part.type === 'boat');
+  const waterline = vessel && base + vessel.y * mesh.scale.y;
+  return {id:site.id, mesh, trees, floorAt, vents, animate, waterline};
 }
 
 const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet };
@@ -175,12 +177,12 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
   const vapour = residents && createVapour(scene,units,terrain);
   const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const visibleSites = [];
-  let time = 0;
+  const clock = THREE.TSL.uniform(0);
   let material, frame = 0;
   return {
     update(x,z,range,camera,dt=0) {
       frame++;
-      if (dt>0 && !reduce?.matches) time += Math.min(dt,.1);
+      if (dt>0 && !reduce?.matches) clock.value += Math.min(dt,.1);
       visibleSites.length = 0;
       for (const site of sites) {
         const distance = hypot(x - site.x * units, z - site.z * units);
@@ -190,7 +192,7 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
           : distance < (small ? 1350 : 3200) && range < (small ? 1200 : 3000);
         let town = loaded.get(site);
         if (visible && !town) {
-          material ??= createTownMaterial();
+          material ??= createTownMaterial(clock);
           town = miniature(site, builders[kind], material, units, terrain);
           loaded.set(site,town);
           scene.add(town.mesh);
@@ -200,7 +202,7 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
         if (!town) continue;
         town.mesh.visible = visible;
         if (visible) {
-          if (dt>0 && !reduce?.matches && range < (units===1 ? 1.5 : 1500)) town.animate(time);
+          if (dt>0 && !reduce?.matches && range < (units===1 ? 1.5 : 1500)) town.animate(clock.value);
           visibleSites.push(town);
           town.lastSeen = frame;
         }
@@ -219,6 +221,9 @@ export function createSettlements(scene, units = 1, terrain = sample, grown) {
       forest.update(camera);
       residents?.update(camera,dt,visibleSites);
       vapour?.update(camera,dt,visibleSites);
+    },
+    harbour(id) {
+      return visibleSites.find(site => site.id === id && Number.isFinite(site.waterline));
     },
     floor(x,z) {
       for (const {mesh,floorAt} of loaded.values()) {

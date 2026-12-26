@@ -130,6 +130,20 @@ export function haven({moving,box,lathe,point,quad,tree,ground,registerFloor},id
   }
 
   function vessel(x,z,r,size,open) {
+    // The hull rolls independently of the light chop along the waterline.
+    for(const k of sides) {
+      const wash=(t,d) => {
+        const u=k*((1-.97*t*t)*max(1.7,2.76-1.69*t**4)+d);
+        return [x+size*(u*cos(r)+15*t*sin(r)),tide+.067+sin(t*24)*.024,z+size*(15*t*cos(r)-u*sin(r))];
+      };
+      for(let j=-24;j<24;j++) {
+        const t=j/28,w=sin(j*7.6+x+k);
+        if(w<-.69) continue;
+        const u=t+.034+.01*w;
+        face(wash(t,-.11),wash(u,-.1),wash(u,.48+.31*w),wash(t,.33+.25*w),0xb3d7d5,.7,1.04);
+        if(w>.12) face(wash(t,.81),wash(u,.94),wash(u,1.03+.16*w),wash(t,1.15),0x9fbdc2);
+      }
+    }
     moving('boat',X(x,z),tide,Z(x,z),() => hullAndRigging(x,z,r,size,open));
   }
   function hullAndRigging(x,z,r,size,open) {
@@ -158,6 +172,28 @@ export function haven({moving,box,lathe,point,quad,tree,ground,registerFloor},id
     if(open) {
       for(let i=-5;i<=5;i++) stay([-3*(1-i*i/35),2.48,i*2.24],[3*(1-i*i/35),2.48,i*2.24],.3);
       return;
+    }
+    // Keep a human metre constant on the different sizes of vessels.
+    const crew = (u,w,coat) => {
+      const [x,y,z]=at(u,1.97+2.36*(w/15)**4,w);
+      for(const k of sides) {
+        spar([x+.08*k,y+.77,z],[x+.15*k,y,z-.12*k],.074,tar);
+        spar([x+.22*k,y+1.32,z],[x+.31*k,y+.94,z+.18],.069,coat);
+      }
+      turn(x,z,y,.27,[[.59,1.16],[1,.78],[1.33,1],[1.44,.53]],coat,8);
+      turn(x,z,y,.145,[[1.41,.68],[1.59,1],[1.71,.87]],0xcc905e,8);
+      turn(x,z,y,.17,[[1.64,1],[1.75,.94],[1.83,.31]],tar,8);
+    };
+    crew(-1.72,6.7,elf?0xf0e7c9:0xab3f29);
+    crew(1.88,-5.2,0x385a61);
+    if(size>.79) {
+      crew(2.26,4,0xc28d45);
+      crew(-1.07,-8,0x81352d);
+    }
+    for(const k of sides) for(let j=0;j<4;j++) {
+      const [u,b,v]=at(k*1.36,1.92,-3.3+1.02*j);
+      turn(u,v,b,.46*size,[[0,.84],[.13,1],[.97,1],[1.18,.83]],oak,9);
+      for(const h of [.17,.94]) turn(u,v,b+size*h,.48*size,[[0,1],[.07,1]],tar,9);
     }
     for(const m of [0,1]) {
       const h=m ? 16:23, d=m?-8:2;
@@ -440,6 +476,18 @@ export function haven({moving,box,lathe,point,quad,tree,ground,registerFloor},id
       if(i%4===0) for(const k of sides)
         block(k*7.7,shore(0)-d-.64,top-1,.73,1.29,y-top+2,stone);
     }
+    // Gold-capped ribs carry hanging gardens above the elven stair.
+    if(elf) for(const k of sides) {
+      for(let i=0;i<5;i++) {
+        const z=-95-i*12.4, y=top+(i+.64)*20*incline;
+        const x=k*9.2;
+        turn(x,z,y-13,1.12,[[0,1.42],[13,1.13],[23,.67],[25,1.12],[26,.87]],stone);
+        turn(x,z,y+12.8,1.17,[[0,1.44],[3,.68],[7,0]],gold);
+        const rib=t=>[k*9.2*cos(t*PI/2),y+10.7+9*t,z+.9*sin(t*PI)];
+        for(let j=0;j<10;j++) spar(rib(j/10),rib((j+1)/10),.28,stone);
+        tree(X(x+k*4,z),Z(x+k*4,z),13+i,0xd39132,y-3.8);
+      }
+    }
     // The road passes enclosed courts, villas and cultivated terraces.
     for(const k of sides) {
       for(let row=0;row<6;row++) for(let i=0;i<10;i++) {
@@ -473,13 +521,35 @@ export function haven({moving,box,lathe,point,quad,tree,ground,registerFloor},id
       lantern(u,v,crest(u,173)-5,south?7:4.6,elf?33:23);
     }
     house(0,198,true,terrace);
-    turn(0,-215,terrace,14,[[0,1.16],[3,1.04],[25,.94],[27,1.13]],stone,28);
-    for(let i=0;i<24;i++) {
-      const b=i*PI/12,x=14.7*sin(b),z=-215+14.7*cos(b);
-      turn(x,z,terrace,1,[[0,1.27],[22,.79],[27,1.16]],gold,8);
+    if(elf) {
+      // An open beacon above the sea. Paired tapering spires enclose
+      // the arch without filling the silhouette between the two pinnacles.
+      for(const k of sides) {
+        const x=k*14,z=-211, height=k<0?55:46;
+        turn(x,z,terrace,6,[[0,1.65],[6,1.24],[19,.84],[height-9,.47],[height-7,.91],
+          [height-6,.88]],stone,24);
+        for(let i=0;i<12;i++) {
+          const u=sin(i*PI/6),v=cos(i*PI/6);
+          spar([x+u*6,terrace+8,z+v*6],[x+u*2.96,terrace+height-8,z+v*2.96],.27,gold);
+          spar([x+u*4.64,terrace+height-6,z+v*4.64],[x+u*4.21,terrace+height,z+v*4.21],.25,stone);
+        }
+        turn(x,z,terrace+height,6,[[0,1],[3,.67],[9,.32],[18,.04]],roof,24);
+        turn(x,z,terrace+height+16,.41,[[0,1],[4,.54],[6,0]],gold);
+        for(const side of sides) {
+          const rim=t=>[x*cos(t*PI/2),terrace+22+18*t,z+side*3];
+          for(let i=0;i<10;i++) spar(rim(i/10),rim((i+1)/10),.72,stone);
+        }
+      }
+      turn(0,-211,terrace+32,.9,[[0,.7],[2,1.75],[5,.8],[8,.34]],gold);
+    } else {
+      turn(0,-215,terrace,14,[[0,1.16],[3,1.04],[25,.94],[27,1.13]],stone,28);
+      for(let i=0;i<24;i++) {
+        const b=i*PI/12,x=14.7*sin(b),z=-215+14.7*cos(b);
+        turn(x,z,terrace,1,[[0,1.27],[22,.79],[27,1.16]],gold,8);
+      }
+      turn(0,-215,terrace+27,16,[[0,1.09],[2,1],[7,.89],[12,.64],[15,.38],[17,.09]],south?gold:roof,32);
+      turn(0,-215,terrace+43,.96,[[0,1],[6,.38],[9,0]],gold);
     }
-    turn(0,-215,terrace+27,16,[[0,1.09],[2,1],[7,.89],[12,.64],[15,.38],[17,.09]],south?gold:roof,32);
-    turn(0,-215,terrace+43,.96,[[0,1],[6,.38],[9,0]],gold);
     for(const k of sides) {
       for(let i=0;i<6;i++) {
         const x=k*(15+i*31);

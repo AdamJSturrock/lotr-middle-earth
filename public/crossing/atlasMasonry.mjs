@@ -65,7 +65,7 @@ function buildFinishes() {
   return data;
 }
 
-export function createTownMaterial() {
+export function createTownMaterial(clock) {
   const material = new THREE.MeshStandardNodeMaterial({ flatShading: true, side: THREE.DoubleSide });
   const map = new THREE.DataTexture(buildFinishes(), 256, 256);
   map.name = 'Stone, slate, oak and render';
@@ -103,6 +103,9 @@ export function createTownMaterial() {
     return delta.dot(delta);
   }).reduce((a,b) => a.min(b));
   const windows = varying(smoothstep(.000001, .000009, difference).oneMinus().mul(smoothstep(.22,.4,c.r)));
+  // Moonlit inlay on the western gate, independent of shadow and rock tint.
+  const inlay = new THREE.Color(0xe2fcff);
+  const ithildin = varying(near(inlay.g/inlay.r, inlay.b/inlay.r, .001));
   const stone = near(.821,.61,.077).max(near(.74,.45,.081).mul(.84));
   const red = smoothstep(.24,.37,hue.x).oneMinus();
   const timber = smoothstep(.68,.79,hue.x).oneMinus().mul(smoothstep(.12,.26,hue.y))
@@ -139,7 +142,13 @@ export function createTownMaterial() {
   const lead = smoothstep(.40,.49,edge(span.add(rise)).max(edge(span.sub(rise))))
     .mul(smoothstep(.022,.14,pixel).oneMinus());
   const light = windows.mul(lead.mul(-.88).add(1));
-  material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1));
+  // Independent rhythms for candlelit rooms and lanterns. Use the same
+  // motion clock as the waterwheels so reduced motion holds a steady glow.
+  const phase = p.x.mul(.53).add(p.z.mul(.71)).add(p.y.mul(.22));
+  const flame = clock.mul(5.1).add(phase).sin().mul(.09)
+    .add(clock.mul(11.3).sub(phase).sin().mul(.045)).add(1);
+  material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1)).mul(flame)
+    .add(vec3(.67,1.19,1.7).mul(ithildin));
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   material.roughnessNode = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);

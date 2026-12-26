@@ -28,7 +28,52 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
   }
   registerFloor?.(walk);
 
-  const wooded = !dark || id==='dol-guldur';
+  const guldur = id==='dol-guldur';
+  const wooded = !dark || guldur;
+
+  // Eroded basalt beds meet on steep, offset joints. Each face carries
+  // the same points through successive strata, broken by short shelves.
+  function basalt(x,z,y,w,h,a) {
+    const n=11, phase=rand()*turn;
+    const edge=Array.from({length:n},(_,i)=>{
+      const t=turn*i/n;
+      const r=.8+.34*rand();
+      return [r*sin(t),r*cos(t),.74+.3*rand()];
+    });
+    const weathered=rand()<.44;
+    const lean=.26*sin(phase), drop=.16*sin(a*5+phase);
+    const bands=[[-1,1.39,.39],[.17,1.22,.57],[.39,1.16,.71],[.43,.97,.9],
+      [.51,.96,.61],[.78,.9,.77],[.83,.96,.82],[.88,.77,1],[1,.72,.89]];
+    let prev;
+    for (const [rise,width,lit] of bands) {
+      const row=edge.map(([dx,dz,top],i)=>{
+        const fracture=width*(1+.084*cos(3*i+phase+4*rise));
+        const u=w*(dx*fracture+lean*rise),v=w*.72*dz*fracture;
+        const height=rise<0 ? -max(4,2*w) : h*rise*(top+dx*drop);
+        const mossy=weathered && (rise>.85 || (rise>.41 && rise<.5));
+        return point(x+u*cos(a)+v*sin(a),y+height,z+v*cos(a)-u*sin(a),
+          mossy?0x596044:i%3?0x5e5854:0x494447,lit*(.9+.17*cos(i+phase)));
+      });
+      if(prev) for(let i=0;i<n;i++) quad(prev[i],prev[(i+1)%n],row[(i+1)%n],row[i]);
+      prev=row;
+    }
+    const top=point(x+w*lean*cos(a),y+h*.97,z-w*lean*sin(a),weathered ? 0x53613b : slab);
+    for(let i=0;i<n;i++) quad(prev[i],prev[(i+1)%n],top,top);
+  }
+
+  // A low pan and a broken iron basket around each fire. Inset tongues
+  // use the same emissive colours as the scattered lights in the citadel.
+  function watchFire(x,z,y,size) {
+    lathe(x,z,y,size,size,[[-.6,.78],[.12,1],[size*.4,.69],[size*1.1,.6],[size*1.4,1.28]],slab,10);
+    lathe(x,z,y+size*1.33,size,size,[[0,1.25],[size*.6,1.51]],iron,12);
+    for(let j=0;j<9;j++){
+      const a=j*turn/9;
+      const px=x+size*.65*sin(a),pz=z+size*.65*cos(a);
+      const h=size*(1.5+.5*cos(a*4+z));
+      lathe(px,pz,y+size*1.81,size*.55,size*.55,[[0,1],[h*.47,.84],[h,0]],j%2?fire:0xf1a54c,7);
+      box(x+size*1.34*sin(a),z+size*1.34*cos(a),y+size*1.68,.14,.19,size,iron,a);
+    }
+  }
   // Split the exposed outer beds along an inclined fault. Each stone has
   // a wide submerged foot, sharp shoulders and a chipped sloping crown.
   function crag(x,z,y,w,h,a) {
@@ -114,7 +159,12 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
         const ridge=.33+.62*sin(3*a+phase)**2+.26*rand();
         const w=(.025+rand()**2*.132)*r;
         const rise=w*ridge*(dark ? 2.85 : 1.36);
-        crag(u,v,h,w,rise,a);
+        if (guldur) {
+          // Keep a low, broad field of scree in front of the entrance
+          // and reserve the larger cliff faces for the northern crown.
+          const shoulder=.45+.36*cos(4*a+phase)**2+.25*max(0,-cos(a));
+          if (v<23 || abs(u)>12) basalt(u,v,h,w*1.32,w*shoulder*(v>8?.85:1.54),a);
+        } else crag(u,v,h,w,rise,a);
         if (wooded && i%3===0) {
           const px=u+w,pz=v-w;
           tree(px,pz,2+rand()*(dark ? 12 : 6),rand()<.6 ? 0x596332 : 0x36462d,walk(px,pz)-.3);
@@ -254,6 +304,13 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
       block(r*.98,-1,r*.136,r*.29,top*.69+1,slab);
       block(r*.99,top*.69,r*.17,r*.33,.54,cap);
       block(r*.98,top*.69,r*.095,r*.18,top*.28,stone);
+      if(guldur && r>=10 && i%2===0){
+        // Light through the jagged breaches in the upper watch room.
+        const angle=a+PI/n, u=x+sin(angle)*r*.78, v=z+cos(angle)*r*.78;
+        box(u,v,y+top+.6,2,.7,5.2,iron,angle);
+        box(u,v,y+top+.8,1.23,.79,4.53,0xf1a54c,angle);
+        box(u,v,y+top+2.1,1.5,.91,.25,iron,angle);
+      }
       // Narrow recessed openings in the facets between the ribs.
       const yaw=a+PI/n;
       for (let b=4.5;b<top-2;b+=5.25) {
@@ -262,6 +319,11 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
         const u=x+d*sin(yaw),v=z+d*cos(yaw);
         box(u,v,y+b,r*.126,.46,2.43,iron,yaw);
         if (!ruin && rand()<.37) box(u,v,y+b+.23,r*.059,.52,1.79,fire,yaw);
+        if (guldur && ((i+floor(b)+floor(x))%3 || r>=10)) {
+          const bright=r>=10 && b>top*.49;
+          box(u,v,y+b+.14,r*(bright?.106:.076),.69,bright?2.21:1.88,bright?fire:0xf1a54c,yaw);
+          box(u,v,y+b+1.39,r*.14,.74,.13,iron,yaw);
+        }
         box(u,v,y+b-.23,r*.19,.81,.25,cap,yaw);
       }
       if (ruin) continue;
@@ -404,6 +466,35 @@ export function stronghold({box, lathe, point, quad, ground, tree, registerFloor
       rubble(k*13,34,12,83);
     }
     arch(0,38,y,6.67,9,3,0,north);
+    if(guldur){
+      // A paved threshold between the gate and the first stair landing.
+      for(let i=0;i<9;i++) box(0,35+i*1.53,ground(0,35+i*1.53)-1,9.5,1.56,
+        y-ground(0,35+i*1.53)+1.11,i%2 ? slab : stone);
+      surfaces.push((x,z)=>abs(x)<4.75 && z>34 && z<=48 ? y+.11 : -Infinity);
+      for(const k of sides){
+        watchFire(7.54*k,41.23,y,1.37);
+        box(7.54*k,41.23,y-14,4.76,4.71,14.1,stone);
+        // The lifted grate leaves the old path open through the arch.
+        for(let i=1;i<6;i++) {
+          const x=i*1.04*k, bottom=y+7.4+.66*sin(x*1.72);
+          box(x,38,bottom,.24,.27,y+16.75-bottom,iron);
+          lathe(x,38,bottom,.22,.22,[[-.76,.066],[0,1]],iron,5);
+        }
+        for(let i=0;i<4;i++){
+          const z=49+9.2*i, floor=y-.25*(z-48)/.38;
+          box(4.15*k,z,ground(4.15*k,z)-1,2.1,2.5,floor-ground(4.15*k,z)+1,stone);
+          watchFire(4.15*k,z,floor,.62);
+        }
+        watchFire(-7+3.17*k,7,y+11,.84);
+      }
+      box(0,38,y+9,13.7,.39,.38,iron);
+      box(0,38,y+12,12.5,.37,.34,iron);
+      for(let i=0;i<18;i++){
+        const a=i*turn/18;
+        if (cos(a)>.83) continue;
+        tree(64*sin(a),-7+52*cos(a),7+5*rand(),i%2?0x415237:0x6f562d,walk(64*sin(a),-7+52*cos(a))-.32);
+      }
+    }
     approach(0,48,y,6,.25);
     return;
   }

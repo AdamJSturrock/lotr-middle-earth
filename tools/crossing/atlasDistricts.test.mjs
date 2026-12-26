@@ -62,6 +62,12 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
         assert.equal(built - disposed, scene.children.length, id);
         const town = scene.children.find(mesh => mesh.name === name && mesh.visible);
         assert.ok(town, id);
+        const port = towns.harbour(id);
+        if (id === 'grey-havens' || id === 'esgaroth') {
+          assert.equal(port?.mesh, town);
+          assert.ok(Number.isFinite(port.waterline), id);
+        }
+        if (id === 'hobbiton') assert.equal(port, undefined);
         assert.deepEqual(town.position.toArray(), [x,terrain(x,z,{}).y,z], id);
         const {geometry} = town;
         const position = geometry.attributes.position;

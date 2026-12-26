@@ -138,7 +138,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   sun.shadow.bias = -.00014;
   sun.castShadow = true;
   scene.add(sun, sun.target, sky);
-  const {surface, weight} = makeSurface(t);
+  const {surface, weight, reflect} = makeSurface(t);
   scene.add(surface);
   const trees = createWoodland(scene, sample);
   const doom = createVolcano(scene, t);
@@ -323,8 +323,8 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       key: new THREE.Color(key), ambient, strength, elevation, cloud };
     for (const id of ids) moods.set(id, profile);
   }
-  light(['doors-of-durin','moria'], 0x67819a,0x102341,0xbbdfff,.42,1.56,1.6,.042);
-  light(['dol-guldur','gundabad','carn-dum','goblin-town'], 0x8a9e98,0x253945,0xd4dfce,.55,2.18,1.47,.086);
+  light(['doors-of-durin','moria'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
+  light(['dol-guldur','gundabad','carn-dum','goblin-town'], 0x8a9e98,0x253945,0xd4dfce,.77,2.58,1.97,.086);
   light(['caras-galadhon','cerin-amroth','lindon'], 0xffe4b2,0x7189a3,0xffd58d,1.18,4.25,1.83,.21);
   light(['haven','gondor'], 0xc7dfe4,0x355f8a,0xffe5bd,.96,3.75,2.15,.29);
   const sunset = new THREE.Color(0xffdea8);
@@ -418,6 +418,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
       sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
       const district = districts.get(active);
+      if (district) fog.density *= 1 + close * .68;
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
       if (mood) {
@@ -430,8 +431,8 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       air.value.copy(fog.color);
       weight.value = 1 - THREE.MathUtils.smoothstep(range, 2, 12);
       const span = clamp(range * .82, .12, 3.8);
-      sun.shadow.normalBias = clamp(span * .00042, .00005, .00048);
-      sun.shadow.bias = -span * .000012;
+      sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
+      sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
       const azimuth = ((district?.view[2] ?? 0) - 54) * Math.PI / 180;
       const local = district ? close : 0;
@@ -454,6 +455,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     wildlife.update(camera,dt);
     trees.update(eyeX, eyeZ, camera.position.y - sample(eyeX, eyeZ, temp).y, camera);
     beacons.update(camera, t.value);
+    reflect(renderer, camera, settlements.harbour(active), orbit.getDistance());
     renderer.render(scene, camera);
     publish(now);
     frameId = requestAnimationFrame(frame);
