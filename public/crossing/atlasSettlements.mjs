@@ -9,10 +9,14 @@ const timber = 0x50372a, stone = 0x948777, lime = 0xead5ac, gilding = 0xe1b767;
 const slate = 0x46525a, cedar = 0x814b35, copper = 0x417e75, brick = 0xad543a;
 const leaves = [0x557639, 0x7e913d, 0x385932, 0x70954b];
 
-function miniature(site, build, material) {
+function miniature(site, build, material, units, terrain) {
   const vertices = [], colors = [], index = [], tint = new THREE.Color(), surface = {};
-  const base = sample(site.x, site.z, surface).y;
-  const ground = (x, z) => (sample(site.x + x / 1000, site.z + z / 1000, surface).y - base) * 1000;
+  // The atlas measures kilometres. Free flight compresses the distances
+  // between towns but keeps doorways and bridges at human scale.
+  const metre = units === 1 ? .001 : 1;
+  const cx = site.x * units, cz = site.z * units;
+  const base = terrain(cx, cz, surface).y;
+  const ground = (x, z) => (terrain(cx + x * metre, cz + z * metre, surface).y - base) / metre;
   const point = (x, y, z, color, light = 1) => {
     tint.setHex(color).multiplyScalar(light).toArray(colors, colors.length);
     return vertices.push(x / 1000, y / 1000, z / 1000) / 3 - 1;
@@ -60,14 +64,41 @@ function miniature(site, build, material) {
         [[0,.56,.43],[h*.19,1,.79],[h*.39,.64],[h*.47,0,1.19]], color, 6);
     }
   }
-  function lane(x,z,u,v,width,color) {
+  // A ragged belt of trees and low scrub around the outskirts. Unrelated
+  // scatter angles break up the rows of the walled towns at their edges.
+  function copse(x,z,w,d,count,height,autumn = false) {
+    for (let i = 0; i < count; i++) {
+      const a = i*2.4+x*.02, r = Math.sqrt((i+.5)/count);
+      const u = x+w*sin(a)*r, v = z+d*cos(a)*r, y = ground(u,v);
+      const h = height*(.84+.28*sin(i*38+x)+.16*cos(i));
+      const shade = autumn ? [0xc09038,0x465c3c,0x344534,0xa74620,0xe8b24c][i%5] : leaves[i%4];
+      if (i%5 === 0) {
+        tree(u,v,h,shade,y);
+      } else if (autumn && i%5 < 3) {
+        lathe(u,v,y,h*.26,h*.24,[[-1,.25,.36],[h*.26,1,.6],[h*.72,.46],[h,0]],shade,6);
+      } else {
+        lathe(u,v,y,h*.39,h*.35,[[-2,.42,.34],[h*.48,1,.69],[h*.8,.74],[h,0]],shade,6);
+      }
+    }
+  }
+  function crop(x,z,w,d,color) {
+    for (let i = 0; i < w; i+=3) {
+      const u = x+i-w/2;
+      lane(u,z-d/2,u+d*.12,z+d/2,2.95,i%2 ? color : 0x9c8a42,.31);
+    }
+    for (let j = 0; j <= w; j+=5) {
+      const u = x+j-w/2, v = z-d/2;
+      lathe(u,v,ground(u,v),3.4,2,[[-1,1,.4],[1.9,.81],[3+sin(j),0]],leaves[j%4],6);
+    }
+  }
+  function lane(x,z,u,v,width,color,lift = .18) {
     const n = Math.ceil(hypot(u-x,v-z)/8), a = atan2(v-z,u-x);
     let prev;
     for (let i = 0; i <= n; i++) {
       const row = [-1,1].map(k => {
         const p = x + (u-x)*i/n - k*sin(a)*width/2;
         const q = z + (v-z)*i/n + k*cos(a)*width/2;
-        return point(p,ground(p,q)+.18,q,color);
+        return point(p,ground(p,q)+lift,q,color);
       });
       if (prev) quad(prev[0],prev[1],row[1],row[0]);
       prev = row;
@@ -112,7 +143,7 @@ function miniature(site, build, material) {
     lathe(x,z,y+h+r*2,r*.105,r*.105,[[0,1],[r*1.21,0]],gilding);
   }
 
-  build({ground, box, lathe, tree, lane, hall, tower, point, quad}, site.id);
+  build({ground, box, lathe, tree, lane, hall, tower, point, quad, copse, crop}, site.id);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices,3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
@@ -120,12 +151,24 @@ function miniature(site, build, material) {
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(geometry,material);
   mesh.name = site.name;
-  mesh.position.set(site.x,base,site.z);
+  mesh.position.set(cx,base,cz);
+  mesh.scale.setScalar(1000 * metre);
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
 
-function bree({ ground, box, hall, tree, lane }) {
+function bree({ ground, box, hall, tree, lane, copse, crop }) {
+  copse(-154,-134,77,35,29,21);
+  copse(143,-168,86,47,42,26);
+  copse(-200,72,30,37,12,19);
+  copse(173,124,31,44,16,18);
+  crop(-115,148,84,57,0xbd9842);
+  crop(85,166,60,62,0xb1aa42);
+  crop(-182,-61,81,49,0xc7ad51);
+  for (const x of [-109,86,116]) {
+    const z = x > 0 ? 120 : 100;
+    hall(x,z,ground(x,z),14,20,6,lime,cedar,x*.14);
+  }
   // Leave the East Road and the Greenway free through all four gates.
   const px = (x,z) => x + z*.21, pz = (x,z) => z - x*.065;
   for (const side of [-1,1]) {
@@ -144,8 +187,8 @@ function bree({ ground, box, hall, tree, lane }) {
         const x = px(i*19,v), z = pz(i*19,v);
         const k = Math.abs(7*i+3*row+side);
         if (k%9 === 0) tree(x,z,13,leaves[k%4]);
-        else hall(x,z,ground(x,z),10+k%5,13+k%4,5+k%6,
-          [lime,0xc3aa82,0xd7bf95][k%3],[slate,cedar,0x6c5747,0x664439][k%4],.065+.13*sin(k));
+        else hall(x,z,ground(x,z),10+k%5,13+k%4,5+k%8,
+          [lime,0xc3aa82,0xd7bf95][k%3],[slate,cedar,0x6c5747,0x664439][k%4],.065+.13*sin(k)+(k%3 ? 0 : PI/2));
       }
     }
   }
@@ -171,7 +214,7 @@ function bree({ ground, box, hall, tree, lane }) {
   for (const x of [-56,-28]) hall(x,-26,ground(x,-26),12,26,9,lime,slate,.065,.47);
 }
 
-function lakeTown({ box, hall, tower }) {
+function lakeTown({ box, hall, tower, lathe, point, quad }) {
   const deck = (x,z,w,d) => {
     box(x,z,2.15,w,d,.9,0x957658);
     for (const i of [-1,1]) for (const j of [-1,1])
@@ -180,14 +223,18 @@ function lakeTown({ box, hall, tower }) {
   for (let row = -4; row <= 4; row++) {
     const z = row*32;
     for (let i = -6; i <= 6; i++) {
-      if (Math.abs(i)+.61*Math.abs(row) > 7.5 || (Math.abs(i)<2 && Math.abs(row)<2)) continue;
+      if (Math.abs(i)+.61*Math.abs(row) > 7.5 + .74*sin(row*2+i*.3) || (Math.abs(i)<2 && Math.abs(row)<2)) continue;
       const k = 50+3*i+row*7;
       const x = i*26;
-      deck(x,z,26.15,22);
-      if (i !== 0) hall(x,z-2,4.94,12+k%5,14,5+k%7,
-        [0xb0916b,0x916f55,0x7b6050][k%3],[slate,cedar,0x334854,0x62534c][k%4],.06*sin(i+row),.63);
+      deck(x,z,26,22);
+      if (i === 0 || (row === 4 && Math.abs(i) === 1)) continue;
+      if (k%17 === 0) tower(x,z,6,3.5,19,timber,slate);
+      else hall(x+2*cos(k),z-1,4.94,10+k%7,13+k%3,5+k%10,
+        [0xb0916b,0x916f55,0x7b6050][k%3],[slate,cedar,0x334854,0x62534c][k%4],.11*sin(i+row)+(k%4 ? 0 : PI/2),.5+.21*cos(k));
     }
-    if (row < 4) for (const x of [-104,0,104]) deck(x,z+16,6,11);
+    if (row < 4) for (const x of [-104,0,104]) {
+      if (x || row < -1 || row > 0) deck(x,z+16,6,10);
+    }
   }
   deck(0,0,78,86);
   hall(0,-14,5,26,47,12,0xb35137,slate);
@@ -195,9 +242,28 @@ function lakeTown({ box, hall, tower }) {
   tower(23,26,5.98,5,20,0xb98052,slate);
   for (const x of [-17,17]) tower(x,133,5.98,5,14,0x956448,slate);
   box(0,133,13,30,6,3,cedar);
+  // Finger piers and dockside cranes along the canal mouth.
+  for (const x of [-78,-52,52,104]) {
+    const d = 24+10*sin(x);
+    deck(x,139+d/2,6,d);
+    box(x,142,3,1.4,1.4,14,timber);
+    box(x,148,15,1.4,16,1.4,cedar);
+    box(x,155,6,.24,.24,10,timber);
+  }
+  // Light craft moored off the southern landing.
+  for (const [x,z,r] of [[-94,159,1.1],[76,162,.87],[125,164,1.3],[-31,181,.87],[-181,39,1.26],[178,84,.71],[-63,163,.6],[43,176,.76]]) {
+    lathe(x,z,0,3*r,10*r,[[-.3,.62],[1.8*r,1]],cedar);
+    box(x,z,1,.5,.5,16*r,timber);
+    for (const k of [-1,1]) quad(point(x,3*r,z,lime),
+      point(x+k*7*r,3*r,z-2*r,k < 0 ? cedar : lime),point(x+k*5*r,15*r,z-2*r,k < 0 ? cedar : lime),point(x,15*r,z,lime));
+  }
 }
 
-function dale({ ground, hall, lane, tower, box }) {
+function dale({ ground, hall, lane, tower, box, tree, copse }) {
+  copse(-142,-154,75,40,38,26);
+  copse(147,-175,53,50,26,31);
+  copse(-183,110,47,43,22,23);
+  copse(163,132,49,35,24,17);
   // The Running bends slightly east downstream, under two arched spans.
   for (const side of [-1,1]) {
     for (let row = -4; row <= 4; row++) {
@@ -206,13 +272,17 @@ function dale({ ground, hall, lane, tower, box }) {
         const x = z*.064+side*(64+i*27);
         if (i+Math.abs(row)>6 || (i===1 && row===0)) continue;
         const k = 20+i*3+row*5;
+        if (k%11 === 0) { tree(x,z,19,leaves[i%4]); continue; }
+        if (k%13 === 0) { tower(x,z,ground(x,z),5,15,lime,brick); continue; }
         hall(x,z,ground(x,z),15+k%5,17+k%6,8+k%7,[lime,0xd0b095,0xb7a291][k%3],
-          [brick,0x783e2d,0x915439][k%3],PI/2-.06,.35);
+          [brick,0x783e2d,0x915439][k%3],(k%4 ? PI/2 : 0)-.06,.39+.12*sin(k));
       }
     }
     for (let i = 0; i < 4; i++) {
       const x = side*(78+27*i);
-      lane(x-9,-145,x+9,145,7,stone);
+      const run = 146 - 18*i;
+      lane(x-run*.064,-run,x+run*.064,run,7,stone);
+      if (i === 0) for (const v of [-48,48]) lane(side*48+v*.064,v,side*159+v*.064,v,6,stone);
     }
     tower(side*91,0,ground(side*91,0),8,side > 0 ? 36 : 25,lime,brick);
     const z = side*48, y = ground(z*.064,z);
@@ -225,21 +295,58 @@ function dale({ ground, hall, lane, tower, box }) {
   }
 }
 
-function rivendell({ ground, box, lathe, tower, hall, tree }) {
+function rivendell({ ground, box, lathe, tower, hall, tree, copse, lane }) {
+  copse(-155,-129,84,77,63,32,true);
+  copse(135,-142,98,73,68,36,true);
+  copse(-37,-182,73,31,34,29,true);
+  copse(-181,31,45,75,38,29,true);
+  copse(179,31,45,68,34,25,true);
+  // A tree-lined cascade from the upper valley into a reflecting pool.
+  const stream = z => -45+7*sin(z*.04);
+  for (let z = -220; z < 180; z += 8) {
+    const width = 9 + 27*Math.exp(-(((z-38)/32)**2));
+    lane(stream(z),z,stream(z+8),z+8,width+2,0xd1dbc3);
+    lane(stream(z),z,stream(z+8),z+8,width,0x498988,.33);
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = i*2.4, r = 11+i*.8;
+    tree(17+r*cos(a),49+r*sin(a),14+i%12,[0xbc5f31,0xdaa733,0x8c8e35][i%3]);
+  }
   // Build the house up the hillside in three stepped, colonnaded courts.
   const ivory = 0xede1c4;
   for (const [x,z,h] of [[-89,-42,26],[0,-42,20],[89,-42,14],[-89,47,16],[89,47,10]]) {
     const y = ground(x,z);
     lathe(x,z,y,38,36,[[-9,1.21,.4],[h-4,.9],[h-1,1],[h,1]],stone,12);
     lathe(x,z,y+h,34,34,[[0,1],[1.4,1]],ivory,12);
-    hall(x,z,y+h+3.35,21,44,12,ivory,copper,.19*sin(x),.5);
+    const floor = y+h+3.35;
+    if (x === 0) {
+      hall(x,z,y+h+3.35,25,42,19,ivory,copper,.14,.77);
+      hall(x,z+6,floor,15,47,13,ivory,copper,PI/2,.55);
+      tower(x-12,z-15,floor,5,37,ivory,copper);
+    } else if (z < 0) {
+      hall(x,z,floor,19,43,14,ivory,copper,x < 0 ? -.53 : 1.28,.6);
+      tower(x-18,z-4,floor,4,17+h*.36,ivory,copper);
+    } else if (x < 0) {
+      lathe(x,z,floor+8,24,24,[[0,1,.61],[4,.63],[11,.32],[24,0]],copper,12);
+      for (let i = 0; i < 12; i++) {
+        const a = i*PI/6;
+        lathe(x+19*sin(a),z+19*cos(a),floor,1,1,[[-2,1.6],[1,1],[9,1],[11,1.7]],ivory,6);
+      }
+    } else {
+      tower(x,z,floor,8,22,ivory,copper);
+      tower(x-14,z+6,floor,4,17,ivory,copper);
+    }
     for (let i = 0; i < 16; i++) {
       const a = i*PI/8, u = x + 28*sin(a), v = z + 28*cos(a);
       lathe(u,v,y+h,1,1,[[1,1.6],[3,.84],[10,.63],[12,1.9]],ivory,6);
       box(u,v,y+h+12,12,3,1.15,gilding,a);
     }
-    tower(x-18,z-4,y+h+3,4,21,ivory,copper);
-    tower(x+16,z+12,y+h+3,3,15,ivory,copper);
+    if (z < 0) tower(x+16,z+12,y+h+3,3,15,ivory,copper);
+    for (let i = 0; i < 11; i++) {
+      const a = i*.58;
+      const u = x+37*sin(a), v = z+36*cos(a);
+      lathe(u,v,ground(u,v),7+3*sin(i),10,[[-6,1.15,.36],[h*.54,.84,.59],[h*.88,.48]],0x8f8875,6);
+    }
   }
   // Raised galleries between courts with a shallow arch beneath each.
   for (const [x,z,dx,dz] of [[-89,-42,89,0],[0,-42,89,0],[-89,-42,0,89],[89,-42,0,89]]) {
@@ -254,11 +361,27 @@ function rivendell({ ground, box, lathe, tower, hall, tree }) {
   }
   for (let i = 0; i < 44; i++) {
     const a = i*2.4;
-    tree(151*cos(a)+14*sin(i),115*sin(a)+14*cos(i),16+i%11,[0xe7a53e,0x9e4928,0xb98428,0x688041][i%4]);
+    tree(145*cos(a)+28*sin(i),107*sin(a)+23*cos(i),12+i%14,[0xe7a53e,0x9e4928,0xb98428,0x688041][i%4]);
   }
 }
 
-function shire({ ground, tree, hall, lane, lathe, box, point, quad }, village) {
+function shire({ ground, tree, hall, lane, lathe, box, point, quad, copse, crop }, village) {
+  // Layer the back of the Hill with pasture, mixed orchards and oaks.
+  for (const [x,z,w,d,h] of [[-124,-116,66,52,22],[2,-94,63,48,26],[102,-154,71,43,19]]) {
+    const y = ground(x,z);
+    lathe(x,z,y,w,d,[[-11,1.36,.62],[h*.45,.84,.82],[h*.86,.47],[h,0]],0x65863d,18);
+    for (let i = 0; i < 14; i++) {
+      const a = i*2.4, r = .54+.23*sin(i);
+      tree(x+sin(a)*w*r,z+cos(a)*d*r,14+3*cos(i),leaves[i%4],y+h*(1.15-r));
+    }
+  }
+  copse(-189,-76,49,79,43,19);
+  copse(173,-39,38,93,42,24);
+  copse(-77,-184,112,43,49,26);
+  copse(99,-196,126,34,38,29);
+  crop(-121,49,69,33,0xb9b748);
+  crop(116,59,67,42,0xc9a940);
+  crop(95,-88,70,35,0xc49f48);
   const hobbiton = village === 'hobbiton';
   // Painted round doors and paired windows sit just proud of the turf.
   function disc(x,y,z,r,color) {
@@ -284,19 +407,87 @@ function shire({ ground, tree, hall, lane, lathe, box, point, quad }, village) {
       box(x+u,z+11.7,y+1,.14,.16,1.7,timber);
     }
     lane(x,z+11.7,x+3,z+19,2.2,0xc5a46e);
+    // Two flower borders, a low flint wall and a wicker garden gate.
+    for (const side of [-1,1]) {
+      for (let i = 0; i < 6; i++) {
+        const u = x+side*(i+4), v = z+13+.7*sin(i);
+        const floor = ground(u,v);
+        lathe(u,v,floor,1.1,1,[[-.4,1],[.9,.86],[1.2,0]],leaves[i%4],5);
+        lathe(u,v,floor+.83,.55,.56,[[0,1],[.5,.69],[.83,0]],[0xeebe42,0xbc5c46,0xe8cda7][i%3],5);
+      }
+      box(x+side*7+1.5,z+16.4,y-.6,10.3,.65,1.6,stone);
+      box(x+side*1.9+1.5,z+16.4,y-1,.58,.58,2.7,timber);
+    }
   }
   if (hobbiton) {
     burrow(0,-37,0,true);
     tree(5,-38,22,leaves[2],ground(5,-38)+6);
-    tree(-21,24,29,0x647d30);
+    const party = ground(-21,24);
+    tree(-21,24,32,0x647d30);
+    for (let i = 0; i < 12; i++) {
+      const a = i*2.4, r = 10+6*cos(i);
+      lathe(-21+sin(a)*r,24+cos(a)*r,party+14+3*sin(i),9,8,
+        [[0,.51,.4],[4,1,.84],[9,.83],[13,0]],i%2 ? 0x799234 : 0x567332,8);
+    }
+    for (let i = 0; i < 6; i++) {
+      const u = -35+i*5, v = 8+sin(i)*2;
+      box(u,v,ground(u,v)+.6,3.8,.82,.27,0xcb9755);
+      for (const offset of [-1.2,1.2]) box(u+offset,v,ground(u,v)-.1,.34,.73,.8,timber);
+    }
     hall(-56,60,ground(-56,60),15,22,9,lime,cedar,.24);
     lane(-56,64,72,41,5,0xb49866);
+    // Follow the contour below the mill and cross on two stone arches.
+    const bank = x => 84 + .13*x + 5*sin(.05*x) + 13*sin(.029*(x+52));
+    for (let x = -216; x < 216; x+=8) {
+      const width = 13 + 17*Math.exp(-((x/31)**2));
+      lane(x,bank(x),x+8,bank(x+8),width+4,0x928450);
+      lane(x,bank(x),x+8,bank(x+8),width,0x447881,.29);
+      if (Math.abs(x-44) > 14) {
+        const z = bank(x)+width/2+2.3;
+        lathe(x,z,ground(x,z),4.1,2.6,[[-1,1],[1.35,.71],[2.3,0]],leaves[Math.abs(x/8)%4],6);
+        if (x%24 === 0) tree(x,z+4,12+3*sin(x),leaves[Math.abs(x/8)%4]);
+      }
+    }
+    copse(-205,62,30,48,16,17);
+    copse(200,131,32,47,19,18);
+    copse(-87,109,41,29,15,14);
+    lane(44,49,44,133,4,0xb79b66);
+    for (let i=-12; i<=12; i++) {
+      const z = bank(44)+i, y = ground(44,z);
+      const top = y + .35 + 3.7*cos(i*PI/24);
+      const depth = 1.1 + 4*(1-Math.abs(sin(i*PI/9)));
+      box(44,z,top-depth,6,1.06,depth,stone);
+      for (const x of [41,47]) box(x,z,top-.09,.55,1.06,1,lime);
+    }
+    const axle = ground(-54,72)+3.7;
+    box(-54,73,axle-1.15,2.3,2.8,2.3,timber);
+    for (let i = 0; i < 16; i++) {
+      const a = i*PI/8;
+      box(-54+4*cos(a),73,axle+4*sin(a)-.53,1.3,2,1.05,timber);
+      quad(point(-54+cos(a),axle+sin(a),74,cedar),point(-54+4*cos(a),axle+4*sin(a),74,cedar),
+        point(-54+4*cos(a+.13),axle+4*sin(a+.13),74,cedar),point(-54+cos(a+.13),axle+sin(a+.13),74,cedar));
+    }
   } else {
     hall(0,-25,ground(0,-25),17,40,6,lime,0xa0743f,PI/2,.36);
     hall(12,-18,ground(12,-18),12,24,6,lime,0xa0743f,0,.42);
     lane(-141,38,138,39,6,0xba9c6a);
     lane(0,-10,0,39,5,0xba9c6a);
-    for (let i = -3; i <= 3; i++) hall(i*30,64,ground(i*30,64),13,19,6,lime,i%2 ? cedar : slate,.23*i);
+    for (let i = -2; i <= 2; i++) {
+      const z = 62+6*cos(i*2);
+      hall(i*30,z,ground(i*30,z),13,19,6,lime,i%2 ? cedar : slate,.23*i);
+      tree(i*30+13,z+5,14+3*sin(i),leaves[(i+3)%4]);
+      lane(i*30,39,i*30,z,2.5,0xb79564);
+    }
+    copse(-127,114,46,36,24,16);
+    copse(163,119,50,28,16,15);
+    for (let i = 0; i < 22; i++) {
+      const x = 4 + 64*cos(i*PI/11), z = 123 + 30*sin(i*PI/11);
+      tree(x,z,9+3*cos(i),leaves[i%4]);
+    }
+    for (let x = -55; x < 57; x+=4) {
+      const d = Math.sqrt(1-(x/58)**2)*49;
+      lane(x,123-d/2,x,123+d/2,4.1,0x507e83,.28);
+    }
   }
   for (const k of [-1,1]) {
     for (let i = 0; i < 4; i++) {
@@ -316,16 +507,18 @@ function shire({ ground, tree, hall, lane, lathe, box, point, quad }, village) {
 const builders = { hobbiton: shire, bywater: shire, bree, rivendell, dale, esgaroth: lakeTown };
 const sites = [...places, ...extraPlaces].filter(site => Object.hasOwn(builders,site.id));
 
-export function createSettlements(scene) {
+export function createSettlements(scene, units = 1, terrain = sample) {
   const loaded = new Map();
-  const material = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true, roughness:.91});
+  const material = new THREE.MeshStandardMaterial({vertexColors:true, flatShading:true, roughness:.91, side:THREE.DoubleSide});
   return {
     update(x,z,range) {
       for (const site of sites) {
-        const visible = range < 8 && hypot(x-site.x,z-site.z) < .35 + 1.8*range;
+        const distance = hypot(x - site.x * units, z - site.z * units);
+        const visible = units === 1 ? range < 8 && distance < .35 + 1.8*range
+          : distance < 5700 && range < 4800;
         let mesh = loaded.get(site);
         if (visible && !mesh) {
-          mesh = miniature(site, builders[site.id], material);
+          mesh = miniature(site, builders[site.id], material, units, terrain);
           loaded.set(site,mesh);
           scene.add(mesh);
         }

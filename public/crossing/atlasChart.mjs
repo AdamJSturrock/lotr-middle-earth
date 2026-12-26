@@ -124,6 +124,7 @@ export function createChart(canvas, go, changed, signal) {
   canvas.addEventListener('lostpointercapture', e => pointers.delete(e.pointerId), opts);
   return {
     resize, focus, draw, drag,
+    clearSelection() { selected = ''; redraw = true; },
     view: () => ({ x, z, kmPerPixel }),
     dispose() { art.dispose(); sheet.width = sheet.height = 0; },
   };

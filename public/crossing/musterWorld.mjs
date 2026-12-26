@@ -50,11 +50,15 @@ function chart(scene, labels, go) {
     labels.appendChild(button);
     return { button, id, maxRange: keyPlaces.includes(id) ? Infinity : majorPlaces.includes(p) ? 1150 : 285, anchor: new THREE.Vector3(p.x, sample(p.x, p.z, {}).y, p.z), width: p.name.length * 7.5 + 23 };
   });
+  const traveller = document.createElement('span');
+  traveller.className = 'atlas-traveller';
+  labels.appendChild(traveller);
   const v = new THREE.Vector3();
-  return (camera, range, tilt, w, h) => {
+  return (camera, range, tilt, w, h, following) => {
+    traveller.hidden = !following;
     ink.visible = range > 12 && tilt < 1.05;
     ink.material.opacity = .78 * THREE.MathUtils.smoothstep(range, 12, 85) * (1 - THREE.MathUtils.smoothstep(tilt, .63, 1.05));
-    const boxes = [];
+    const boxes = following ? [{x: w / 2 - 14, y: h / 2, width: 28}] : [];
     for (const {button, anchor, width, id, maxRange} of markers) {
       if (range < 35 || range > maxRange || tilt > 1.14) { if (!button.hidden) button.hidden = true; continue; }
       v.copy(anchor).project(camera);
@@ -75,18 +79,26 @@ function chart(scene, labels, go) {
 
 export async function mountWorld({canvas, paper, labels, place, fraction = 0, illustrated = false, onView, signal}) {
   const lifetime = new AbortController();
-  const renderer = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
-  renderer.setPixelRatio(min(devicePixelRatio, 1.8));
-  renderer.shadowMap.enabled = true;
-  try {
-    await initRaster(renderer);
-  } catch (error) {
-    renderer.dispose();
-    throw error;
-  }
-  if (signal.aborted) {
-    renderer.dispose();
-    return {go() {}, dispose() {}};
+  // Reading the illustrated atlas needs no GPU device, even when a browser
+  // blocks accelerated rendering. Initialise the 3D context on its first use.
+  let renderer, starting = false, unavailable3D = false;
+  async function prepareRenderer() {
+    starting = true;
+    const next = new THREE.WebGPURenderer({canvas, antialias: true, alpha: false});
+    next.setPixelRatio(min(devicePixelRatio, 1.8));
+    next.shadowMap.enabled = true;
+    try {
+      await initRaster(next);
+      if (signal.aborted || lifetime.signal.aborted) { next.dispose(); return; }
+      renderer = next;
+      renderer?.setSize(w, h, false);
+      dirty = true;
+    } catch {
+      unavailable3D = true;
+      if (!signal.aborted && !lifetime.signal.aborted) setIllustrated(true);
+    } finally {
+      starting = false;
+    }
   }
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(43, 1, .0001, 5000);
@@ -175,7 +187,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     w = max(1, canvas.parentElement.clientWidth);
     h = max(1, canvas.parentElement.clientHeight);
     chartView?.resize(w, h);
-    renderer.setSize(w, h, false);
+    renderer?.setSize(w, h, false);
     camera.aspect = w/h;
     orbit.maxDistance = max(4400, 4200 / camera.aspect);
     dirty = true;
@@ -252,6 +264,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     stream(range);
   }
   function setIllustrated(value) {
+    if (!value && unavailable3D) return;
     illustrated = value;
     canvas.hidden = value;
     paper.hidden = !value;
@@ -262,12 +275,22 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       chartView = createChart(paper, go, () => {
         dirty = true;
         followMarker = false;
+        if (!itinerary.has(active)) {
+          const {x, z, kmPerPixel} = chartView.view();
+          const site = byId.get(active);
+          if (active === 'overview' || (site && hypot(x - site.x, z - site.z) > min(w, h) * kmPerPixel * .32)) {
+            active = '';
+            chartView.clearSelection();
+          }
+        }
       }, lifetime.signal);
       chartView.resize(w, h);
     }
     if (active) position(active, routeFraction, true);
-    else if (value) chartView.focus('', center, false, 2 * orbit.getDistance() * scale / h);
-    else if (chartView) {
+    else if (value && !active && center.lengthSq()) chartView.focus('', center, false, 2 * orbit.getDistance() * scale / h);
+    else if (!value && chartView) {
+      if (trail) trail.visible = false;
+      lift = previousCrown = 0;
       const { x, z, kmPerPixel } = chartView.view();
       center.set(x, sample(x, z, temp).y, z);
       camera.position.copy(center).add(offset.set(0, kmPerPixel * h / (2 * scale), .001));
@@ -314,6 +337,11 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       frameId = requestAnimationFrame(frame);
       return;
     }
+    if (!renderer) {
+      if (!starting) void prepareRenderer();
+      frameId = requestAnimationFrame(frame);
+      return;
+    }
     const dist = orbit.getDistance();
     if (keys.size) {
       playing = false;
@@ -336,6 +364,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const p = roadPoint() ?? beacons.summitFor(active) ?? byId.get(active);
       if (p && hypot(p.x - center.x, p.z - center.z) > min(.3, dist * .13)) {
         active = '';
+        playing = false;
         if (trail) trail.visible = false;
         lift = 0;
       }
@@ -350,7 +379,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       camera.position.y = max(camera.position.y, sample(camera.position.x,camera.position.z,temp).y + .014);
       orbit.update();
       const range = orbit.getDistance();
-      if (active === 'overview' && range < 900) active = '';
+      if (active === 'overview' && (range < 900 || hypot(center.x - 12, center.z + 95) > range * .1)) active = '';
       camera.near = max(.0001, range * .001);
       camera.far = max(120, 14 * range);
       camera.updateProjectionMatrix();
@@ -374,7 +403,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const sc = sun.shadow.camera;
       Object.assign(sc, { left: -span, right: span, top: span, bottom: -span, near: .08, far: 16 });
       sc.updateProjectionMatrix();
-      plot(camera, range, orbit.getPolarAngle(), w, h);
+      plot(camera, range, orbit.getPolarAngle(), w, h, itinerary.has(active));
       dirty = false;
       needsStats = true;
     }
@@ -396,7 +425,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     const road = roadPoint();
     const map = illustrated ? chartView.view() : null;
     const pivot = map ?? center;
-    onView({ id:active, illustrated, road: road && { ...road, playing },
+    onView({ id:active, illustrated, unavailable3D, road: road && { ...road, playing },
       altitude:map ? sample(map.x, map.z, temp).y : camera.position.y, distance:hypot(pivot.x, pivot.z),
       bearing:map ? 0 : (360 - THREE.MathUtils.radToDeg(orbit.getAzimuthalAngle())) % 360,
       kmPerPixel: map?.kmPerPixel ?? 2 * orbit.getDistance() * scale / h, busy:!map && !!pending, error });
@@ -420,7 +449,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       network.dispose();
       sun.shadow.dispose();
       releaseTree(scene);
-      renderer.dispose();
+      renderer?.dispose();
     },
   };
 }

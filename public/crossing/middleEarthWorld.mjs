@@ -32,6 +32,7 @@ import { FANGORN_SPECIES } from './forestSpecies.mjs';
 import { FIR, forestPalette } from './atlasWoodlands.mjs';
 import { buildClumps, buildGrownForest, realmTint } from './grownTrees.mjs';
 import { buildRecipeForest, buildBroadleafFoliageTexture, buildConiferNeedleTexture } from './isengardLandscape.mjs';
+import { createSettlements } from './atlasSettlements.mjs';
 import { createMountainBeacons } from './mountainBeacons.mjs';
 import { createIsenFord, rampFoot, roadCoverage } from './musterRoad.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
@@ -57,6 +58,10 @@ const DEFAULT_RENDER_DIST_M = 60000;
 const MIN_RENDER_DIST_M = 20000;
 const MAX_RENDER_DIST_M = 160000;
 const ISENGARD_HD_RADIUS_M = 6200;
+const villageApproaches = {
+  hobbiton: [58, 72, 263], bywater: [-105, 95, 330], bree: [-170, 149, 390],
+  esgaroth: [175, 137, 410], dale: [118, 209, 463], rivendell: [122, 128, 321],
+};
 
 function clampNum(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -2298,6 +2303,7 @@ export function createUnifiedMiddleEarth({
   }
 
   // --- 3. Streamed Regional Woodlands ---
+  const settlements = createSettlements(worldGroup, WORLD_KM_TO_M, sampleMiddleEarth);
   const woodlands = createRegionalWoodlands({
     grown, atmosphere, sheets, valleySurface, valleyWooded, riverIsenDist, clock, renderer,
     parent: worldGroup,
@@ -2346,6 +2352,15 @@ export function createUnifiedMiddleEarth({
     const wz = place.z;
     const wy = Number.isFinite(place.y) ? place.y : sampleGroundY(wx, wz);
 
+    const approach = villageApproaches[place.id];
+    if (approach) {
+      const [dx, dy, dz] = approach;
+      return {
+        pos: new THREE.Vector3(wx + dx, mMax(wy + dy, sampleGroundY(wx + dx, wz + dz) + 24), wz + dz),
+        look: new THREE.Vector3(wx, wy + (place.id === 'rivendell' ? 24 : 8), wz),
+        fov: 46, speed: 48, place,
+      };
+    }
     const summit = beacons.summitFor(place.id);
     if (summit) {
       return {
@@ -2585,6 +2600,7 @@ export function createUnifiedMiddleEarth({
     worldGroup.visible = true;
     requestTerrainStream(cx, cz, altitudeM);
     updateLandmarks(cx, cy, cz);
+    settlements.update(cx, cz, altitudeM);
     woodlands.update(camera, screenHeight);
     beacons.update(camera, clock.value);
 
@@ -2623,6 +2639,7 @@ export function createUnifiedMiddleEarth({
       worker = null;
     }
     beacons.dispose();
+    settlements.dispose();
     woodlands.dispose();
     for (const entry of landmarkState.values()) {
       if (entry.root) releaseObjectTree(entry.root);

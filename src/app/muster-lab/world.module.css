@@ -454,3 +454,18 @@
   color: var(--gold);
   background: #141d1fce;
 }
+
+.labels :global(.atlas-traveller) {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #9a3220;
+  border: 3px solid #ffe599;
+  box-shadow: 0 0 0 2px #54231a, 0 0 0 7px #ffdc792e, 0 2px 6px #17100d;
+}
+
+.actions button:disabled { opacity: .55; cursor: default; }

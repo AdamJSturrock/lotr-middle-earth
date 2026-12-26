@@ -36,10 +36,10 @@ export function atlasTarget(params: URLSearchParams, places: Place[], journeys: 
   const requested = params.get('place');
   const route = journeys.some(j => j.id === requested);
   const place = requested && (route || requested === 'overview' || places.some(p => p.id === requested))
-    ? requested : 'isengard';
+    ? requested : requested ? 'isengard' : 'overview';
   const progress = Number(params.get('progress'));
   const fraction = route && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
-  return { place, fraction, illustrated: params.get('map') === 'illustrated' };
+  return { place, fraction, illustrated: params.get('map') === 'illustrated' || (!requested && !params.has('map')) };
 }
 
 export function atlasLink(href: string, view: {

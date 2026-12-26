@@ -2735,7 +2735,7 @@ function MusterCinema() {
                     <div className={styles.sectionHead}>
                       <span className={styles.sectionTitle}>Middle-earth Realms</span>
                       <a className={styles.sectionMeta}
-                        href={basePath + '/atlas/?place=' + encodeURIComponent(activeWorldPlace === 'minas-tirith-mordor'
+                        href={basePath + '/atlas/?map=illustrated&place=' + encodeURIComponent(activeWorldPlace === 'minas-tirith-mordor'
                           ? 'minas-tirith' : activeWorldPlace || 'overview')}>
                         Explore the atlas ↗
                       </a>

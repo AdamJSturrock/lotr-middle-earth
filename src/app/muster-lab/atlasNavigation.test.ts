@@ -30,3 +30,10 @@ test('atlas links preserve map mode, journey distance and unrelated options', ()
   assert.deepEqual(target(next), {place: 'west', fraction: 0, illustrated: false});
   assert.equal(new URL(next).searchParams.has('progress'), false);
 });
+
+test('the atlas opens on the illustrated continent and explicit 3D links round trip', () => {
+  const start = atlasTarget(new URLSearchParams(), places, journeys);
+  assert.deepEqual(start, {place: 'overview', illustrated: true, fraction: 0});
+  const relief = atlasLink('https://example.org/atlas/', {id:'overview', illustrated:false});
+  assert.equal(atlasTarget(new URL(relief).searchParams, places, journeys).illustrated, false);
+});

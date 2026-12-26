@@ -537,6 +537,13 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
     }
   }
 
+  // Keep the five linked courts on the same shelf in the compressed
+  // Bruinen gorge. The open river channel and slopes beyond stay intact.
+  if (abs(ax - 5) < 1.4 && abs(az + 641) < 1.4 && !isWater) {
+    const r = hypot(ax - 5, az + 641) * WORLD_KM_TO_M;
+    h = lerp(235 - (az + 641) * 4, h, smooth(160, 305, r));
+  }
+
   // Reconcile water state after all sculpting.
   if (isWater && h >= waterY) {
     isWater = false;

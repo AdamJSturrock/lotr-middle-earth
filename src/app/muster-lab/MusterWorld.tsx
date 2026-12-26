@@ -11,6 +11,7 @@ type View = {
   id: string;
   road?: {km: number; total: number; playing: boolean} | null;
   illustrated: boolean;
+  unavailable3D: boolean;
   altitude: number;
   distance: number;
   bearing: number;
@@ -125,9 +126,9 @@ function Readout({ view, place, journey, world }: {
           <div className={styles.eyebrow}>{place.region}</div>
           <h2>{place.name}</h2>
           <p>{place.description}</p>
-          <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&place=' + encodeURIComponent(place.id)}>
+          {!view.unavailable3D && <a className={styles.vision} href={basePath + '/muster-lab/?mode=fly&place=' + encodeURIComponent(place.id)}>
             Fly here ↗
-          </a>
+          </a>}
           {place.id === 'isengard' && (
             <a href={basePath + '/muster-lab/?mode=fly&look=ese'} className={styles.vision}>Look to Mordor ↗</a>
           )}
@@ -301,8 +302,8 @@ export default function MusterWorld() {
                 </svg>
                 <span>Overview</span>
               </button>
-              <button type="button" aria-label={view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
-                title={view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
+              <button type="button" disabled={view.unavailable3D} aria-label={view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
+                title={view.unavailable3D ? '3D terrain requires graphics acceleration' : view.illustrated ? 'Show 3D terrain' : 'Show illustrated map'}
                 onClick={() => handle.setIllustrated(!view.illustrated)}>
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18">
                   <path d={view.illustrated ? 'M1 15 7 3l4 8 2-4 4 8ZM5 7l2 1 1-2' : 'M1 4l5-2 6 2 5-2v12l-5 2-6-2-5 2ZM6 2v12m6-10v12'} />
