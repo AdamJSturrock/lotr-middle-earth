@@ -130,3 +130,40 @@ export function bearing(a, b) {
   if (east === 0 && north === 0) return 0;
   return (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
 }
+
+// Search names are independent of the short labels used on the globe.
+const otherNames = {
+  isengard: ['Angrenost', 'Orthanc', 'Nan Curunír'],
+  'helms-deep': ['Hornburg', 'Aglarond', 'Deeping Wall'],
+  edoras: ['Meduseld', 'Golden Hall'],
+  fangorn: ['Entwood'],
+  'white-mountains': ['Ered Nimrais'],
+  'minas-tirith': ['Minas Anor', 'White City', 'City of Kings'],
+  'anduin-delta': ['Ethir Anduin'],
+  'black-gate': ['Morannon'],
+  'minas-morgul': ['Minas Ithil'],
+  'mount-doom': ['Orodruin', 'Amon Amarth', 'Sammath Naur'],
+  'barad-dur': ['Dark Tower', 'Lugbúrz'],
+  'grey-havens': ['Mithlond'],
+  'blue-mountains': ['Ered Luin'],
+  bree: ['Prancing Pony'],
+  weathertop: ['Amon Sûl'],
+  fornost: ['Fornost Erain', 'Deadmen’s Dike'],
+  'lake-evendim': ['Nenuial'],
+  rivendell: ['Imladris', 'Last Homely House'],
+  moria: ['Khazad-dûm', 'Dwarrowdelf', 'Mines of Moria'],
+  mirrormere: ['Kheled-zâram'],
+  'misty-mountains': ['Hithaeglir'],
+  'grey-mountains': ['Ered Mithrin'],
+  erebor: ['Lonely Mountain', 'Kingdom under the Mountain'],
+  esgaroth: ['Lake-town', 'Laketown'],
+  mirkwood: ['Greenwood the Great', 'Eryn Lasgalen', 'Taur-nu-Fuin'],
+  lorien: ['Lórien', 'Golden Wood', 'Lothlorien'],
+  anduin: ['Great River'],
+  harad: ['Haradwaith', 'Southlands'],
+};
+for (const p of places) if (otherNames[p.id]) p.aliases = otherNames[p.id];
+
+// Keep minor destinations separate from the anchors used to construct terrain,
+// draw distant labels and reserve the original settlement clearings.
+export { extraPlaces } from './atlasGazetteer.mjs';

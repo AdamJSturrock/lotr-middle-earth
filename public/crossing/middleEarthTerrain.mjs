@@ -5,13 +5,15 @@
 // Isengard, Helm's Deep, Minas Tirith, Osgiliath, Ephel Duath, Mount Doom,
 // and Barad-dur compose into authentic Peter Jackson establishing vistas.
 
+import { lowlandTint } from './atlasLowlands.mjs';
 import { relief, noise } from './atlasRelief.mjs';
 import { FOREST_GOLD, MIRK, forestBiome, canopyTone } from './atlasWoodlands.mjs';
 import { sample as atlasSample } from './atlasTerrain.mjs';
-import { places as atlasPlaces } from './atlasPlaces.mjs';
+import { places as corePlaces, extraPlaces } from './atlasPlaces.mjs';
 import { rivers, lakes } from './atlasWaters.mjs';
 import { roads } from './atlasRoads.mjs';
 
+const atlasPlaces = [...corePlaces, ...extraPlaces];
 const { abs, min, max, hypot, sqrt, pow, floor, ceil, log2, exp } = Math;
 
 export const WORLD_KM_TO_M = 220;
@@ -850,7 +852,7 @@ export function getWorldPlace(id) {
 }
 
 // Compute linear-space vertex base biome albedo & vec4 biome weights.
-export function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
+export function shadeVertex(colors, j, biomes, b, wx, wz, s, slope, spacingM = NEAR_TERRAIN_STEP) {
   const ax = wx / WORLD_KM_TO_M;
   const az = wz / WORLD_KM_TO_M;
 
@@ -905,6 +907,13 @@ export function shadeVertex(colors, j, biomes, b, wx, wz, s, slope) {
     r *= 1 - .41 * woods;
     g *= 1 - .32 * woods;
     bCol += .008 * woods;
+  }
+
+  const land = lowlandTint(colors, j, ax, az, s.wet, spacingM / WORLD_KM_TO_M) * (1 - woods) * (1 - arid) * (1 - beach);
+  if (land > 0) {
+    r = lerp(r, colors[j], land);
+    g = lerp(g, colors[j + 1], land);
+    bCol = lerp(bCol, colors[j + 2], land);
   }
 
   // Exposed alpine rock: cool pale granite/limestone in White Mtns, dark slate in Misty Mtns &
@@ -1024,7 +1033,7 @@ function refineWhiteMountains(positions, colors, biomes, canopy, indices, stride
         const sx = u ? sample.y - pos[grid[j - 1] * 3 + 1] : 0;
         const sz = v ? sample.y - pos[grid[j - pitch] * 3 + 1] : 0;
         shadeCanopy(crowns, id * 4, x, z, sample);
-        shadeVertex(col, id * 3, bio, id * 4, x, z, sample, sqrt(sx * sx + sz * sz) / d);
+        shadeVertex(col, id * 3, bio, id * 4, x, z, sample, sqrt(sx * sx + sz * sz) / d, d);
       }
     }
     for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
@@ -1122,7 +1131,7 @@ export function buildMiddleEarthTerrain({
         const slope = sqrt(dyx * dyx + dyz * dyz) / dx;
 
         shadeCanopy(canopy, a * 4, px, pz, s);
-        shadeVertex(colors, j, biomes, a * 4, px, pz, s, slope);
+        shadeVertex(colors, j, biomes, a * 4, px, pz, s, slope, dx);
 
         // Subtle macro directional relief shading on distant coarse rings so
         // 30-100km mountain ranges retain crisp ridge legibility.

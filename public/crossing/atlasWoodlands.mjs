@@ -1,7 +1,8 @@
 // Physical forest cover for both Middle-earth renderers, in atlas km, +Z south.
 // These are approximate Third Age boundaries fitted to the game's rivers,
 // settlements and ridges. No renderer imports here — terrain workers sample this.
-import { places } from './atlasPlaces.mjs';
+import { places, extraPlaces } from './atlasPlaces.mjs';
+import { hedgerow } from './atlasLowlands.mjs';
 import { rivers } from './atlasWaters.mjs';
 
 export function smooth(t) {
@@ -170,6 +171,25 @@ grove(262, 270, 103, 43, .70);
 grove(270, 391, 87, 64, .72);
 grove(134, 343, 76, 77, .60);
 
+// Broadleaf stands break the fir woods on valley floors and pick out bends
+// between the reed beds. Index a few banks at load time rather than searching
+// the river network for every tree. The usual water and road exclusions apply.
+function riverGroves(name, fromX, toX, radius) {
+  const { points } = rivers.find(r => r.name === name);
+  for (let i = 1; i < points.length; i++) {
+    const [x, z] = points[i];
+    if (x < fromX || x > toX || hash(i, name.length, 259) > .31) continue;
+    const breadth = radius * (.4 + .6 * hash(i, name.length, 110));
+    grove(x, z, breadth, breadth * .82, .8);
+  }
+}
+riverGroves('The Water', -707, -575, 1.1);
+riverGroves('Glanduin', -237, -159, 2.2);
+riverGroves('Gladden', 123, 173, 1.9);
+riverGroves('Rushdown', 99, 153, 2.7);
+riverGroves('Snowbourn', 146, 206, 1.2);
+riverGroves('Entwash delta', 317, 380, 2.6);
+
 // Windbreaks and streamside copses around inhabited valleys.
 grove(150.69, 117.86, .24, .44, .82);
 grove(151.35, 118.07, .17, .58, .75);
@@ -182,12 +202,12 @@ grove(-368.21, -549.87, .18, .4, .72);
 // Anchor them to the same locations as the map labels and landmarks.
 const clearings = {
   isengard: 5, 'helms-deep': .32, edoras: .25, moria: 3, rivendell: 2,
-  gundabad: 4, shire: 2, bree: 3, weathertop: .09, 'grey-havens': 4,
+  gundabad: 4, shire: 2, hobbiton: .45, bywater: .45, bree: 3, weathertop: .09, 'grey-havens': 4,
   fornost: 4, tharbad: 3, erebor: 4, dale: 3, esgaroth: 4,
   'minas-tirith': 6, osgiliath: 5, 'minas-morgul': 4, 'black-gate': 5,
   'barad-dur': 5, umbar: 5,
 };
-for (const { id, x, z } of places) {
+for (const { id, x, z } of [...places, ...extraPlaces]) {
   const radius = clearings[id];
   if (radius) grove(x, z, radius, radius, -1);
 }
@@ -241,10 +261,10 @@ export function forestBiome(x, z) {
 export function forestDensity(x, z, y) {
   if (y <= .001 || y >= 1.85) return 0;
   const patches = localBin(x, z);
-  if (!patches?.length) return 0;
+  if (!patches) return 0;
   const line = 1.85 - .7 * smooth((-z - 260) / 710);
   if (y >= line) return 0;
-  let edge = 0, clearing = 1;
+  let edge = hedgerow(x, z), clearing = 1;
   for (let i = 0; i < patches.length; i++) {
     const strength = weightAt(patches[i], x, z);
     if (strength < 0) clearing = Math.min(clearing, 1 + strength);

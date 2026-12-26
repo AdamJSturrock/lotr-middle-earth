@@ -1,5 +1,6 @@
 // This atlas measures all three axes in km. The camera orbits the survey
 // point, so the most detailed part of the ground always sits under the lens.
+import { lowlandTint } from './atlasLowlands.mjs';
 import { relief, noise } from './atlasRelief.mjs';
 import { roadDistance } from './atlasRoads.mjs';
 import { hydro } from './atlasWaters.mjs';
@@ -73,7 +74,7 @@ export function sample(x, z, out) {
 
 // Terrain colours are linear. Gradients are evaluated once per vertex in
 // the streaming worker, outside the GPU frame loop.
-function tint(c, i, x, z, s, slope, cover, j) {
+function tint(c, i, x, z, s, slope, cover, j, spacing) {
   const { y, forest, wet } = s;
   if (s.isWater) {
     cover[j] = 255;
@@ -106,6 +107,12 @@ function tint(c, i, x, z, s, slope, cover, j) {
   let r = (.10 + .11 * meadow + .14 * arid) * (1 - woods) + (.022 + olive * .32) * woods;
   let g = green * (1 - woods) + (.075 + olive * .14) * woods;
   let b = .057 + .028 * arid - .035 * woods;
+  const land = lowlandTint(c, i, x, z, wet, spacing) * (1 - woods) * (1 - arid) * (1 - beach);
+  if (land > 0) {
+    r += (c[i] - r) * land;
+    g += (c[i+1] - g) * land;
+    b += (c[i+2] - b) * land;
+  }
   r += (.20 - r) * granite + .21 * beach;
   g += (.19 - g) * granite + .16 * beach;
   b += (.18 - b) * granite + .11 * beach;
@@ -145,7 +152,7 @@ export function buildTerrain({x, z, range, half = 56}) {
       const left = col === -half || (col === mid && abs(row) < mid) ? s.y : positions[j-2];
       const up = row === -half || (row === mid && abs(col) < mid) ? s.y : positions[j-stride*3+1];
       const slope = hypot(s.y - left, s.y - up) / dx;
-      tint(colors, j, px, pz, s, slope, cover, a * 4);
+      tint(colors, j, px, pz, s, slope, cover, a * 4, dx);
       // Aerial relief shading keeps the east and west flanks legible at
       // map scale without changing physical elevations.
       if (dx > .2 && !s.isWater) {
