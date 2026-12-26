@@ -40,6 +40,7 @@ import { anduinReach } from './anduin.mjs';
 import { dressRiverStone } from './riverStone.mjs';
 import { buildOsgiliathBridge } from './osgiliathBridge.mjs';
 import { bindSierraMaterial, sierraContinentWater } from './sierraWater.mjs';
+import { closeGround, closeGroundOn } from './closeGround.mjs';
 
 const {
   Fn, uniform, float, vec2, vec3, vec4, color, mix, max, min, clamp, smoothstep,
@@ -365,6 +366,12 @@ function createContinentTerrainMaterial({
     .mul(mix(float(1), granite, 0.21));
   const snowMod = mix(rockMod.mul(0.15), powder.mul(float(1).sub(alpine.mul(.22))), deposit);
 
+  // Underfoot the maps are stretched past their texels. Soil, rock and snow are worked out per pixel there.
+  const bare = snowCover.oneMinus().mul(landW);
+  const close = closeGroundOn() ? closeGround({
+    soil: steepRock.oneMinus().mul(bare), stone: steepRock.mul(bare), snow: snowCover.mul(landW),
+  }) : null;
+
   // Reorient each map's tangent slopes along its actual projection axes.
   // Project onto the terrain tangent plane so a flat map preserves the mesh normal.
   if (alpineNrm || earthNrm) {
@@ -381,7 +388,8 @@ function createContinentTerrainMaterial({
     const relief = mix(vec3(soil.x, 0, soil.y), cliff, steepRock);
     const tangent = relief.sub(groundN.mul(dot(groundN, relief)));
     const strength = microFade.mul(landW).mul(snowCover.mul(-0.77).add(1));
-    mat.normalNode = transformNormalByViewMatrix(groundN.add(tangent.mul(strength)), cameraViewMatrix);
+    const mapped = groundN.add(tangent.mul(strength));
+    mat.normalNode = transformNormalByViewMatrix(close ? close.bend(mapped.normalize()) : mapped, cameraViewMatrix);
   }
 
   // Dark volcanic obsidian-basalt on Mount Doom (~92% charred basalt) + razor-thin
@@ -468,7 +476,7 @@ function createContinentTerrainMaterial({
     .mul(mix(.55, 1, beyond));
   const canopyMod = wood.rgb.div(wood.w.max(.01)).mul(CANOPY_GAIN).sub(CANOPY_SHEEN).max(.003).mul(canopyShade).mul(clouds ?? 1).mul(mix(.5, 1, beyond)).div(attribute('color', 'vec3').max(.004));
   const dryMod = mix(mix(ashMod, snowMod, snowW), canopyMod, closed)
-    .mul(mix(vec3(1), vec3(.31, .32, .29), river.wet));
+    .mul(mix(vec3(1), vec3(.31, .32, .29), river.wet)).mul(close?.tone ?? 1);
   const surfaceMod = mix(dryMod, waterMod.mul(river.reach.oneMinus()), waterW);
 
   // Subtle directional relief so continental mountain chains read crisply under overcast light
