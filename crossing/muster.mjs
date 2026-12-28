@@ -35,6 +35,7 @@ import { createHelmsDeepMarch, MARCH_ANCHOR, MARCH_COUNT, MARCH_PRESETS, roadSol
 import { buildIsengardDamAndWater, buildFangornForestAndStumps } from './isengardLandscape.mjs';
 import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
+import { contactShadowsOn, createSunContact } from './contactShadows.mjs';
 import { fordHeight, southPassHeight, southRoadX, worldRoadPose } from './musterRoad.mjs';
 import { loadForestSheets } from './forestImpostors.mjs';
 import { classicTrees, loadGrownTrees } from './grownTrees.mjs';
@@ -1801,7 +1802,8 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
   const armyLight = [0.68, 0.72, 0.78]; // Live time-of-day tinted daylight for the 250k–1M GPU army!
   const ending = uniform(0);
   const edge = uniform(0);
-  const grade = graded(renderer, scene, camera, clock, ending, edge);
+  const grade = graded(renderer, scene, camera, clock, ending, edge,
+    contactShadowsOn() ? createSunContact(scene, camera, light, hemisphere) : null);
   const horizon = createHorizon(scene, camera, clock, horizonDirection);
   const focus = createHorizonFocus(camera, horizon, edge, mountainHeightAt,
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -6417,7 +6419,7 @@ function buildHeroUrukRidge(scene, urukHeroFile, clock, earthAlb, earthNrm) {
 // NEXT-GEN CINEMA PIPELINE: DOF + CREPUSCULAR GOD RAYS + DUAL ANAMORPHIC
 // BLOOM + SUBTLE CHROMATIC ABERRATION + TWO TOWERS FILM GRADE + 2.39:1
 // =====================================================================
-function graded(renderer, scene, camera, clock, ending, edge) {
+function graded(renderer, scene, camera, clock, ending, edge, sunContact) {
   const pipeline = new THREE.RenderPipeline(renderer);
   // The film already evaluates filtered atlas coverage in the card shader.
   // Avoid multisampling every colour and depth attachment before postprocessing.
@@ -6428,7 +6430,13 @@ function graded(renderer, scene, camera, clock, ending, edge) {
   const sunUV = uniform(new THREE.Vector2(0.5, 0.65));
   const rayStrength = uniform(0.0);
   const camNearU = uniform(camera.near), camFarU = uniform(camera.far);
-  const picture = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth');
+  const depth = scenePass.getTextureNode('depth');
+  // `?contact=1`: every sample of the picture has the fine shadows of the sun.
+  const withContact = (from) => {
+    const drawn = from.getTextureNode('output');
+    return sunContact ? sunContact.shade(drawn, from.getTextureNode('depth')) : drawn;
+  };
+  const picture = withContact(scenePass);
   const far = (at) => perspectiveDepthToViewZ(depth.sample(at).r, camNearU, camFarU).negate();
   const circle = (d) => abs(d.sub(focus)).div(d.max(0.05)).mul(blur).min(0.012);
 
@@ -6549,7 +6557,8 @@ function graded(renderer, scene, camera, clock, ending, edge) {
     const darken = smoothstep(0.035, 0.38, dot(offset, offset)).mul(edge);
     return vec4(fx.mul(mix(vec3(1), vec3(0.095, 0.038, 0.028), darken)), 1);
   };
-  fastPipeline.outputNode = finishFast(fastPass.getTextureNode('output').rgb);
+  const fastPicture = withContact(fastPass);
+  fastPipeline.outputNode = finishFast(sunContact ? fastPicture.sample(screenUV).rgb : fastPicture.rgb);
   fastPipeline.outputColorTransform = false;
   // The same picture with weather between the scene and the grade. Built on first use.
   let weatherPipeline = null;
@@ -6571,14 +6580,15 @@ function graded(renderer, scene, camera, clock, ending, edge) {
       balance.value.set(1 - chamber * (0.09 + 0.14 * walk),
         1 - chamber * (0.10 + 0.11 * walk), 1 - chamber * (0.02 + 0.07 * walk));
     },
-    dispose() { fastPipeline.dispose(); pipeline.dispose(); weatherPipeline?.dispose(); },
-    renderFast() { fastPipeline.render(); },
+    dispose() { picture.contact?.dispose(); fastPicture.contact?.dispose(); fastPipeline.dispose(); pipeline.dispose(); weatherPipeline?.dispose(); },
+    renderFast() { sunContact?.update(); fastPipeline.render(); },
     renderWeather(air) {
       if (!weatherPipeline) {
         weatherPipeline = new THREE.RenderPipeline(renderer);
-        weatherPipeline.outputNode = finishFast(air(fastPass.getTextureNode('output'), fastPass.getTextureNode('depth')).rgb);
+        weatherPipeline.outputNode = finishFast(air(fastPicture, fastPass.getTextureNode('depth')).rgb);
         weatherPipeline.outputColorTransform = false;
       }
+      sunContact?.update();
       weatherPipeline.render();
     },
     render() {
@@ -6599,6 +6609,7 @@ function graded(renderer, scene, camera, clock, ending, edge) {
       } else {
         rayStrength.value = 0.0;
       }
+      sunContact?.update();
       pipeline.render();
     },
   };
