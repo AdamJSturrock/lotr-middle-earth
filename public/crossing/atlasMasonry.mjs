@@ -107,6 +107,8 @@ export function createTownMaterial(clock) {
   // Moonlit inlay on the western gate, independent of shadow and rock tint.
   const inlay = new THREE.Color(0xe2fcff);
   const ithildin = varying(near(inlay.g/inlay.r, inlay.b/inlay.r, .001));
+  const poolTint = new THREE.Color(0x1b3849);
+  const pool = varying(near(poolTint.g/poolTint.r,poolTint.b/poolTint.r,.002));
   const stone = near(.821,.61,.077).max(near(.74,.45,.081).mul(.84));
   const red = smoothstep(.24,.37,hue.x).oneMinus();
   const timber = smoothstep(.68,.79,hue.x).oneMinus().mul(smoothstep(.12,.26,hue.y))
@@ -164,15 +166,21 @@ export function createTownMaterial(clock) {
   const phase = p.x.mul(.53).add(p.z.mul(.71)).add(p.y.mul(.22));
   const flame = clock.mul(5.1).add(phase).sin().mul(.09)
     .add(clock.mul(11.3).sub(phase).sin().mul(.045)).add(1);
+  // The pool at the western gate is a sheltered patch of water. Resolve
+  // small moving wavelets only at close range, following its local axes.
+  const wave = p.x.mul(14).add(p.z.mul(3.2)).add(clock.mul(1.81)).sin();
+  const crest = p.x.mul(32).sub(p.z.mul(8.1)).sub(clock.mul(2.6)).add(wave.mul(1.8)).sin();
+  const shimmer = crest.add(wave).mul(.5).mul(smoothstep(.022,.14,pixel).oneMinus());
   material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1)).mul(flame)
-    .add(vec3(.67,1.19,1.7).mul(ithildin));
+    .add(vec3(.34,.72,.94).mul(ithildin))
+    .add(vec3(.04,.095,.14).mul(pool).mul(smoothstep(.37,.98,shimmer)));
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   material.roughnessNode = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);
 
   // Height variations bend the lighting along the two screen tangents. Keep
   // this in view space so world scale and longitude cannot change the relief.
-  const bump = finish.add(plaster.mul(.18));
+  const bump = mix(finish.add(plaster.mul(.18)), shimmer.mul(.24), pool);
   const slope = positionView.dFdx().mul(bump.dFdx()).add(positionView.dFdy().mul(bump.dFdy()))
     .div(positionView.fwidth().length().max(.000001));
   const strength = smoothstep(.045,.37,pixel).oneMinus().mul(windows.oneMinus());

@@ -20,7 +20,7 @@ group('elven', 125, {
 });
 add('elven','cerin-amroth',[.154,13,-13,.018],75);
 group('gondor', 185, {
-  'dol-amroth':[.36,10,-64,.042], pelargir:[.36,8,18,.026], harlond:[.45,21,54,.012],
+  'dol-amroth':[.36,10,-64,.042], pelargir:[.246,4,-18,.022], harlond:[.45,21,54,.012],
   edhellond:[.45,23,12,.017], ethring:[.46,25,-48,.018], calembel:[.47,24,-56,.017],
   linhir:[.48,26,39,.014], 'cair-andros':[.54,23,-15,.023],
 });
@@ -37,7 +37,7 @@ group('stronghold', 105, {
   'amon-lhaw':[.137,18,-29,.018], 'tower-hills':[.285,15,23,.035],
 });
 group('dwarven', 90, {
-  erebor:[.251,4,1,.052], 'doors-of-durin':[.049,10,-87,.0065], 'east-gate':[.154,12,134,.030],
+  erebor:[.251,4,1,.052], 'doors-of-durin':[.0195,5,-86,.0034], 'east-gate':[.154,12,134,.030],
   gundabad:[.206,11,3,.059], 'iron-hills':[.217,14,-22,.038], moria:[.160,8,-165,.035],
   ravenhill:[.137,14,-19,.031], 'goblin-town':[.139,14,-141,.035],
 });

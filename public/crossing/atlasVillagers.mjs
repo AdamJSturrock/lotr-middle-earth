@@ -4,7 +4,7 @@ import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
 import { hamletRoutes } from './atlasHamlets.mjs';
 import { havenPlans } from './atlasHavens.mjs';
-import { gondorBearings } from './atlasGondor.mjs';
+import { gondorBearings, pelargirPiers } from './atlasGondor.mjs';
 
 const {sin, cos, hypot, abs, PI, floor, max, min} = Math;
 const tau = PI * 2;
@@ -104,6 +104,12 @@ function gondorRoutes(id,units) {
       [5,.72,[[6,2],[6,-11]]],
       [10,.74,[[-end,-40],[end,-40]]],
     ];
+    if (id==='pelargir') {
+      routes[0][0] = 35;
+      for (const {x,length} of pelargirPiers) {
+        routes.push([5,.47,[[x-1.37,22],[x-1.37,12+length-2.5]]]);
+      }
+    }
   } else if (id==='edhellond') {
     const bank = compressed ? 13:68;
     routes = [[12,.81,[[-88,-bank-3],[88,-bank-3]]],

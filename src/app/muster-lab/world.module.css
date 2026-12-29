@@ -26,7 +26,8 @@
 
 .canvas { display: block; cursor: grab; touch-action: none; }
 .canvas:active { cursor: grabbing; }
-.canvas:focus-visible { outline: 1px solid var(--gold); outline-offset: -3px; }
+.world:has(.labels:not([hidden])) .canvas:focus-visible { outline: 1px solid var(--gold); outline-offset: -3px; }
+.world:has(.labels[hidden]) .canvas:focus-visible { outline: none; }
 .labels { z-index: 1; pointer-events: none; }
 .canvas[hidden], .labels[hidden] { display: none; }
 

@@ -12,6 +12,27 @@ function smooth(a, b, t) {
   return u * u * (3 - 2 * u);
 }
 
+// The Nan Curunír basin is cut into overlapping spurs. Anchor the major
+// ridges in kilometres, then cut narrower gullies along their fall lines.
+// Keep a continuous path down to the water, even where the Isen turns.
+function valleySpurs(x, z, radius, wet) {
+  const extent = smooth(.77, 1.44, radius) * (1 - smooth(4.65, 7.8, radius))
+    * (1 - smooth(.1, 1.56, z)) * (1 - wet);
+  if (!extent) return 0;
+  const fold = noise(2.1*x, 2.8*z);
+  const u = x + .12*fold + .043*noise(x*7,z*5);
+  const v = z + .14*noise(x*2-3,z*1.6);
+  // The western ridge is the steeper one. A gap east of it carries
+  // the river from the high valley down to the level of the forges.
+  const west = 1 - abs(u + 1.49 - .17*v) * .61 - abs(v + 2.77) * .39;
+  const east = 1 - abs(u - 1.77 + .09*v) * .69 - abs(v + 2.48) * .42;
+  const shoulder = 1 - abs(u + .82 + .13*v) * 1.36 - abs(v + 1.78) * .79;
+  const crags = max(0,west*.87,east*.73,shoulder*.43);
+  const ravine = abs(noise(7*u + 1.4*v, 2.7*v)) + .44*abs(noise(15*u,6*v));
+  const talus = .045*noise(18*x,13*z) + .016*noise(36*x,34*z);
+  return extent * max(0, crags*(1.07 + .14*fold - .29*ravine) + talus);
+}
+
 // Flatten only the sites themselves, so the printed bases can meet the ground.
 // The Isen skirts the ring wall instead of passing through the tower.
 export function sample(x, z, out, shore) {
@@ -30,6 +51,7 @@ export function sample(x, z, out, shore) {
   let y = out.height;
   if (isen || tirith || tower) {
     const r = isen ? hypot(x, z) : tirith ? hypot(x - 464, z - 282) : hypot(x - 667, z - 272);
+    if (isen && out.water === -1) y += valleySpurs(x, z, r, out.wet);
     const floor = isen ? .29 : tirith ? .135 : .55;
     const f = isen ? smooth(.61, .77, r) : tirith ? smooth(.87, 1.85, r) : smooth(.86, 1.7, r);
     y = floor + f * (y - floor);
@@ -48,8 +70,13 @@ export function sample(x, z, out, shore) {
     y += (.32 - y) * clearing;
   } else if (abs(x + 368) < 1 && abs(z + 550) < 1) {
     const r = hypot(x + 368, z + 550);
-    clearing = 1 - smooth(.063, .55 + .15 * noise(9*x, 9*z), r);
-    y += (.55 - y) * clearing;
+    const u=x+368, v=z+550;
+    const lip=.223+.046*noise(9*u,10*v)+.021*noise(25*u,22*v);
+    const shoulder=smooth(.049,.105,r)*(1-smooth(.22,.59,r));
+    const scree=.008*noise(u*63,v*47)+.016*noise(u*27,v*24);
+    y += shoulder*scree;
+    clearing = 1 - smooth(.051,lip+max(0,v)*.29,r);
+    y += (.55 - y) * clearing + shoulder*scree*clearing;
   }
   if (clearing === 1) out.water = -1;
   // The grate is 110 m west of the origin. The stream follows the north
@@ -68,6 +95,12 @@ export function sample(x, z, out, shore) {
   out.y = out.isWater ? out.water : y;
   out.forest = out.isWater || (isen && x*x + z*z < .63)
     ? 0 : forestDensity(x, z, y) * (1 - clearing);
+  if (isen && !out.isWater && out.water === -1) {
+    const scrubs = smooth(.83, 1.24, hypot(x,z)) * (1-smooth(2.3,4.12,hypot(x,z)))
+      * (1-smooth(.41,.72,y)) * (1-smooth(-.34,.64,z));
+    if (scrubs > 0) out.forest = max(out.forest, scrubs * smooth(-.51,.64,
+      noise(x*3.5,z*4) + .36*noise(x*17,z*16)));
+  }
   if (out.forest > 0) out.forest *= smooth(.012, .02, roadDistance(x, z)) * (1 - smooth(.78, .99, out.wet));
   return out;
 }
@@ -96,7 +129,8 @@ function tint(c, i, x, z, s, slope, cover, j, spacing, water) {
   // Snow gathers in the hanging valleys and on shoulders, leaving the
   // steep rock ribs bare. Broad distant mesh cells average over the ribs.
   const exposure = smooth(.42, 1.02, slope + ridge * .22) * (1 - smooth(.16, .85, spacing));
-  const snow = (1 - exposure) * smooth(1.93, 2.77, y - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
+  const southernPeaks = (1 - smooth(4.1,6.1,hypot(x,z))) * (1-smooth(-1,.24,z));
+  const snow = (1 - exposure) * smooth(1.93, 2.77, y + .83*southernPeaks - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
   const meadow = smooth(-.62, .96, ridge + .22 * noise(x*.97, z*1.05));
   const granite = smooth(.16, .76, slope + y * .18 + ridge * .09 + ash * .23);
   cover[j+1] = Math.round(ash * 255);
