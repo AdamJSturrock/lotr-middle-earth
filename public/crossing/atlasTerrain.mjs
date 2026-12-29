@@ -94,12 +94,6 @@ export function sample(x, z, out, shore) {
   out.y = out.isWater ? out.water : y;
   out.forest = out.isWater || (isen && x*x + z*z < .63)
     ? 0 : forestDensity(x, z, y) * (1 - clearing);
-  if (isen && !out.isWater && out.water === -1) {
-    const scrubs = smooth(.83, 1.24, hypot(x,z)) * (1-smooth(2.3,4.12,hypot(x,z)))
-      * (1-smooth(.41,.72,y)) * (1-smooth(-.34,.64,z));
-    if (scrubs > 0) out.forest = max(out.forest, scrubs * smooth(-.51,.64,
-      noise(x*3.5,z*4) + .36*noise(x*17,z*16)));
-  }
   if (out.forest > 0) out.forest *= smooth(.012, .02, roadDistance(x, z)) * (1 - smooth(.78, .99, out.wet));
   return out;
 }

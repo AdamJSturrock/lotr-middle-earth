@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { THREE } from '../../public/vendor/crossing-cf7c979f.mjs';
 import { sample } from '../../public/crossing/atlasTerrain.mjs';
+import { forestDensity } from '../../public/crossing/atlasWoodlands.mjs';
 import { rivers } from '../../public/crossing/atlasWaters.mjs';
 import { watchHill } from '../../public/crossing/atlasWatchHill.mjs';
 import { dressBasin } from '../../public/crossing/atlasBasin.mjs';
@@ -42,4 +43,15 @@ test('watch hill and ironworks keep indexed geometry within budget and release a
   }
   releaseTree(group);
   assert.equal(disposed,batches);
+});
+
+test('valley scrub survives the tree stream prescreen and leaves the ring clear', () => {
+  let count=0;
+  for (let i=-16;i<=16;i++) for (let j=-18;j<0;j++) {
+    const x=i*.1, z=j*.1, s=sample(x,z,{});
+    if (Math.hypot(x,z)<.78 || s.isWater) assert.equal(s.forest,0);
+    assert.ok(s.forest<=forestDensity(x,z,.1));
+    if (s.forest>.35) count++;
+  }
+  assert.ok(count>30);
 });
