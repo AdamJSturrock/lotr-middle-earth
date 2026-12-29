@@ -219,7 +219,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
     weathertop: [.104, 11, 19, .006],
-    isengard: [1.14, 6, 13, .151],
+    isengard: [1.235, 6, 13, .138],
     'minas-tirith': [1.39, 18, 104, .295],
     'barad-dur': [2.34, 10, -119, .675],
     'mount-doom': [8.6, 16, -45, .16],
@@ -423,6 +423,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
       sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
       const district = districts.get(active);
+      if (active === 'weathertop') fog.density *= 1 - close * .5;
       if (active === 'isengard') fog.density *= 1 - close * .38;
       if (district) fog.density *= 1 + close * .68;
       const mood = moods.get(active) ?? moods.get(district?.kind);

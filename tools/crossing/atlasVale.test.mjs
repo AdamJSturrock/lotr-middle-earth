@@ -55,3 +55,22 @@ test('valley scrub survives the tree stream prescreen and leaves the ring clear'
   }
   assert.ok(count>30);
 });
+
+test('each distant fir on the valley slopes is anchored at its own ground height', async () => {
+  const { createWoodland } = await import('../../public/crossing/atlasForest.mjs');
+  const scene = new THREE.Scene(), woods = createWoodland(scene,sample);
+  try {
+    for (let i=0;i<45;i++) woods.update(0,0,.3);
+    const batch = scene.getObjectByName('Atlas valley firs');
+    assert.ok(batch.count>30 && batch.count<=batch.instanceMatrix.count);
+    const matrix = new THREE.Matrix4();
+    for (let i=0;i<batch.count;i+=7) {
+      batch.getMatrixAt(i,matrix);
+      const [x,y,z] = matrix.elements.slice(12,15);
+      const s = sample(x,z,{});
+      assert.ok(!s.isWater && y <= s.y && s.y-y<.003);
+    }
+  } finally {
+    woods.dispose();
+  }
+});

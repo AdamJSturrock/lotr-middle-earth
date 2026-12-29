@@ -168,19 +168,20 @@ export function createTownMaterial(clock) {
     .add(clock.mul(11.3).sub(phase).sin().mul(.045)).add(1);
   // The pool at the western gate is a sheltered patch of water. Resolve
   // small moving wavelets only at close range, following its local axes.
-  const wave = p.x.mul(14).add(p.z.mul(3.2)).add(clock.mul(1.81)).sin();
-  const crest = p.x.mul(32).sub(p.z.mul(8.1)).sub(clock.mul(2.6)).add(wave.mul(1.8)).sin();
+  const drift = THREE.TSL.mx_noise_float(p.mul(vec3(.78,1,2.85)).add(clock.mul(.22)));
+  const wave = p.x.mul(14).add(p.z.mul(3.2)).add(clock.mul(1.81)).add(drift.mul(5)).sin();
+  const crest = p.x.mul(32).sub(p.z.mul(8.1)).sub(clock.mul(2.6)).add(wave.mul(1.8)).add(drift.mul(12)).sin();
   const shimmer = crest.add(wave).mul(.5).mul(smoothstep(.022,.14,pixel).oneMinus());
   material.emissiveNode = vec3(.76,.33,.075).mul(light).mul(weather.add(1)).mul(flame)
     .add(vec3(.34,.72,.94).mul(ithildin))
-    .add(vec3(.04,.095,.14).mul(pool).mul(smoothstep(.37,.98,shimmer)));
+    .add(vec3(.032,.058,.084).mul(pool).mul(smoothstep(.55,1,shimmer.add(drift.mul(.64)))));
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   material.roughnessNode = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);
 
   // Height variations bend the lighting along the two screen tangents. Keep
   // this in view space so world scale and longitude cannot change the relief.
-  const bump = mix(finish.add(plaster.mul(.18)), shimmer.mul(.24), pool);
+  const bump = mix(finish.add(plaster.mul(.18)), shimmer.mul(.095), pool);
   const slope = positionView.dFdx().mul(bump.dFdx()).add(positionView.dFdy().mul(bump.dFdy()))
     .div(positionView.fwidth().length().max(.000001));
   const strength = smoothstep(.045,.37,pixel).oneMinus().mul(windows.oneMinus());

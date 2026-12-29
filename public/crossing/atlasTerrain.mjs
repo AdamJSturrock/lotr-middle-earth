@@ -77,6 +77,15 @@ export function sample(x, z, out, shore) {
     clearing = 1 - smooth(.063,lip+max(0,v)*.29,r);
     y += (.55 - y) * clearing + shoulder*scree;
   }
+  // Beyond the watch the Weather Hills continue northward in staggered
+  // ridges. Leave the ruined summit isolated above the southern saddle.
+  if (z < -550.25 && z > -558 && abs(x+368)<4 && out.water===-1) {
+    const u=x+368,v=-550-z;
+    const falloff=smooth(.25,.85,v)*(1-smooth(4,8,v))*(1-smooth(2.7,4,abs(u)));
+    const line=abs(u-.31*v+.24*noise(u*2,v*1.6));
+    const spine=max(0,1-line*.93)+.28*noise(u*2.7,v*2)+.11*noise(6*u,8*v);
+    y+=falloff*max(0,.16+.17*spine+.065*sin(4*v+u));
+  }
   if (clearing === 1) out.water = -1;
   // The grate is 110 m west of the origin. The stream follows the north
   // approach along its western bank and sinks into the gravel below.
@@ -123,7 +132,7 @@ function tint(c, i, x, z, s, slope, cover, j, spacing, water) {
   // steep rock ribs bare. Broad distant mesh cells average over the ribs.
   const exposure = smooth(.42, 1.02, slope + ridge * .22) * (1 - smooth(.16, .85, spacing));
   const southernPeaks = (1 - smooth(4.1,6.1,hypot(x,z))) * (1-smooth(-1,.24,z));
-  const snow = (1 - exposure) * smooth(1.93, 2.77, y + .83*southernPeaks - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
+  const snow = (1 - exposure) * smooth(1.93, 2.77, y + 1.16*southernPeaks - .0013 * z + ridge * .45 - slope * .37 + 2 * smooth(-1010,-1400,z)) * (1 - ash);
   const meadow = smooth(-.62, .96, ridge + .22 * noise(x*.97, z*1.05));
   const granite = smooth(.16, .76, slope + y * .18 + ridge * .09 + ash * .23);
   cover[j+1] = Math.round(ash * 255);

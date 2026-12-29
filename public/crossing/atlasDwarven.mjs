@@ -132,18 +132,25 @@ export function dwarven(kit,id) {
         const recess=west ? 40 : 66;
         const ceiling=west ? 102-.18*abs(x) : 100-.31*abs(x);
         const side=ease((abs(x)-recess)/44);
-        const above=ease((y-ceiling+4*bed)/13);
+        const above=ease((y-ceiling+4*bed)/(west ? 13 : 33));
         const distance=max(abs(x)-recess, y-ceiling);
         const front=west ? -.19 : 4.5;
-        const z=front+max(side,above)*(fold+11)
+        const z=front+max(side,above)*(fold+(west ? 11 : 3))
           +side*(west ? .25 : 1)*(88-y*.41+18*sin(t*.067))-max(0,y-121)*.86
           -max(0,abs(x)-147)*1.97;
         const face=west ? min(1,max(0,(distance+3)*.15)) : 1;
         // Leave a narrow margin for the recessed metalwork. The grooves
         // continue through the margin in the form of dark mineral veins.
         const delta=.023*grain+.017*shelf;
-        const depth=west ? z*face+delta*(.17+.83*face) : z+.22*grain;
-        const shade=.78+.24*scar+.085*fracture+.055*shelf+.066*grain;
+        // Split the exposed slopes along tilted beds, and break the
+        // silhouette where the mountainside meets the outer gate piers.
+        const weathering=ease((abs(x)-52)/17);
+        const seam=dip*.073+.38*sin(x*.029);
+        const slip=2.6*sin(seam)+1.4*sin(seam*2.03)+.82*cos(seam*4);
+        const ledge=slip+1.26*shelf+.78*grain+2.91*fracture;
+        const depth=west ? z*face+delta*(.17+.83*face) : z+.22*grain+weathering*ledge;
+        const shade=.78+.24*scar+.085*fracture+.055*shelf+.066*grain
+          +(west ? 0 : weathering*(.053*slip+.096*sin(seam*2+.57)));
         const snow=king && y>169+25*ridge && shelf>.76;
         const tint=west ? 0x52616a : eastern ? 0x858483 : snow ? 0xc4d1db : 0x555f62;
         row.push(point(x*unit,level+y*unit,depth*unit,tint,shade,true));
@@ -332,7 +339,7 @@ export function dwarven(kit,id) {
     box(0,.008,level,.016,.008,4.428,black);
 
     // Split paving ends below the water. Chips and wedges break up the lip.
-    deck(0,.36,level-.06,5.1,1.71,3,rock);
+    deck(0,.06,level-.34,4.3,.63,3,rock);
     for (let i=0;i<7;i++) {
       const z=.12+i*.53, y=level-i*.148;
       const w=4.38+.25*sin(i*2.75);
@@ -346,12 +353,6 @@ export function dwarven(kit,id) {
       const z=3.35+.46*k;
       crag(x,z,-4,2.84,2.78,1.6,rock,14);
       kit.tree(...at(x,z),6.8+k*.55,0x284a37,1.45);
-      for(let i=0;i<7;i++) {
-        const a=i*.91;
-        const u=x+1.1*cos(a), v=z+1.05*sin(a);
-        strut(x,1.88,z,u,1.44,v,.164,timber);
-        strut(u,1.44,v,u+.63*cos(a),.68,v+.63*sin(a),.102,timber);
-      }
       for(let i=0;i<156;i++) {
         const u=k*(2.26+rand()*9),v=rand()**2*12;
         const r=.076+rand()**3*min(1.41,(abs(u)-1.9)*.54);
@@ -438,9 +439,19 @@ export function dwarven(kit,id) {
       const x=k*(w*.92+i*w*.43), z=10-i*.69;
       const top=(2.27-.16*i)*h;
       box(x,z-1,level,w*.36,8,top,stone);
-      box(x,z+3.11,level+top*.24,w*.14,.5,top*.64,iron);
-      for(let j=0;j<6;j++) box(x,z+3.52,level+top*.38+j*top*.061,
-        w*.075,.46,top*.034,deep||eastern?black:ember);
+      box(x,z+3.11,level+top*.24,w*.14,.5,top*.64,eastern ? 0x555a5a : iron);
+      if(eastern || king) for(const k of sides) {
+        box(x+k*w*.137,z+3.05,level+top*.14,w*.023,.27,top*.82,band);
+        for (let j=0;j<3;j++) {
+          const y=level+top*(.06+j*.39);
+          box(x,z+3.1,y,w*.38,.81,.24,stone);
+        }
+      }
+      for(let j=0;j<6;j++) {
+        const y=level+top*.38+j*top*.061;
+        box(x,z+3.42,y,w*.075,.28,top*.034,deep||eastern?black:ember);
+        if(eastern) box(x,z+3.44,y-.18,w*.114,.5,.19,stone);
+      }
       box(x,z,level+top,w*.45,9,1.4,band);
     }
     pier(k*w*.91,15,level,h*1.65,w*.17);
@@ -464,7 +475,7 @@ export function dwarven(kit,id) {
       for(const k of sides) {
         const u=7.35*k;
         deck(u,z,y,3.92,3.52,max(12,y-ground(u,z)+6),step);
-        fire(u,z,y,1.14);
+        if(j) fire(u,z,y,1.14);
       }
     }
     for (const k of sides) {
@@ -476,10 +487,15 @@ export function dwarven(kit,id) {
           const x=k*(5.1+j*1.67);
           const base=ground(x,z);
           const edge=min(1,(48-i)/7,(31-j)/7);
-          const height=level-1-(z-24)*.62+.63*sin(z*.5+j);
-          const rise=min(1,j/9)*(3.17*sin(j*.61+z*.22)+2.32*cos(.64*z)+.52*j);
+          const height=level-1-(z-24)*.62;
+          const rise=min(1,j/9)*(.34*j+1.16*sin(z*.17+k*j*.28)
+            +.38*sin(z*.51+j*.49)+.73*rand());
           const y=base-4+(height+rise-base+4)*edge;
           row.push(point(x,y,z,0x807e76,.78+.33*rand(),true));
+          if (j>3 && j<24 && rand()<.18) {
+            const r=.17+rand()**2*1.1;
+            crag(x,z,y-r*1.7,r,r*1.56,y+r*.63,rock,6);
+          }
           if(j && i) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
         }
         prev=row;
@@ -505,6 +521,30 @@ export function dwarven(kit,id) {
     return;
   }
   if (king) {
+    // A scree apron spreads down to the water on either side of the
+    // bridge, with fluvial gravels giving way to darker bands of slate.
+    for(const k of sides) {
+      let prev;
+      for(let i=0;i<=78;i++) {
+        const z=19+i*2.21;
+        const row=[];
+        for(let j=0;j<=38;j++) {
+          const x=k*(13+.019*z+j*2.19+1.73*sin(z*.066+k));
+          const base=ground(x,z);
+          const fade=min(1,j*.5,(38-j)*.25,(78-i)*.11);
+          const seams=sin(z*.09+x*.17)+.61*sin(z*.35+x*.24);
+          const y=base-.47+fade*(1.82+.014*j*j+seams*.57+rand()*.69);
+          const color=j<5 ? 0x555655 : seams>.84 ? 0x676960 : 0x494c4b;
+          row.push(point(x,y,z,color,.76+.57*rand(),true));
+          if(i && j) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
+          if(j>2 && rand()<.104) {
+            const r=.25+rand()**3*(.75+j*.038);
+            crag(x,z,y-r-1.47,r*1.23,r*1.42,y+r*.84,rock,5);
+          }
+        }
+        prev=row;
+      }
+    }
     // Dark outfall beneath the bridge, with narrow banks of tumbled basalt.
     for (const k of sides) {
       box(k*10,24.64,-1,12,.35,6.7,black);
@@ -564,9 +604,9 @@ export function dwarven(kit,id) {
       for(let i=-4;i<=4;i++) {
         const u=x+i*1.19;
         const bottom=level+43+abs(i)*2.15, height=level+63-bottom;
-        const z=30.3-abs(i)*.42;
-        const braid=t=>[u+i*.33*t+.29*sin(17*t+i),bottom+height*t,z-3.1*t+.25*cos(15*t)];
-        for(let j=0;j<11;j++) strut(...braid(j/11),...braid((j+1)/11),1.35,j%5?0x82908a:gold);
+        const z=32.9-abs(i)*.32;
+        const braid=t=>[u+i*.33*t+.29*sin(17*t+i),bottom+height*t,z+2.4*sin(PI*t)-4.7*t+.184*cos(15*t)];
+        for(let j=0;j<11;j++) strut(...braid(j/11),...braid((j+1)/11),1.68,j===1 ? gold : 0x82908a);
       }
       for(const j of sides) {
         strut(x+j*.8,level+68.1,26.45,x+j*4.83,level+69.35,24.52,1.42,iron);
