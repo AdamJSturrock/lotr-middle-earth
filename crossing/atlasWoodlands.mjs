@@ -258,7 +258,7 @@ export function forestBiome(x, z) {
   return kind;
 }
 
-export function forestDensity(x, z, y) {
+function regionalDensity(x, z, y) {
   if (y <= .001 || y >= 1.85) return 0;
   const patches = localBin(x, z);
   if (!patches) return 0;
@@ -276,6 +276,20 @@ export function forestDensity(x, z, y) {
     + .2 * noise(x * 3.8, z * 3.8);
   return climate * clearing * smooth(edge * 3) * smooth((edge + breaks * .76 - .46) * 1.32)
     * (.64 + .36 * smooth((breaks - .24) * 2.6));
+}
+
+// Both the atlas and flight tree streams reject open country at 100 m
+// before asking for a precise ground sample. Keep the scrub in this same
+// density function so the lower slopes survive that first pass.
+export function forestDensity(x, z, y) {
+  const woods = regionalDensity(x,z,y);
+  if (Math.abs(x)>4.12 || z < -4.12 || z >= .64 || y >= .72 || y <= .001) return woods;
+  const r = Math.hypot(x,z);
+  const cover = smooth((r-.83)/.41) * smooth((4.12-r)/1.82)
+    * smooth((.72-y)/.31) * smooth((.64-z)/.98);
+  if (!cover) return woods;
+  const patch = noise(x*3.5,z*4) + .36*noise(x*17,z*16);
+  return Math.max(woods, cover*smooth((patch-.43)/.61));
 }
 
 // Deterministic palette selection. Settle on the same colour when a tree

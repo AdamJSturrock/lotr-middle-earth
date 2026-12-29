@@ -10,6 +10,10 @@ const bearings = {
 
 export { bearings as gondorBearings };
 
+// Surveyed pier lengths in metres, shared with the stevedore paths.
+export const pelargirPiers = [47,58,73,54,64,42,57].map((length,i) =>
+  ({x:(i-3)*48+8*sin(i*4),length}));
+
 export function gondor({moving,box, lathe, point, quad, tree, ground, registerFloor, units}, id) {
   const a=bearings[id]*PI/180, c=cos(a), s=sin(a);
   const world=(x,z)=>[x*c+z*s,z*c-x*s];
@@ -174,6 +178,39 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
       }
       last=row;
     }
+    const merchant = id==='pelargir';
+    if (merchant) {
+      // Cargo, crew and railings roll with the hull. The crew keep their
+      // human scale even aboard the smaller lighters.
+      const deckY = t => size*(2.42+3.2*(t/20)**6);
+      for(let i=-7;i<=7;i++) {
+        const v=i*2.5, t=v/20, w=size*(1-t**4)*4.25+.12;
+        for(const sign of [-1,1]){
+          panel(sign*w,v*size,deckY(v)-.03,.13,.13,.89,oak);
+          const rail=(u,h)=>dot(sign*(size*(1-(u/20)**4)*4.25+.12),u*size,deckY(u)+h,oak);
+          quad(rail(v,.74),rail(v,.87),rail(v+2.5,.87),rail(v+2.5,.74));
+        }
+      }
+      for (const sign of [-1,1]) {
+        panel(sign*1.7*size,0,deckY(0),2.3*size,6.7*size,.91,0x8d653e);
+        for(let j=-2;j<=2;j++)panel(sign*1.7*size,j*1.44*size,deckY(0)+.9,2.39*size,.13,.1,dark);
+        for (const v of [-9,5]) {
+          const u=sign*2.43*size, y=deckY(v);
+          const coat=sign>0 ? 0xb7643c:0x425966;
+          for(const k of [-1,1]) {
+            panel(u+k*.12,v*size,y,.15,.19,.8,dark);
+            panel(u+k*.26,v*size,y+.83,.13,.19,.56,coat);
+          }
+          panel(u,v*size,y+.69,.44,.33,.75,coat);
+          panel(u,v*size,y+1.44,.28,.29,.3,0xc58f63);
+          panel(u,v*size,y+1.65,.33,.31,.14,oak);
+        }
+      }
+      panel(0,-12*size,deckY(-12)-.16,5*size,4.7*size,1.94,oak);
+      panel(0,-12*size,deckY(-12)+1.77,5.6*size,5.38*size,.23,teal);
+      for(const k of [-1,1]) for(let j=-1;j<=1;j++)
+        panel(k*2.52*size,(-12+j*1.2)*size,deckY(-12)+.74,.11,.55,.78,glass);
+    }
     for(const k of [-1,1]){
       const v=size*k*7,h=size*(k===1?18:25);
       panel(0,v,1,.37,.37,h,oak);
@@ -186,6 +223,26 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
         quad(dot(0,v,h-.9,oak),dot(.09,v,h-.9,oak),dot(end+.1,v-1.9,2.39*size,oak),dot(end,v-1.9,2.39*size,oak));
       }
       quad(dot(0,v,h-.58,dark),dot(.11,v,h-.58,dark),dot(.11,v*2.8,5.31*size,dark),dot(0,v*2.8,5.31*size,dark));
+      // The ships alongside have furled their canvas beneath the yards.
+      if(merchant) {
+        const furled = z<84;
+        for (const q of [-1,1]) {
+          for(let j=0;j<5;j++){
+            const stay=(dx,t)=>dot(dx+t*q*size*4,v+size*(j*.77-1.45)*t,h-1-(h-1-2.55*size)*t,dark);
+            quad(stay(0,0),stay(.07,0),stay(.07,1),stay(0,1));
+          }
+        }
+        const cloth=(i,j)=>{
+          const u=i/10, t=j/8, billow=sin(PI*t)*sin(PI*u);
+          const depth=furled?1.27:.62*h;
+          return dot((2*u-1)*size*(6.36-t*.71),
+            v+size*(billow*(furled?.64:3.76)+.16*sin(i*2.6)+u*1.5),
+            h-1-depth*t+.9*sin(u*PI)*t*(furled?-.55:1),i===0||i===10?gold:col,.79+.13*cos(i*2)+.21*t);
+        };
+        for(let i=0;i<10;i++)for(let j=0;j<8;j++)
+          quad(cloth(i,j),cloth(i+1,j),cloth(i+1,j+1),cloth(i,j+1));
+        continue;
+      }
       let prev;
       for(let j=0;j<=12;j++) {
         const t=j/12;
@@ -214,7 +271,14 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
     deck(x,z+length/2,2.45,7,length,1.41,oak);
     for(let i=0;i<=length;i+=5)for(const k of [-1,1])
       turn(x+3.1*k,z+i,-3,.36,[[0,1],[6.22,1],[6.33,1.34]],oak,6);
-    for(let i=0;i<14;i++)block(x+random()*2,z+random()*length*.56,2.44,1,1,1+random(),oak,random()*.45);
+    if (id==='pelargir') {
+      // Leave the west side of each pier open all the way to its capstan.
+      for(let i=0;i<length;i+=.87)block(x,z+i+.38,2.45,6.8,.82,.04,i%3<1?0x82583a:0x785136);
+      for(let i=8;i<length-4;i+=4.4) {
+        block(x+1.48,z+i,2.48,1.84,2,1+random()*.47,choose([oak,0xa8865f,0x946141]));
+        turn(x+1.47,z+i+1.82,2.48,.54,[[0,.82],[.66,1],[1.29,.8]],oak,8);
+      }
+    } else for(let i=0;i<14;i++)block(x+random()*2,z+random()*length*.56,2.44,1,1,1+random(),oak,random()*.45);
     if(size)ship(x-11,z+length*.63,sin(x)*.12,size,choose([ivory,0xdac8aa,0xb9cac6]));
     for(let j=0;j<8;j++) {
       const v=z+1+length*j/11;
@@ -299,6 +363,98 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
       if(stand>1.1 && y>34)crag(x,z,y-6,9+random()*10,8+random()*7,10+random()*15);
       else oakTree(x,z,12+random()*20,y-1);
     }
+  }
+
+  // Pelargir's timber merchants shelter their loading bays beneath broad
+  // salt-stained gables. The market canopies stop short of the towpath.
+  function riversideHall(x,z,y,w,d,h,roof) {
+    const front=z+d/2, crest=y+h;
+    block(x,z,y-.14,w,d,h,0xcabca3);
+    block(x,z,crest-.36,w+.5,d+.6,.46,oak);
+    for(const sign of [-1,1]) {
+      const side=x+sign*w/2;
+      quad(p(side,front,crest,stone),p(x,front,crest+w*.42,stone),
+        p(x,z-d/2,crest+w*.42,stone),p(side,z-d/2,crest,stone));
+      const x0=side+.91*sign, r=crest+w*.42+.18;
+      quad(p(x0,front+1,crest-.45,roof,.62),p(x,front+1,r,roof),
+        p(x,z-d/2-1,r,roof),p(x0,z-d/2-1,crest-.45,roof,.62));
+      for(const k of [-1,1]) {
+        const v=z+k*d/2;
+        quad(p(x,v,crest,stone),p(side,v,crest,stone),
+          p(x+.02*sign,v,r,stone),p(x,v,r,stone));
+      }
+      block(side,front,y,.86,1,h+.4,dark);
+      block(x+sign*w*.36,front,y+2.5,1.6,.26,2.42,0x313034);
+      block(x+sign*w*.36,front+.15,y+2.51,.12,.26,2.32,oak);
+      for(let j=0;j<3;j++)block(x+sign*(.8+j*1.1),front,crest+.36,.6,.19,w*.25-j*.97,oak);
+    }
+    block(x,z,crest+w*.42,.53,d+2.74,.43,0xad7148);
+    block(x,front,y,5,.27,5.76,0x332923);
+    for(const k of [-1,1])block(x+2*k,front+.28,y,1.89,.22,5.87,oak);
+    block(x,front+.32,y+5.78,7.34,.54,.41,oak);
+    block(x,front+1.2,y+h+.43,.37,4.6,.42,oak);
+    block(x,front+3.4,y+5,.08,.08,h-4.56,dark);
+  }
+
+  function market(x,z,y,tint) {
+    for(const k of [-1,1]) for (const j of [-1,1])
+      block(x+k*2.44,z+j*1.15,y,.15,.15,3.75-.34*j,oak);
+    for(let i=0;i<7;i++){
+      const linen=(u,v)=>p(x-2.96+u*.85,z-1.44+v*.75,
+        y+4.17-.21*v-.23*sin(PI*u/7)-.24*sin(PI*v/4),i%2?tint:0xd6c9a5);
+      for(let j=0;j<4;j++)quad(linen(i,j),linen(i+1,j),linen(i+1,j+1),linen(i,j+1));
+    }
+    block(x,z+.32,y,4.24,1.3,1.04,oak);
+    for(let j=-2;j<=2;j++)block(x+j*.81,z+.4,y+1.04,.69,1,.42,choose([0xb9793e,0x909255,0xb3482a]));
+  }
+
+  // The open lantern burns above the crests of the warehouses. Its
+  // battered stone shaft is square below the octagonal gallery.
+  function riverLight(x,z,y,h) {
+    block(x,z,y,15,15,2.8,dark);
+    block(x,z,y+2.7,13,13,h-3,stone);
+    for(const i of [-1,1])for(const j of [-1,1])
+      block(x+i*6.12,z+j*6.12,y+2.1,2,2,h-2,ivory);
+    for(let j=1;j<=4;j++){
+      block(x,z,y+j*h*.19,13.9,13.9,.55,ivory);
+      for(let i=-1;i<=1;i++)for(const k of [-1,1]) {
+        block(x+3.28*i,z+k*6.53,y+j*h*.19+1.6,1.34,.2,h*.12,0x43494b);
+        block(x+k*6.53,z+3.28*i,y+j*h*.19+1.6,.2,1.34,h*.12,0x43494b);
+      }
+    }
+    turn(x,z,y+h-.7,10,[[0,.95],[1,1.06],[2,1.06],[2.26,.87]],ivory,8);
+    for(let i=0;i<8;i++){
+      const t=i*PI/4;
+      block(x+7.75*sin(t),z+7.75*cos(t),y+h+1.28,1.32,1.32,8.6,stone,t);
+    }
+    turn(x,z,y+h+1,3.8,[[0,1],[2,.82],[3,1.28]],dark);
+    turn(x,z,y+h+4,2.2,[[0,1.5],[1.4,.96],[4,0]],glass);
+    turn(x,z,y+h+9,9.7,[[0,1],[1,1],[1.47,.88],[4.2,.66],[8.7,.21],[9,.06]],teal,8);
+    turn(x,z,y+h+17,.47,[[0,1],[2,1.22],[5,0]],gold);
+  }
+
+  // A timber treadwheel works the tackle on each lifting arm.
+  function dockCrane(x,lift) {
+    turn(x,9,5,2.21,[[0,1],[1,1],[2,.57]],stone);
+    block(x,9,6,1.25,1.25,14,oak);
+    block(x,14,17,1,17,.81,oak);
+    for (const k of [-1,1]) {
+      const u=x+k*.48;
+      const brace=(z1,y1,z2,y2,width,col) => {
+        quad(p(u,z1,y1,col),p(u,z2,y2,col),p(u,z2,y2+width,col),p(u,z1,y1+width,col));
+      };
+      brace(9,10,18,17,.52,oak);
+      brace(9,19.8,22,17.6,.16,dark);
+      block(u,21,lift+2,.09,.09,15-lift,dark);
+      const rim=(i,r)=>p(u,9+cos(i*PI/12)*r,11.86+sin(i*PI/12)*r,0x9c744f);
+      for (let i=0;i<24;i++) {
+        quad(rim(i,2.36),rim(i+1,2.36),rim(i+1,2.05),rim(i,2.05));
+        if(i%3===0)quad(rim(i,.25),rim(i,2.05),rim(i+.46,2.05),rim(i+2,.25));
+      }
+      block(x+k*.61,21,lift-.04,.15,2.12,2.1,dark);
+    }
+    block(x,21,lift,2,2,2,0x9a6a43);
+    block(x,9,11.64,1.79,.42,.42,dark);
   }
 
   function district(x,z,y,w,d,b) {
@@ -402,23 +558,24 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
     stairs(-12,-77,11,20);
     for(const k of [-1,1]){
       const edge=w/2-12;
-      tower(k*edge,-4,5,7,royal?23:17,royal?teal:null);
-      row(k<0?(royal?-111:-edge+15):24,k<0?-13:edge-13,-8,5,13,19,royal?navy:earth,9);
+      tower(k*edge,-4,5,7,royal?20:17,null);
+      if (royal) {
+        for(let j=0;j<(k<0?5:8);j++) {
+          const u=k*(26+j*18.7);
+          riversideHall(u,-10,5,13+random()*3,20,8+random()*5,choose([0x704739,0x884932,0x9b633f,slate]));
+          market(u,2.79,5,choose([0x9e492f,0xb17c42,0x477975]));
+        }
+      } else row(k<0?-edge+15:24,k<0?-13:edge-13,-8,5,13,19,earth,9);
       row(k<0?-edge+5:9,k<0?-27:edge-11,-56,11,14,22,earth,12);
       row(k<0?-edge+22:39,k<0?-37:edge-17,-103,20,12,22,navy,13);
       for(let j=0;j<6;j++)oakTree(k*(25+17*j),-34,12+random()*7,11);
     }
     for(let i=0;i<(royal?7:5);i++){
-      const x=(i-(royal?3:2))*48+8*sin(i*4);
-      wharf(x,12,32+random()*38,i%3===1?0:.62+random()*.58);
-      if(royal&&i%2===0) {
-        const u=x+12;
-        block(u,9,5,1.25,1.25,13,oak);
-        block(u,14,17,1,17,.81,oak);
-        block(u,21,9,.17,.17,8,dark);
-        block(u,21,7,2,2,2,oak);
-        turn(u,9,5,2.21,[[0,1],[1,1],[2,.57]],stone);
-      }
+      const x=royal?pelargirPiers[i].x:(i-2)*48+8*sin(i*4);
+      if (royal) {
+        wharf(x,12,pelargirPiers[i].length,[.72,.68,.87,0,.91,0,.74][i]);
+        if(i%2===0) dockCrane(x+12,7+.76*i);
+      } else wharf(x,12,32+random()*38,i%3===1?0:.62+random()*.58);
       for(const k of [-1,1]){
         deck(x+k*9,14,3.61,10,6);
         for(let j=0;j<7;j++)turn(x+k*9+random()*6-3,12+random()*4,3.61,.63,
@@ -441,28 +598,38 @@ export function gondor({moving,box, lathe, point, quad, tree, ground, registerFl
     }
     for(let j=0;j<18;j++){
       const x=j*18-159,z=-144-10*random();
-      if(j%6===3)tower(x,z,hillside(x,z),6+random()*3,21+random()*10,teal);
+      if(j%6===3)tower(x,z,hillside(x,z),6+random()*3,21+random()*10,royal?null:teal);
       else district(x,z,hillside(x,z)+1,13,14,.35*sin(j));
     }
     if(royal) {
-      // Broken rhythm of high trade houses between the old watercourse
-      // and the staggered storehouses along the quay.
-      for(const [u,h] of [[-133,24],[-84,19],[53,27],[145,19]]) {
-        tower(u,-78,20,5,h,u<0?blue:teal);
+      // The aqueduct crosses the high rear quarter, then hands off to
+      // the lower colonnaded exchange at the river stairs.
+      arcade(0,-122,20,24,13,15,6);
+      arcade(0,-122,35.43,48,6.5,9,5);
+      for(let i=-11;i<=11;i++){
+        const u=i*13;
+        block(u,-118.8,20,1.78,1.03,15,0xa8a491);
+        block(u,-118.4,34.3,2.15,1.31,.66,ivory);
+        for(let j=0;j<4;j++){
+          const h=1+random()*6;
+          block(u+j*.63,-119.31,44.81-h,.75,.71,h,choose([0x5d6652,0x686944,0x414935]));
+        }
       }
-      for(let i=0;i<16;i++){
-        const u=i*20-150;
-        if(abs(u)>24)oakTree(u,-71,11+random()*11,11);
+      for (const k of [-1,1]) {
+        arcade(k*86,-81,20,12,11,10,5);
+        for(let j=0;j<9;j++)oakTree(k*(25+16*j),-71,11+random()*8,11);
       }
-      arcade(0,-122,20,22,12,15,6);
-      arcade(0,-122,35.43,44,6,9,5);
-      house(-2,-95,20,44,26,21,0,teal);
-      arcade(-2,-79,20,7,6,10,5);
-      tower(-2,-96,39,11,12,gold);
-      for(const x of [-40,36]) tower(x,-89,20,7,36,teal);
+      riversideHall(-9,-97,20,29,26,18,0x83563c);
+      riverLight(18,-95,20,39);
+      arcade(-1,-81,20,6,6,11,5);
+      arcade(-73,-30,11,16,9,9,5);
+      arcade(85,-30,11,15,9,9,5);
+      for (let j=0;j<6;j++) market(-8,-19+j*3.76,5,j%2?0x84684a:0xc08e5b);
+      slipway(-149,-5);
+      riversideHall(-162,-10,5,14,21,14,slate);
       slipway(-124,-5);
-      ship(74,124,1.37,1.4,ivory);
-      ship(-97,111,1,.91,teal);
+      ship(55,109,1.1,.9,ivory);
+      ship(-92,100,.81,.74,teal);
     } else {
       tower(-2,-94,20,11,29,null);
       arcade(-59,-32,11,8,8,8,5);

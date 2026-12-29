@@ -3,6 +3,7 @@ import { THREE, GLTFLoader } from '../vendor/crossing-cf7c979f.mjs';
 import { MeshoptDecoder } from '../vendor/crossing-loaders-d410a21c.mjs';
 import { crossingAssetUrl } from './crossingAssets.mjs';
 import { dressBasin } from './atlasBasin.mjs';
+import { watchHill } from './atlasWatchHill.mjs';
 import { forgeSmoke } from './atlasVapour.mjs';
 import { createTowerEye } from './musterHorizon.mjs';
 
@@ -12,6 +13,15 @@ function stone(hex) {
 
 async function landmark(name, signal, time) {
   const geo = await geometry(name, signal);
+  if (name === 'weathertop') {
+    // Submerge only the old low turf discs, leaving wall moss and fallen
+    // masonry intact. The new plant clumps occupy the same level ledge.
+    const {position,color} = geo.attributes;
+    for (let i=0;i<position.count;i++) {
+      if (position.getY(i) < .0006 && color.getY(i)>color.getX(i) &&
+          color.getZ(i)<.48*color.getY(i)) position.setY(i,-.0003);
+    }
+  }
   if (geo.hasAttribute('color')) {
     const material = new THREE.MeshStandardNodeMaterial({vertexColors: true, roughness: .83, flatShading: true});
     const { mx_noise_float, positionLocal, vec3 } = THREE.TSL;
@@ -24,7 +34,7 @@ async function landmark(name, signal, time) {
   return new THREE.Mesh(geo, mat);
 }
 
-async function basin(signal) {
+async function basin(signal, time) {
   const file = await fetch(crossingAssetUrl('models/orthanc.glb'), { signal });
   if (!file.ok) throw new Error('Orthanc could not load');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -32,18 +42,7 @@ async function basin(signal) {
   scene.scale.setScalar(.001);
   const root = new THREE.Group();
   root.add(scene);
-  const wall = stone(0x635e59);
-  const parapet = new THREE.Mesh(new THREE.CylinderGeometry(.582, .599, .034, 144, 1, true, .05, Math.PI*2-.1), wall);
-  wall.side = THREE.DoubleSide;
-  parapet.position.y = .015;
-  const guard = new THREE.InstancedMesh(new THREE.CylinderGeometry(.012, .016, .05, 8), wall, 71);
-  const matrix = new THREE.Matrix4();
-  for (let i = 1; i < 72; i++) {
-    const a = i * Math.PI / 36;
-    guard.setMatrixAt(i-1, matrix.makeTranslation(.582 * Math.sin(a), .023, .582 * Math.cos(a)));
-  }
-  root.add(parapet, guard);
-  root.userData.vents = dressBasin(root);
+  root.userData.vents = dressBasin(root, time);
   return root;
 }
 
@@ -71,11 +70,12 @@ export function createSites(scene, time, signal, reportError) {
   async function load(site) {
     const { asset, x, z, y, size, turn } = site;
     try {
-      const root = asset === 'orthanc' ? await basin(signal) : await landmark(asset, signal, time);
+      const root = asset === 'orthanc' ? await basin(signal, time) : await landmark(asset, signal, time);
       if (signal.aborted) return releaseTree(root);
       root.scale.setScalar(size);
       root.rotation.y = turn;
       root.position.set(x, y, z);
+      if (asset === 'weathertop') root.add(watchHill(time));
       root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
       if (asset === 'orthanc') root.add(forgeSmoke(root.userData.vents, time));
       if (asset === 'barad') {

@@ -15,7 +15,7 @@ export function dwarven(kit,id) {
   const orcs = id==='gundabad', deep = id==='moria', king = id==='erebor';
   const ruin = id==='ravenhill', goblin = id==='goblin-town';
   const rock = orcs || goblin ? 0x423c3d : eastern ? 0x8e9394 : mine ? 0x755345 : 0x495252;
-  const stone = king ? 0x79958b : deep ? 0x697081 : mine ? 0xb67f60 : eastern ? 0xb1ada1 : 0x92938f;
+  const stone = king ? 0x58736f : deep ? 0x697081 : mine ? 0xb67f60 : eastern ? 0xb1ada1 : 0x92938f;
   const band = king || mine ? gold : deep || west || eastern ? silver : orcs ? 0x743931 : ash;
   const step = eastern ? 0x9b9891 : 0x777571;
   let state = 217 + id.length;
@@ -103,28 +103,102 @@ export function dwarven(kit,id) {
     const tip=point(x+lean,top+.06*h,z,colour,1,true);
     for (let i=0;i<count;i+=2) kit.quad(tip,row[i],row[(i+1)%count],i+2>count ? tip : row[(i+2)%count]);
   }
-  const size = west ? .36 : ruin ? .52 : goblin ? .66 : eastern ? .68 : 1;
-  const level = west ? 1.82 : mine ? 29 : eastern ? 15 : deep ? 13 : goblin ? 14 : 8;
-  // A high fractured headwall and two staggered advancing spurs.
-  for (let i=-12;i<=12;i++) {
-    const x=i*14*size, z=(-66+rand()*19)*size;
-    const h=ruin ? 22+19*rand() : (154+78*rand()-abs(i)*7)*size;
-    const base=ground(x,z);
-    crag(x,z,min(base-52,-40),size*(19+20*rand()),size*41,max(h,base+16),rock,12);
-  }
-  for (const k of sides) {
-    for (let i=0;i<44;i++) {
-      const x=k*size*((king ? 69 : west ? 54 : 45)+rand()*105), z=size*(rand()*140-29);
-      const y=ground(x,z), r=size*(7+rand()*16);
-      const height=ruin ? 10+13*rand() : size*(42+90*rand())-z*.51;
-      crag(x,z,y-3*r,r,r*1.22,max(y+r,height),pick([rock,rock,stone,0x62605f],i),8);
+  const size = west ? .13 : ruin ? .52 : goblin ? .66 : eastern ? .68 : 1;
+  const level = west ? 1.42 : mine ? 29 : eastern ? 15 : deep ? 13 : goblin ? 14 : 8;
+  // Fold the mountain continuously around the carved face. The two banks
+  // share the same tilted seams, right through the overburden of the gate.
+  function escarpment() {
+    const unit=west ? .052 : eastern ? .62 : 1;
+    const n=192, m=136;
+    const ease=t=>min(1,max(0,t));
+    let prev;
+    for(let j=0;j<=m;j++) {
+      const row=[];
+      const v=j/m;
+      for(let i=0;i<=n;i++) {
+        const u=2*i/n-1;
+        const x=u*(140+abs(u)*78);
+        const bed=sin(x*.051)+.26*sin(x*.118);
+        const ridge=sin(x*.09)+.46*sin(x*.27)+.16*sin(x*.68);
+        const summit=253-abs(u)*93+29*bed+18*ridge;
+        // Keep adjacent rows level over the exposed face. Displacing the
+        // whole grid with the summit made long sliver triangles at the gate.
+        const y=west ? -122+(summit+122)*v
+          : -122+375*v+(summit-253)*ease((v-.54)/.46);
+        const t=x+.077*y+4.3*sin(y*.022+x*.017);
+        const scar=abs(sin(t*.156+.21*cos(t*.25)));
+        const fracture=abs(sin(.349*t+.035*y));
+        const dip=y+.19*x+2.15*sin(x*.057);
+        const shelf=sin(dip*.31)+.41*sin(.83*dip)+.25*cos(dip*2.2);
+        const grain=sin(.66*y+.8*x)*cos(.89*x-.074*y);
+        const fold=8*ridge+15*scar+4*fracture+1.8*shelf+grain;
+        const recess=west ? 40 : 66;
+        const ceiling=west ? 102-.18*abs(x) : 100-.31*abs(x);
+        const side=ease((abs(x)-recess)/44);
+        const above=ease((y-ceiling+4*bed)/(west ? 13 : 33));
+        const distance=max(abs(x)-recess, y-ceiling);
+        const front=west ? -.19 : 4.5;
+        const z=front+max(side,above)*(fold+(west ? 11 : 3))
+          +side*(west ? .25 : 1)*(88-y*.41+18*sin(t*.067))-max(0,y-121)*.86
+          -max(0,abs(x)-147)*1.97;
+        const face=west ? min(1,max(0,(distance+3)*.15)) : 1;
+        // Leave a narrow margin for the recessed metalwork. The grooves
+        // continue through the margin in the form of dark mineral veins.
+        const delta=.023*grain+.017*shelf;
+        // Split the exposed slopes along tilted beds, and break the
+        // silhouette where the mountainside meets the outer gate piers.
+        const weathering=ease((abs(x)-52)/17);
+        const seam=dip*.073+.38*sin(x*.029);
+        const slip=2.6*sin(seam)+1.4*sin(seam*2.03)+.82*cos(seam*4);
+        const ledge=slip+1.26*shelf+.78*grain+2.91*fracture;
+        const depth=west ? z*face+delta*(.17+.83*face) : z+.15*grain+weathering*.59*ledge;
+        const shade=.78+.24*scar+.085*fracture+.055*shelf+.066*grain
+          +(west ? 0 : weathering*(.053*slip+.096*sin(seam*2+.57)));
+        const snow=king && y>169+25*ridge && shelf>.76;
+        const tint=west ? 0x52616a : eastern ? 0x858483 : snow ? 0xc4d1db : 0x555f62;
+        row.push(point(x*unit,level+y*unit,depth*unit,tint,shade,true));
+        if(i && j) kit.quad(prev[i-1],prev[i],row[i],row[i-1]);
+      }
+      prev=row;
     }
-    for (let i=0;i<124;i++) {
-      const x=k*(size*((west ? 29 : 14)+rand()*104)), z=rand()*150*size;
-      const y=ground(x,z), r=(.33+rand()**3*5)*size;
-      crag(x,z,y-r,r,r*1.26,y+r*1.23,pick([ash,rock,stone],i),6);
-      if (i%6===0 && (west || ruin || mine) && abs(x)>(west ? 54 : 24)*size && z>30*size)
-        kit.tree(...at(x,z),5+rand()*9,0x384b35,y);
+  }
+
+  if (king || west || eastern) {
+    escarpment();
+    // Backfill the side ridges and close their ends on the rear slope.
+    for(let i=-9;i<=9;i++) {
+      const x=i*19*size;
+      crag(x,-73*size,min(-40,ground(x,-73*size)-26),size*31,size*42,
+        (135-abs(i)*6+22*rand())*size,rock,10);
+    }
+    for (const k of sides) for (let i=0;i<80;i++) {
+      const x=k*(king ? 16+rand()*83 : 6+rand()*16);
+      const z=rand()*(king ? 147 : 28);
+      const y=ground(x,z),r=(.19+rand()**3*2.64)*size;
+      crag(x,z,y-r,r,r*1.16,y+r,rock,6);
+    }
+  } else {
+    // A high fractured headwall and two staggered advancing spurs.
+    for (let i=-12;i<=12;i++) {
+      const x=i*14*size, z=(-66+rand()*19)*size;
+      const h=ruin ? 22+19*rand() : (154+78*rand()-abs(i)*7)*size;
+      const base=ground(x,z);
+      crag(x,z,min(base-52,-40),size*(19+20*rand()),size*41,max(h,base+16),rock,12);
+    }
+    for (const k of sides) {
+      for (let i=0;i<44;i++) {
+        const x=k*size*(45+rand()*105), z=size*(rand()*140-29);
+        const y=ground(x,z), r=size*(7+rand()*16);
+        const height=ruin ? 10+13*rand() : size*(42+90*rand())-z*.51;
+        crag(x,z,y-3*r,r,r*1.22,max(y+r,height),pick([rock,rock,stone,0x62605f],i),8);
+      }
+      for (let i=0;i<124;i++) {
+        const x=k*(size*(14+rand()*104)), z=rand()*150*size;
+        const y=ground(x,z), r=(.33+rand()**3*5)*size;
+        crag(x,z,y-r,r,r*1.26,y+r*1.23,pick([ash,rock,stone],i),6);
+        if (i%6===0 && (ruin || mine) && abs(x)>24*size && z>30*size)
+          kit.tree(...at(x,z),5+rand()*9,0x384b35,y);
+      }
     }
   }
 
@@ -214,65 +288,101 @@ export function dwarven(kit,id) {
   }
 
   if (west) {
-    // A small, silver-inlaid threshold flanked by paired hollies.
-    // The sill is a natural shelf washed by the pool, not a gatehouse.
-    deck(0,1,level,12,10,9,rock);
-    box(0,-4.5,level-3,15,9,20,0x41494d);
-    for (let i=-6;i<=6;i++) {
-      const x=i*2.31;
-      crag(x,-4.8,level+14.85,3.8,5.3,28+rand()*13,rock,11);
+    // A 4.8 m arch inlaid flush with the cliff. Two hairline borders
+    // contain a procession of broken stars, buds and interlaced roots.
+    const inlay=0xe2fcff, radius=1.76, spring=level+3.04;
+    const trace=(a,b,t=.025,col=inlay)=>strut(a[0],a[1],.022,b[0],b[1],.022,t,col);
+    function arc(r,t) {
+      return [r*cos(t),spring+r*sin(t)];
     }
-    const filigree=0xe2fcff;
-    for(const k of sides) {
+    for(const r of [radius,radius-.221]) {
+      for (const k of sides) trace([k*r,level],[k*r,spring],.032);
+      for(let i=0;i<52;i++) trace(arc(r,i*PI/52),arc(r,(i+1)*PI/52),.032);
+    }
+    for(let i=1;i<24;i++) {
+      const a=i*PI/24;
+      const p=arc(radius-.184,a), q=arc(radius-.04,a);
+      trace(p,q,.017);
+      for (const k of sides) trace(arc(radius-.11,a),arc(i%3 ? radius-.037 : radius-.183,a+k*.039),.014);
+    }
+    for (const k of sides) {
+      for(let j=0;j<12;j++) {
+        const y=level+j*.25;
+        const u=k*(radius-.114);
+        trace([u,y],[u+.068*k,y+.123],.016);
+        trace([u+.068*k,y+.123],[u,y+.25],.016);
+        trace([u-.068*k,y+.123],[u,y+.25],.016,silver);
+      }
+      const trunk=t=>[k*(1.17-.28*t+.077*sin(6*t)),level+t*3.08];
       for(let i=0;i<22;i++) {
-        const x=k*(8.9+15*rand()), z=-1+rand()*6;
-        crag(x,z,-6,2+1.8*rand(),4,12+rand()*22,i%4?rock:stone,7);
+        const base=trunk(i/22);
+        trace(base,trunk((i+1)/22),.045-i*.001);
+        if(i<4 || i%2) continue;
+        const dir=(i%4 ? k : -k);
+        const tip=[base[0]+dir*(.27+.08*sin(i)),base[1]+.29];
+        const end=[tip[0]+dir*.084,tip[1]+.29];
+        trace(base,tip,.025);
+        trace(tip,end,.019);
+        for(const side of sides) {
+          const bud=[tip[0]+side*.104,tip[1]+.098];
+          trace(tip,bud,.017);
+          trace(bud,end,.014);
+        }
       }
-      for(let i=0;i<3;i++) kit.tree(...at(k*(12+i*1.68),8+i),11+rand()*3,0x364e31,level-.8);
-      for(let i=0;i<95;i++) {
-        const u=k*(4.1+rand()*18), v=3+rand()*24;
-        const r=.22+rand()**2*2.5;
-        crag(u,v,min(-1,ground(u,v)-r),r,r*1.3,.4+r*(v<11?1.38:.55),i%2 ? ash : rock,6);
-      }
-      // Pale branching veins traced over two narrow upright seams.
-      for(let i=0;i<10;i++) {
-        const x=k*(2.8-i*.098),y=level+i*.67;
-        strut(x,y,.14,x-k*.098,y+.67,.14,.082,filigree);
-        const u=x+(i%2 ? k : -k)*.91;
-        strut(x,y,.14,u,y+.99,.14,.063,filigree);
-        jewel(u,y+1.07,.14,.095,.148,filigree,.045);
-      }
-      for (const r of [3.89,4.49]) box(k*r,.13,level,.104,.083,7.24,filigree);
-      for (let i=0;i<5;i++) jewel(k*4.19,level+.78+1.47*i,.13,.22,.68,silver,.054);
+      for(let j=0;j<4;j++) trace(trunk(.107),[k*(.48+j*.32),level+.034],.021);
     }
-    for (const r of [3.89,4.49]) for (let i=0;i<40;i++) {
-      const a=i*PI/40,b=(i+1)*PI/40;
-      strut(r*cos(a),level+7.2+r*sin(a),.13,r*cos(b),level+7.2+r*sin(b),.13,.105,filigree);
-      if(r===3.89 && i%2===0) strut(3.89*cos(a),level+7.2+3.89*sin(a),.13,
-        4.49*cos(b),level+7.2+4.49*sin(b),.13,.079,silver);
-    }
-    for(let i=-3;i<=3;i++) jewel(.86*i,level+10-.19*i*i,.15,.132,.223,filigree,.07);
-    jewel(0,level+6.7,.15,1.18,1.51,filigree,.096);
+    for(let i=-3;i<=3;i++) jewel(.333*i,level+3.97-.074*i*i,.024,.065,.102,inlay,.021);
     for(let i=0;i<8;i++) {
       const a=i*PI/4;
-      strut(0,level+6.7,.14,.73*cos(a),level+6.7+sin(a),.14,.074,filigree);
+      const ray=(t,r)=>[r*cos(t),level+2.68+r*sin(t)];
+      const v=ray(a,i%2 ? .4 : .59);
+      for(const k of sides) trace(v,ray(a+k*PI/8,.166),.024);
+      trace(ray(a,0),v,.017,silver);
     }
-    box(0,.055,level,.046,.08,10.95,black);
-    for (let i=0;i<6;i++) deck(.23*sin(i),6.2+i,level-i*.25,7.8+1.21*sin(i*4),1.28,6,rock);
-    // Interlocking, shallow waves fade to deep blue towards the centre.
+    box(0,.008,level,.016,.008,4.428,black);
+
+    // Split paving ends below the water. Chips and wedges break up the lip.
+    deck(0,.06,level-.34,4.3,.63,3,rock);
+    for (let i=0;i<7;i++) {
+      const z=.12+i*.53, y=level-i*.148;
+      const w=4.38+.25*sin(i*2.75);
+      for(let j=-2;j<=2;j++) {
+        const u=w*j/5+.071*sin(i);
+        deck(u,z+.057*sin(i+7*j),y+.014*sin(i+j),w*.199,.644,1.84,rock);
+      }
+    }
+    for(const k of sides) {
+      const x=5.16*k;
+      const z=3.35+.46*k;
+      crag(x,z,-4,2.84,2.78,1.6,rock,14);
+      kit.tree(...at(x,z),6.8+k*.55,0x284a37,1.45);
+      for(let i=0;i<156;i++) {
+        const u=k*(2.26+rand()*9),v=rand()**2*12;
+        const r=.076+rand()**3*min(1.41,(abs(u)-1.9)*.54);
+        crag(u,v,min(-1,ground(u,v)-r),r,r*1.3,.53+r*(v<4?1.26:.63),rock,7);
+      }
+    }
+
+    // The sheltered inlet has a fine wave field near the steps and
+    // wider crests out in the open. Seal the rim into the valley floor.
+    const n=148, wave=.58;
     let prev;
-    for (let j=0;j<=20;j++) {
+    for(let j=0;j<=72;j++) {
       const row=[];
-      for (let i=0;i<=64;i++) {
-        const a=PI*i/32, r=1-j/21, x=43*r*cos(a), z=46+r*sin(a)*(38+1.15*cos(7*a));
-        row.push(point(x,.51+.048*sin(z*1.76+x*.31),z,j<3?0x34484c:0x172c39,
-          .82+.16*sin(z*.86+x*.21)+.31*rand()));
+      const r=1-j/73;
+      for(let i=0;i<=n;i++) {
+        const a=i*2*PI/n;
+        const x=26*r*cos(a),z=27+r*sin(a)*(26+.39*cos(7*a));
+        const h=wave+.019*sin(z*5.86+x*.71)+.009*cos(z*8.7-x*1.63);
+        const glint=.77+.24*sin(z*7.41+x*.23)+.15*cos(z*4.1+x*.67);
+        const shine=1.1+1.35*max(0,1-abs(x)/2.5);
+        row.push(point(x,j===0?min(ground(x,z),wave)-1:h,z,0x1b3849,glint*shine));
         if(i && j) kit.quad(prev[i-1],prev[i],row[i],row[i-1]);
       }
       prev=row;
     }
-    const centre=point(0,.51,46,0x172c39);
-    for(let i=0;i<64;i+=2) kit.quad(centre,prev[i],prev[i+1],prev[i+2]);
+    const centre=point(0,wave,27,0x1b3849);
+    for(let i=0;i<n;i+=2) kit.quad(centre,prev[i],prev[i+1],prev[i+2]);
     return;
   }
 
@@ -327,36 +437,73 @@ export function dwarven(kit,id) {
   deck(0,9,level,6*w,31,max(38,level-ground(0,24)+18),stone);
   for (const k of sides) {
     const root = min(level-38,ground(k*w*1.76,-12)-18);
-    box(k*w*1.76,-12,root,2.52*w,39,2.33*h+level-root,rock);
+    if(!king && !eastern) box(k*w*1.76,-12,root,2.52*w,39,2.33*h+level-root,rock);
     for(let i=0;i<5;i++) {
       const x=k*(w*.92+i*w*.43), z=10-i*.69;
       const top=(2.27-.16*i)*h;
       box(x,z-1,level,w*.36,8,top,stone);
-      box(x,z+3.11,level+top*.24,w*.14,.5,top*.64,iron);
-      for(let j=0;j<6;j++) box(x,z+3.52,level+top*.38+j*top*.061,
-        w*.075,.46,top*.034,deep||eastern?black:ember);
+      box(x,z+3.11,level+top*.24,w*.14,.5,top*.64,eastern ? 0x555a5a : iron);
+      if(eastern || king) for(const k of sides) {
+        box(x+k*w*.137,z+3.05,level+top*.14,w*.023,.27,top*.82,band);
+        for (let j=0;j<3;j++) {
+          const y=level+top*(.06+j*.39);
+          box(x,z+3.1,y,w*.38,.81,.24,stone);
+        }
+      }
+      for(let j=0;j<6;j++) {
+        const y=level+top*.38+j*top*.061;
+        box(x,z+3.42,y,w*.075,.28,top*.034,deep||eastern?black:ember);
+        if(eastern) box(x,z+3.44,y-.18,w*.114,.5,.19,stone);
+      }
       box(x,z,level+top,w*.45,9,1.4,band);
     }
     pier(k*w*.91,15,level,h*1.65,w*.17);
-    fire(k*w*.65,21,level,1.47);
+    fire(k*w*.65,21,level,eastern ? .84 : 1.47);
     sill(k*w*.65,21,level,3,3);
   }
-  box(0,-11,level+h+1,w*1.17,37,h*1.36,rock);
-  gate(0,7.9,level,w,h,band);
+  if(!king && !eastern) box(0,-11,level+h+1,w*1.17,37,h*1.36,rock);
+  gate(0,7.9,level,w,king ? 28 : h,band);
   for(let i=-3;i<=3;i++) {
-    const x=i*w*.145, base=level+h+w*.51, rise=h*.85-abs(i)*h*.13;
+    const x=i*w*.145, base=level+(king ? 28 : h)+w*.51, rise=h*.85-abs(i)*h*.13+(king ? 11 : 0);
     box(x,9,base,w*.119,4,rise,stone);
     box(x,11.21,base,w*.028,.51,rise*.91,band);
   }
 
   if (eastern) {
-    // The stair drops out of sight in four flights between natural limestone fins.
+    // The steps descend a rib of pale karst. Wedge the exposed side
+    // of each landing into the slope with a low, continuous terrace.
     for(let j=0;j<4;j++) {
       const z=25+j*13, y=level-j*8;
       stair(z,y,20,.65,.4,11);
       for(const k of sides) {
-        const x=k*(13+rand()*4);
-        crag(x,z,min(ground(x,z)-16,y-18),6,10,y+4+rand()*13,0x8e9394);
+        const u=7.35*k;
+        deck(u,z,y,3.92,3.52,max(12,y-ground(u,z)+6),step);
+        if(j) fire(u,z,y,.71);
+      }
+    }
+    for (const k of sides) {
+      let prev;
+      // Start inside the gate wall and carry the slope past both spurs.
+      for(let i=-22;i<=54;i++) {
+        const z=24+i*1.21;
+        const row=[];
+        for(let j=0;j<=55;j++) {
+          const x=k*(5.1+j*1.67);
+          const base=ground(x,z);
+          const edge=min(1,(54-i)/13,(55-j)/12);
+          const height=level-1-max(0,z-24)*.62;
+          const rise=min(1,j/9)*(.34*j+1.16*sin(z*.17+k*j*.28)
+            +.38*sin(z*.51+j*.49)+.73*rand());
+          const shoulder=max(0,j-15)*(.54+.36*sin(z*.2+k));
+          const y=base-4+(height+rise+shoulder-base+4)*edge;
+          row.push(point(x,y,z,0x807e76,.78+.33*rand(),true));
+          if (j>3 && j<37 && rand()<.14 && (j>20 || i>0)) {
+            const r=.17+rand()**3*(j>12 ? 3.6 : .93);
+            crag(x,z,y-r*1.7,r,r*1.56,y+r*.63,rock,6);
+          }
+          if(j && prev) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
+        }
+        prev=row;
       }
     }
     return;
@@ -379,6 +526,30 @@ export function dwarven(kit,id) {
     return;
   }
   if (king) {
+    // A scree apron spreads down to the water on either side of the
+    // bridge, with fluvial gravels giving way to darker bands of slate.
+    for(const k of sides) {
+      let prev;
+      for(let i=0;i<=78;i++) {
+        const z=19+i*2.21;
+        const row=[];
+        for(let j=0;j<=38;j++) {
+          const x=k*(13+.019*z+j*2.19+1.73*sin(z*.066+k));
+          const base=ground(x,z);
+          const fade=min(1,j*.5,(38-j)*.25,(78-i)*.11);
+          const seams=sin(z*.09+x*.17)+.61*sin(z*.35+x*.24);
+          const y=base-.47+fade*(1.82+.014*j*j+seams*.57+rand()*.69);
+          const color=j<5 ? 0x555655 : seams>.84 ? 0x676960 : 0x494c4b;
+          row.push(point(x,y,z,color,.76+.57*rand(),true));
+          if(i && j) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
+          if(j>2 && rand()<.104) {
+            const r=.25+rand()**3*(.75+j*.038);
+            crag(x,z,y-r-1.47,r*1.23,r*1.42,y+r*.84,rock,5);
+          }
+        }
+        prev=row;
+      }
+    }
     // Dark outfall beneath the bridge, with narrow banks of tumbled basalt.
     for (const k of sides) {
       box(k*10,24.64,-1,12,.35,6.7,black);
@@ -424,13 +595,29 @@ export function dwarven(kit,id) {
           x+7.73*sin(a),level+37,19+7.73*cos(a),.61,i%2?0x84988a:0x607568);
       }
       for(const y of [37,39]) lathe(x,19,level+y,8.52,[[0,1],[.5,1.02],[.88,.98]],gold,20);
-      lathe(x,19,level+61,6,[[0,.77],[3,1],[10,1.07],[13,1],[15,.75]],stone,12);
-      for(let i=-3;i<=3;i++) {
-        box(x+i*1.65,25,level+48+abs(i)*3,1.49,3,18-abs(i)*3,ash);
-        box(x+i*1.89,24,level+73,1.73,2,8-abs(i),gold);
+      // The face is cut in stepped planes. Separate the brow from the
+      // cheekbones with a dark socket under the hammered crown.
+      lathe(x,20.2,level+58,6.3,[[0,.69],[4,.84],[8,.98],[10,1.04],[13,.97],[16,.87]],stone,20);
+      lathe(x,20.2,level+71.1,6.67,[[0,1],[.76,1.08],[1.26,1.06],[3.1,1],[3.6,1.04]],gold,24);
+      lathe(x,20.2,level+74.7,6.9,[[0,1],[1.33,.9],[4.3,.58],[6.1,0]],stone,24);
+      for(let i=0;i<12;i++) {
+        const a=i*PI/6;
+        const u=x+6.47*sin(a), v=20.2+6.47*cos(a);
+        lathe(u,v,level+74,1.18,[[0,1],[2.6,.78],[i%3===0?8:5,0]],gold,6);
+      }
+      // The braids split as they meet the crossed vambraces below.
+      for(let i=-4;i<=4;i++) {
+        const u=x+i*1.19;
+        const bottom=level+43+abs(i)*2.15, height=level+63-bottom;
+        const z=32.9-abs(i)*.32;
+        const braid=t=>[u+i*.33*t+.29*sin(17*t+i),bottom+height*t,z+2.4*sin(PI*t)-4.7*t+.184*cos(15*t)];
+        for(let j=0;j<11;j++) strut(...braid(j/11),...braid((j+1)/11),1.68,j===1 ? gold : 0x82908a);
       }
       for(const j of sides) {
-        box(x+j*3,24.5,level+68,4.6,1.7,.95,iron);
+        strut(x+j*.8,level+68.1,26.45,x+j*4.83,level+69.35,24.52,1.42,iron);
+        strut(x+j*1.52,level+68.04,27.23,x+j*3.8,level+68.78,26.1,.42,ash);
+        strut(x+j*.93,level+66.71,26.36,x+j*5.05,level+68.28,24.38,1.61,stone);
+        strut(x+j*.12,level+63.75,27.25,x+j*5.1,level+59.6,28.36,2.11,ash);
         lathe(x+j*9,20,level+47,5,[[0,.81],[2,1.08],[6,1.14],[8,1],[11,.57]],stone,12);
         lathe(x+j*9,20,level+53,5,[[0,1.18],[.65,1.19],[1,1.1]],gold,12);
         strut(x+j*9,level+54,20,x+j*8.5,level+37,26,5.4,stone);
@@ -440,16 +627,20 @@ export function dwarven(kit,id) {
       for(const j of sides) {
         for(let l=0;l<4;l++) strut(x+j*1.1,level+18+l*4,29.2,x+j*7.4,level+25+l*4,26,.83,ash);
         strut(x,level+52,30,x+j*6.4,level+60,24.6,1.17,band);
-        box(x+j*6,28,level+33,4.7,4.8,4.6,ash);
+        lathe(x+j*6,28,level+30,2.89,[[0,.72],[1,1],[4.4,.96],[5.78,.67]],ash,10);
         strut(x+j*.14,level+69.2,25.5,x+j*5.1,level+71.2,25.5,1.6,ash);
         strut(x+j*1.2,level+64,27.1,x+j*5.8,level+60,27.1,1.12,stone);
-        for(let l=0;l<3;l++) strut(x+j*(.56+l*1.45),level+62,27.6,x+j*(.12+l*.98),level+45+l*3,30.3,1.34,ash);
       }
       jewel(x,level+74.4,25.3,4.8,2.2,band,.61);
-      box(x,26,level+65,2.2,4,5,ash);
+      lathe(x,26.53,level+63,1.79,[[0,.61],[1.73,1],[3.43,.71],[7.75,.46]],stone,7);
       lathe(x,30,level+9,1,[[0,1.54],[1.4,1.54],[2,.93],[30,.93],[31,1.37],[33,.79],[34,0]],gold,12);
       for(const j of sides) {
-        strut(x,level+39,30,x+j*7,level+35,30,4.2,band);
+        const blade=(u,h,t)=>point(x+j*u,level+h,30+t,band);
+        for (const side of sides) for (let i=0;i<9;i++) {
+          const lo=i/9, hi=(i+1)/9, edge=t=>[6.75-.98*sin(PI*t),31+10*t];
+          kit.quad(blade(...edge(lo),0),blade(...edge(hi),0),
+            blade(1.1,35+5*hi,side*1.55),blade(1.1,35+5*lo,side*1.55));
+        }
         strut(x,level+40,32.17,x+j*7.65,level+35.6,32.17,.38,ash);
       }
       jewel(x,level+39,32.22,1.24,1.6,0xffde83,.41);
@@ -462,13 +653,8 @@ export function dwarven(kit,id) {
     }
   }
   if (king) {
-    // Broken overhang and abutments tie the carved facade back to the
+    // Broken abutments tie the carved facade back to the
     // mountain. In flight the channel falls away much faster than on the map.
-    for (let j=-10;j<=10;j++) {
-      const x=j*6.7;
-      const lip=level+93-Math.abs(j)*1.94+4*sin(j*6.7);
-      crag(x,2.1,lip-4,6+3*rand(),6,lip+29+19*rand(),rock,9);
-    }
     for (const k of sides) for (let i=0;i<16;i++) {
       const x=k*(18+3.7*i), z=30+7*sin(i*1.7);
       const foot=min(level-46,ground(x,z)-7);

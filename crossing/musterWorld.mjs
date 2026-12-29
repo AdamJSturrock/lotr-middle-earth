@@ -218,8 +218,8 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     ...Object.fromEntries(Array.from(districts, ([id,d]) => [id,d.view])),
     'helms-deep': [.585, 22, 192, .035],
     edoras: [.567, 28, -21, .035],
-    weathertop: [.139, 28, 22, .007],
-    isengard: [1.21, 7, 21, .133],
+    weathertop: [.104, 11, 19, .006],
+    isengard: [1.235, 6, 13, .138],
     'minas-tirith': [1.39, 18, 104, .295],
     'barad-dur': [2.34, 10, -119, .675],
     'mount-doom': [8.6, 16, -45, .16],
@@ -326,6 +326,10 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
   light(['doors-of-durin','moria'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
   light(['dol-guldur','gundabad','carn-dum','goblin-town'], 0x8a9e98,0x253945,0xd4dfce,.77,2.58,1.97,.086);
   light(['caras-galadhon','cerin-amroth','lindon'], 0xffe4b2,0x7189a3,0xffd58d,1.18,4.25,1.83,.21);
+  light(['weathertop'], 0xbac4cb,0x35425a,0xffd1a1,.86,3.26,1.52,.14);
+  light(['isengard'], 0x9ea6aa,0x37475a,0xffd098,.72,3.74,2.6,.12);
+  light(['erebor','east-gate'], 0xacbecb,0x324660,0xdbeaff,1.02,4.19,2.8,.16);
+  light(['pelargir'], 0xffdfbb,0x607891,0xffcc8e,.98,4.05,1.8,.24);
   light(['haven','gondor'], 0xc7dfe4,0x355f8a,0xffe5bd,.96,3.75,2.15,.29);
   const sunset = new THREE.Color(0xffdea8);
   const cold = new THREE.Color(0xc7d6db), ember = new THREE.Color(0x875a48);
@@ -413,11 +417,14 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       fog.density = 1.32 / max(2.4, 6.5 * range) * (1 - THREE.MathUtils.smoothstep(range, 24, 500));
       fog.color.copy(cold).lerp(ember, ash);
       zenith.value.copy(blue).lerp(smoke, ash);
-      const close = 1 - THREE.MathUtils.smoothstep(range, .45, 2.5);
+      const close = 1 - (active === 'isengard' ? THREE.MathUtils.smoothstep(range, 1.3, 3.1)
+        : THREE.MathUtils.smoothstep(range, .45, 2.5));
       sky.intensity = lerp(.94 - .14 * close, 1.64, ash);
       sun.intensity = lerp(2.8 + close * 1.25, 2.1, ash);
       sun.color.setHex(0xffedd5).lerp(sunset, close).lerp(ember, ash * .26);
       const district = districts.get(active);
+      if (active === 'weathertop') fog.density *= 1 - close * .5;
+      if (active === 'isengard') fog.density *= 1 - close * .38;
       if (district) fog.density *= 1 + close * .68;
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
@@ -435,7 +442,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
       const azimuth = ((district?.view[2] ?? 0) - 54) * Math.PI / 180;
-      const local = district ? close : 0;
+      const local = district || mood ? close : 0;
       sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
         lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),
         lerp(2.6 - 2.15 * close, cos(azimuth)*4.5, local)).add(center);

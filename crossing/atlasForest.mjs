@@ -163,7 +163,9 @@ function grid(side, spacing, radius, budget) {
 }
 const TREES = grid(6, .011, 7, 5);
 const STANDS = grid(5, .038, 14, 16);
-const STRIDE = 10;
+// Two neighbouring ground heights let the trees in a distant stand
+// follow steep slopes independently instead of balancing on a flat card.
+const STRIDE = 12;
 function wrap(i, width) {
   return ((i % width) + width) % width;
 }
@@ -298,6 +300,7 @@ export function createWoodland(scene, sample, library) {
     batch('broadleaf near', treeGeometry(false, false, true), core),
     batch('old growth near', treeGeometry(false, true, true), core),
     batch('canopy', standGeometry(), STANDS.capacity),
+    batch('valley firs', treeGeometry(true, false, false), 3*STANDS.capacity),
   ];
 
   function populate(cell, cx, cz, grid) {
@@ -336,6 +339,12 @@ export function createWoodland(scene, sample, library) {
       data[at + 7] = kind;
       data[at + 8] = hash(u, v, 107);
       data[at + 9] = hash(u, v, 942);
+      if (grid === STANDS && Math.abs(x)<4.25 && Math.abs(z)<4.25) {
+        for (const side of [-1,1]) {
+          const neighbour = sample(x+side*data[at+4]*.31,z-side*data[at+5]*.31,surface);
+          data[at+(side<0 ? 10 : 11)] = neighbour.forest > roll*.42 && !neighbour.isWater ? neighbour.y : 0;
+        }
+      }
     }
   }
 
@@ -369,6 +378,23 @@ export function createWoodland(scene, sample, library) {
         const detailed = kind === FIR ? 2 : (kind === OLD || kind === MIRK) ? 4 : 3;
         mesh = meshes[near ? detailed : kind === FIR ? 0 : 1];
         tint.setHex(data[i + 6]);
+      }
+      if (stands && Math.abs(data[i])<4.25 && Math.abs(data[i+2])<4.25) {
+        const firs=meshes[6], c=data[i+4], s=data[i+5];
+        tint.setHex(PALETTES[FIR][Math.floor(data[i+9]*4)]).multiplyScalar(.64 + data[i+8]*.43);
+        for (const side of [-1,0,1]) {
+          const ground = data[i+(side<0 ? 10 : side>0 ? 11 : 1)];
+          if (!ground) continue;
+          const h = height * (side ? .46 + .32*data[i+(side<0?8:9)] : .84);
+          const spread = h / Math.hypot(c,s);
+          matrix.set(c*spread,0,s*spread,data[i]+side*c*.31,
+            0,h,0,ground-.002,
+            -s*spread,0,c*spread,data[i+2]-side*s*.31,
+            0,0,0,1);
+          firs.setMatrixAt(firs.count,matrix);
+          firs.setColorAt(firs.count++,tint);
+        }
+        continue;
       }
       if (grown) {
         grown.add(data, i, stands, height, tint);

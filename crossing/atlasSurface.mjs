@@ -173,7 +173,12 @@ export function makeSurface(time) {
       // A low lens catches more of the bright sky between the wavelets.
       const facing = waveNormal.dot(positionView.normalize()).abs().clamp(0,1);
       const fresnel = facing.oneMinus().pow(5).mul(.72).add(.023);
-      const sky = vec3(.42,.57,.72).mul(fresnel).mul(water).mul(weight);
+      // A narrow stream reflects more dark banks than open sky. Let
+      // distant channels lose glare as they approach subpixel widths.
+      const banks = smoothstep(.0008,.012,footprint).mul(.74).oneMinus();
+      const highland = smoothstep(.06,.26,p.y);
+      const skyTint = mix(vec3(.46,.56,.65),vec3(.16,.22,.28),highland);
+      const sky = skyTint.mul(banks).mul(fresnel).mul(water).mul(weight);
       result.get('reflection').assign(sky);
       If(mirror.amount.greaterThan(0), () => {
         const uv = screenUV.add(slope.mul(vec2(.12, .32)));
