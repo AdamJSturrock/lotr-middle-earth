@@ -72,11 +72,10 @@ export function sample(x, z, out, shore) {
     const r = hypot(x + 368, z + 550);
     const u=x+368, v=z+550;
     const lip=.223+.046*noise(9*u,10*v)+.021*noise(25*u,22*v);
-    const shoulder=smooth(.049,.105,r)*(1-smooth(.22,.59,r));
+    const shoulder=smooth(.063,.115,r)*(1-smooth(.22,.59,r));
     const scree=.008*noise(u*63,v*47)+.016*noise(u*27,v*24);
-    y += shoulder*scree;
-    clearing = 1 - smooth(.051,lip+max(0,v)*.29,r);
-    y += (.55 - y) * clearing + shoulder*scree*clearing;
+    clearing = 1 - smooth(.063,lip+max(0,v)*.29,r);
+    y += (.55 - y) * clearing + shoulder*scree;
   }
   if (clearing === 1) out.water = -1;
   // The grate is 110 m west of the origin. The stream follows the north
