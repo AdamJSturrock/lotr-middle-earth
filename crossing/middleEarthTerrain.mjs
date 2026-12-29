@@ -544,6 +544,14 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
     h = lerp(235 - (az + 641) * 4, h, smooth(160, 305, r));
   }
 
+  // Trim only the peaks poking through the Second Hall. The far corners
+  // of the galleries are 84 m from the pin. Allow another two terrain
+  // cells for interpolation, keeping the natural chasm below the bridge.
+  if (abs(ax - 55) < 1 && abs(az + 310) < 1) {
+    const r = hypot(ax - 55, az + 310) * WORLD_KM_TO_M;
+    h = lerp(min(h,1764), h, smooth(135,213,r));
+  }
+
   // Reconcile water state after all sculpting.
   if (isWater && h >= waterY) {
     isWater = false;

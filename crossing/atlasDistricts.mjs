@@ -10,6 +10,8 @@ function group(kind, clearing, entries) {
   for (const [id, view] of Object.entries(entries)) add(kind, id, view, clearing);
 }
 group('shire', 150, { hobbiton:[.17,5,9,.014], bywater:[.145,5,-13,.009] });
+add('homestead','beorns-house',[.05,8,24,.0059],90);
+add('barrows','barrow-downs',[.041,2,11,.0046],175);
 add('bree','bree',[.161,8,-23,.009],130);
 add('lakeTown','esgaroth',[.315,6,17,.011],200);
 add('rivendell','rivendell',[.295,5,21,.054],152);
@@ -38,7 +40,7 @@ group('stronghold', 105, {
 });
 group('dwarven', 90, {
   erebor:[.251,4,1,.052], 'doors-of-durin':[.0195,5,-86,.0034], 'east-gate':[.154,12,134,.030],
-  gundabad:[.206,11,3,.059], 'iron-hills':[.217,14,-22,.038], moria:[.160,8,-165,.035],
+  gundabad:[.206,11,3,.059], 'iron-hills':[.217,14,-22,.038], moria:[.119,7,-164,.026],
   ravenhill:[.137,14,-19,.031], 'goblin-town':[.139,14,-141,.035],
 });
 for (const id of ['michel-delving','tuckborough','bucklebury','overhill','hardbottle','staddle']) add('hamlet', id, [.143,10,15,.012],132);

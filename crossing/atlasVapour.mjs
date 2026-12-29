@@ -96,6 +96,28 @@ export function createVapour(scene, units = 1, terrain) {
     }
   }
 
+  // Hot air lifts red dust from below the bridge. Each particle starts
+  // inside the gorge, clear of the arch, in the hall's rotated metre frame.
+  function chasm(fade) {
+    const a = -165*Math.PI/180, c = cos(a), s = sin(a);
+    for (let i=0;i<102;i++) {
+      const seed=hash(i,18,51), phase=seed*18;
+      const t=fract(time/(5+4*seed)+hash(i,32,15));
+      const side=i%2 ? 1 : -1;
+      const x=side*(4+hash(i,11,87)*28) + 1.85*sin(phase+t*5);
+      const z=61+6*cos(i*6.47)+sin(phase+t*7);
+      const u=x*c+z*s, v=z*c-x*s;
+      if (i<26) {
+        packet(u,11+t*14,v,18+7*t,11+t*3,phase+t*.38,
+          .94,.158+.1*t,.044,fade*.48*smooth(t*6)*(1-t)**2);
+      } else if (!reduced?.matches) {
+        const w=.055+.092*seed;
+        packet(u,14+t*15,v,w,w*1.8,sin(phase+5*t)*.5,
+          3.4,.79,.16,fade*.98*smooth(t*5)*smooth((1-t)*2.2));
+      }
+    }
+  }
+
   function cascade(x,y,z,width,lip,fade,mill) {
     const n = mill ? 14 : 36;
     // Turbulent updraft above the foot of each fall. At the mill only
@@ -139,7 +161,7 @@ export function createVapour(scene, units = 1, terrain) {
       count = 0;
       for (const site of visibleSites) {
         const {id,mesh:town,vents} = site;
-        if (!vents?.length && id !== 'hobbiton' && id !== 'rivendell') continue;
+        if (!vents?.length && id !== 'moria' && id !== 'hobbiton' && id !== 'rivendell') continue;
         const distance = camera.position.distanceTo(town.position)/metre;
         const fade = smooth((1050-distance)/375);
         if (!fade) continue;
@@ -150,6 +172,7 @@ export function createVapour(scene, units = 1, terrain) {
         dx = (town.position.x-mesh.position.x)/metre;
         dy = (town.position.y-mesh.position.y)/metre;
         dz = (town.position.z-mesh.position.z)/metre;
+        if (id === 'moria') chasm(fade);
         if (vents) for (const [x,y,z] of vents) smoke(x,y,z,fade);
         if (id === 'hobbiton' && site.floorAt) {
           const h = site.floorAt(millX,millZ);

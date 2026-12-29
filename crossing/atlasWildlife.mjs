@@ -115,6 +115,14 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
   root.scale.setScalar(metre);
   for (const {mesh} of batches) root.add(mesh);
   scene.add(root);
+  // Keep these flights local to the landforms, independent of how the
+  // continental terrain grid falls across a settlement at either scale.
+  const downs = extraPlaces.find(p => p.id === 'barrow-downs');
+  const hall = extraPlaces.find(p => p.id === 'beorns-house');
+  const rooks = {kind:1, x:downs.x*units/metre-12, z:downs.z*units/metre-65,
+    y:0, radius:36, phase:1.1, count:7};
+  const swallows = {kind:2, x:hall.x*units/metre-23, z:hall.z*units/metre+22,
+    y:0, radius:11, phase:4.3, count:3};
   let scratch = {};
   const eye = new THREE.Vector3(), matrix = new THREE.Matrix4();
   const rotation = new THREE.Euler(0,0,0,'YXZ'), size = new THREE.Vector3();
@@ -194,6 +202,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
       rotation.set(-atan2(vy,rate),atan2(vx,vz),bank+.052*sin(time*1.52+b));
       const span = (swift ? .36 : kind === 0 ? 2.32 : 1.06) * (.94+.13*seed) * smooth((limit-d)/68);
       matrix.makeRotationFromEuler(rotation).scale(size.setScalar(span)).setPosition(u-ox,h,v-oz);
+      if (mesh.count >= data.count) break;
       const slot = mesh.count++;
       mesh.setMatrixAt(slot,matrix);
       const beat = b + time*tau*(swift ? 6.9+seed : kind === 0 ? 2.3 : 3.2+.52*seed);
@@ -229,6 +238,26 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     }
   }
 
+  function meadow(camera) {
+    if (hypot(eye.x-swallows.x,eye.z-swallows.z)<185) {
+      swallows.y = ground(swallows.x,swallows.z)+4.7;
+      fly(swallows);
+    }
+    const d = hypot(eye.x-rooks.x,eye.z-rooks.z);
+    if (d>405) return;
+    rooks.y = ground(rooks.x,rooks.z)+28;
+    fly(rooks);
+    // Mist drifts in strips between mounds, behind the nearest stones.
+    // Sample the walkable surface so it follows the compressed hills too.
+    for (let i=0;i<8;i++) {
+      const phase=i*2.7+time*.054;
+      const x=rooks.x+22*(i%4-1)+10*sin(phase);
+      const z=rooks.z+(i<4 ? 43 : -16)+8*cos(phase);
+      const fade=smooth((d-35)/37)*smooth((310-d)/105);
+      drift(camera,x,ground(x,z)+1.9,z,54,6+sin(phase),.31*fade,3);
+    }
+  }
+
   function update(camera,dt) {
     if (dead) return;
     root.visible = !reduced?.matches && !!camera?.position && !!camera.quaternion;
@@ -252,6 +281,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
           113+23*cos(p),13+4*sin(p),haze*(.68+.31*cos(p)),3);
       }
     }
+    meadow(camera);
     if (altitude < 52) pollen(camera);
     for (const {mesh,data} of batches) {
       mesh.visible = mesh.count>0;
