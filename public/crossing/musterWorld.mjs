@@ -323,7 +323,10 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       key: new THREE.Color(key), ambient, strength, elevation, cloud };
     for (const id of ids) moods.set(id, profile);
   }
-  light(['doors-of-durin','moria'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
+  light(['moria'], 0x35445c,0x09121e,0xb8daff,1.21,3.8,4.9,.035);
+  light(['beorns-house'], 0xf4deae,0x597b97,0xffd394,1.07,4.25,1.94,.2);
+  light(['barrow-downs'], 0xa2b5b5,0x243843,0xffe0b0,.84,3.5,1.27,.1);
+  light(['doors-of-durin'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
   light(['dol-guldur','gundabad','carn-dum','goblin-town'], 0x8a9e98,0x253945,0xd4dfce,.77,2.58,1.97,.086);
   light(['caras-galadhon','cerin-amroth','lindon'], 0xffe4b2,0x7189a3,0xffd58d,1.18,4.25,1.83,.21);
   light(['weathertop'], 0xbac4cb,0x35425a,0xffd1a1,.86,3.26,1.52,.14);
@@ -425,7 +428,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const district = districts.get(active);
       if (active === 'weathertop') fog.density *= 1 - close * .5;
       if (active === 'isengard') fog.density *= 1 - close * .38;
-      if (district) fog.density *= 1 + close * .68;
+      if (district) fog.density *= 1 + close * (active === 'barrow-downs' ? 4.2 : active === 'moria' ? 1.6 : .68);
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
       if (mood) {
@@ -441,7 +444,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
       sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
-      const azimuth = ((district?.view[2] ?? 0) - 54) * Math.PI / 180;
+      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' ? 32 : -54)) * Math.PI / 180;
       const local = district || mood ? close : 0;
       sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
         lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),

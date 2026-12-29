@@ -104,7 +104,7 @@ export function dwarven(kit,id) {
     for (let i=0;i<count;i+=2) kit.quad(tip,row[i],row[(i+1)%count],i+2>count ? tip : row[(i+2)%count]);
   }
   const size = west ? .13 : ruin ? .52 : goblin ? .66 : eastern ? .68 : 1;
-  const level = west ? 1.42 : mine ? 29 : eastern ? 15 : deep ? 13 : goblin ? 14 : 8;
+  const level = west ? 1.42 : mine ? 29 : eastern ? 15 : deep ? 21 : goblin ? 14 : 8;
   // Fold the mountain continuously around the carved face. The two banks
   // share the same tilted seams, right through the overburden of the gate.
   function escarpment() {
@@ -161,6 +161,159 @@ export function dwarven(kit,id) {
       }
       prev=row;
     }
+  }
+
+  if (deep) {
+    // The second hall spans two galleries. The floor stays level across
+    // both terrain scales, but the foot of each wall reaches the valley.
+    const slate=0x505665, soot=0x272c36, trim=0x9c978a, brass=0xb58a55;
+    const near=72, far=50;
+    for (const [a,b] of [[-41,far],[near,138]]) {
+      const z=(a+b)/2;
+      for(let i=-4;i<=4;i++) {
+        const x=i*16;
+        const base=min(-18,ground(x,a)-28,ground(x,b)-28,ground(x,z)-28);
+        box(x,z,base,16,b-a,level-base-.19,soot);
+      }
+      deck(0,z,level,144,b-a,.24,slate);
+      for(let i=-9;i<=9;i++) for(let j=0;j<Math.floor((b-a)/3);j++) {
+        const v=a<0 ? b-1.5-j*3 : a+1.5+j*3;
+        const col=pick([0x595c62,0x6b6c6f,0x686975,0x747271,0x606474],Math.floor(rand()*5));
+        box(i*3,v,level-.06,2.96,2.96,.084+.018*rand(),col);
+      }
+      for(const k of sides) {
+        box(k*4.7,z,level+.044,.69,b-a,.04,soot);
+        for(const r of [4.32,5.08]) box(k*r,z,level+.05,.085,b-a,.04,trim);
+        box(k*71,z,level,3,b-a,63,soot);
+      }
+    }
+
+    // Faceted splays branch from the fluted basalt shafts to carry the
+    // ribs. Thin bands of worn bronze catch the light below the capitals.
+    function column(x,z,inner) {
+      const r=inner?2.24:1.94;
+      const body=inner?stone:slate;
+      for(const [y,w,h,col] of [[0,4.1,.54,slate],[.54,3.81,.32,trim],[.86,3.57,1.67,soot],
+        [2.53,3.62,.24,brass],[2.77,3.34,.42,body]]) box(x,z,level+y,w*2,w*2,h,col);
+      lathe(x,z,level,r,[[3.19,1.55],[4.2,1.22],[5.6,1.17],[6.1,1.33],[6.5,1.33],
+        [7,1.06],[34,.92],[35,1.18],[36,1.18],[39,1.62],[44,1.79],[45,2.11],[48,2.11]],body);
+      for(const y of [5.9,6.44,34.91,35.8,44.8]) {
+        const t=y<7?1.34:y>40?2.14:1.22;
+        lathe(x,z,level+y,r,[[0,t],[.16,t]],y>7?trim:brass);
+      }
+      for(let j=0;j<8;j++) {
+        const a=j*PI/4;
+        const v=(d,y)=>[x+r*d*sin(a),level+y,z+r*d*cos(a)];
+        strut(...v(1.05,6.7),...v(.96,34.8),.58,inner?trim:body);
+        if(inner) {
+          strut(...v(1.18,6.75),...v(1.08,33.84),.23,slate);
+          strut(...v(.95,29),...v(2.58,42),.71,stone);
+          strut(...v(2.58,42),...v(3.23,48),1.28,slate);
+        }
+      }
+      if(inner) {
+        for(let j=-2;j<=2;j++) jewel(x+j*1.21,level+1.67,z+3.58,.5,.7,trim,.12);
+        for(const k of sides) {
+          strut(x,level+33,z,x+k*8,level+46,z,2.26,body);
+          strut(x,level+33,z,x,level+46,z+8*k,2.25,body);
+        }
+      }
+    }
+    for (const z of [-25,-4,17,38,82,103,124]) {
+      box(0,z,level+47,144,7,8,soot);
+      for(const k of sides) for(let row=0;row<4;row++) {
+        const x=k*(17+15*row);
+        column(x,z,row===0);
+        if(z===-25) box(x,40,level+48,7,196,9,soot);
+      }
+    }
+
+    // A procession of corbelled stone collars encloses a dark passage.
+    // The two narrow illuminated reveals are recessed behind the ribs.
+    box(0,-39,level,144,4,66,0x171a22);
+    box(0,-11,level,28,3,55,soot);
+    box(0,-8,level,12,4,26,black);
+    for(let j=0;j<6;j++) {
+      const v=-5+j*1.19, b=5.3+1.31*j, crown=level+26+j*2.1;
+      const col=[brass,slate,trim,stone,soot,stone][j];
+      for(const k of sides) {
+        box(k*b,v,level,1.36,2,crown-level-b*.59,col);
+        strut(k*b,crown-b*.59,v,k*b*.4,crown,v,1.36,col);
+        if(j===1 || j===4) {
+          box(k*b,v+1.05,level+6,.17,.14,crown-b*.59-level-6,ember);
+          strut(k*b,crown-b*.59,v+1.05,k*b*.4,crown,v+1.05,.17,ember);
+        }
+      }
+      box(0,v,crown-.63,b*.8+.73,1.78,1.28,col);
+    }
+    for(let i=-4;i<=4;i++) {
+      const h=14-abs(i)*2.62;
+      box(i*1.86,-1,level+37,1.65,4,h,slate);
+      box(i*1.86,1.04,level+37,.21,.23,h-.3,brass);
+    }
+    for(let j=0;j<26;j++) {
+      const y=level+(26-j)*.21, z=-5.65+j*.61;
+      deck(0,z,y,15,.63,y-level,j%3?stone:slate);
+      for (const k of sides) box(7.63*k,z,level,.97,.64,y-level+.5,trim);
+    }
+    for(const k of sides) {
+      for(const z of [5,17,30,44,78,96]) {
+        const x=k*(z===5?8.7:z===44 || z===78?4.75:9.24);
+        const y=z===5?level+3:level;
+        if(z===5) box(x,z,level,1.97,2,3,slate);
+        fire(x,z,y+.06,z===5?.94:.65);
+        if(z!==5) sill(x,z,level+.064,2.3,2.7);
+      }
+      // Loose chips gather at the bases rather than on the crossing.
+      for(let i=0;i<146;i++) {
+        const x=k*(6+22*rand()), z=rand()<.68?12+36*rand():74+26*rand();
+        const r=.09+rand()**4*.86;
+        box(x,z,level-.09,r*1.5,r,.14+r*rand(),pick([stone,soot,trim],i),rand()*PI);
+      }
+    }
+
+    // Recess the lower apron behind the lip of each gallery. Irregular
+    // seams pick up the red bounce of deep furnaces along the lower edge.
+    for(const k of sides) {
+      const z=k>0 ? far : near;
+      let prev;
+      for(let i=-72;i<=72;i++) {
+        const row=[];
+        const t=rand(), glow=.67+.31*sin(i*.29+k)+.15*cos(i*.74);
+        for(const [h,d,col,light] of [[-16,4,0xff4d12,glow*2],[-9,2+t,0xdf4b17,glow],
+          [-4,1+rand(),0x71382c,.76],[-1,.58,soot,.9],[0,.1,slate,1]]) {
+          row.push(point(i,level+h,z+k*d,col,light,true));
+        }
+        if(prev) for(let j=1;j<row.length;j++) kit.quad(prev[j-1],row[j-1],row[j],prev[j]);
+        prev=row;
+      }
+      for(let i=-7;i<=7;i++) {
+        const x=i*8.75;
+        box(x,z+k*.35,level-1.34,8.7,.8,1.25,stone);
+        box(x,z+k*.48,level-.48,8.7,.94,.17,brass);
+        if(!i) continue;
+        strut(x,level-9,z+k*2.77,x,level-1,z+k*.81,1.68,slate);
+        for(const j of sides) strut(x,level-6,z+k*2.37,x+j*3.57,level-1,z+k*.76,.74,stone);
+      }
+    }
+    // One unrailed 1.8 m path. The soffit rises more sharply than the
+    // wearing course so the arch broadens into its bearings at both ends.
+    let last;
+    for(let i=0;i<=44;i++) {
+      const t=i/44, z=far+(near-far)*t;
+      const rise=4*t*(1-t), y=level+.06+2.18*rise;
+      const width=.9+.51*(1-rise)**5, foot=y-1.29-7.51*(1-rise)**2;
+      const next=sides.flatMap(k=>[point(k*width,y,z,0x9d9994,1.09-.1*rand()),
+        point(k*(width+.21),foot,z,0x964636)]);
+      if(last) {
+        kit.quad(last[0],next[0],next[2],last[2]);
+        kit.quad(last[1],next[1],next[3],last[3]);
+        for(const j of [0,2]) kit.quad(last[j],next[j],next[j+1],last[j+1]);
+      }
+      last=next;
+      decks.push([0,z,y,width,.25]);
+    }
+    return;
   }
 
   if (king || west || eastern) {
@@ -559,23 +712,6 @@ export function dwarven(kit,id) {
         crag(x,z,y-r*1.46,r,r*1.24,y+r,rock,6);
       }
     }
-  }
-  if (deep) {
-    // A column-lined cleft and slender stone crossing over the black gulf.
-    for(const k of sides) for(let i=0;i<6;i++) {
-      const x=k*(24+3*(i%2)), z=31+i*18;
-      const base=min(ground(x,z)-8,level-14);
-      box(x,z,base,13,12,level-base,rock);
-      pier(x,z,level,79,5.6);
-      strut(x,level+65,z,k*8,level+84,z,4,stone);
-      if(i%2===0) fire(x-k*6,z,level,1.3);
-    }
-    for(let i=0;i<75;i++) {
-      const z=25+i*1.23, y=level+sin(PI*i/74)*5;
-      deck(0,z,y,4.9,1.26,2+18*(1-sin(PI*i/74)),stone);
-      for(const k of sides) box(k*2.12,z,y,.25,1.24,.061,silver);
-    }
-    return;
   }
   // Erebor and Gundabad have very different sentries. The former carries
   // a pair of monumental axe reliefs, the latter a crown of iron teeth.

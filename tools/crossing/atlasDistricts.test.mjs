@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { THREE } from '../../public/vendor/crossing-cf7c979f.mjs';
 import { districts, sites } from '../../public/crossing/atlasDistricts.mjs';
 import { createSettlements } from '../../public/crossing/atlasSettlements.mjs';
+import { createWildlife } from '../../public/crossing/atlasWildlife.mjs';
 import { createVapour } from '../../public/crossing/atlasVapour.mjs';
 import { sample } from '../../public/crossing/atlasTerrain.mjs';
 import { sampleMiddleEarth, WORLD_KM_TO_M } from '../../public/crossing/middleEarthTerrain.mjs';
@@ -32,7 +33,7 @@ function checkGeometry(geometry, id) {
 for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,sampleMiddleEarth]]) {
   const km = units === 1 ? 1 : 1000;
   test(label + ' district tour loads every camera, animates moving parts and evicts stale geometry', () => {
-    assert.equal(districts.size, 79);
+    assert.equal(districts.size, 81);
     assert.equal(sites.length, districts.size);
     assert.equal(new Set(sites.map(p => p.id)).size, districts.size);
 
@@ -67,6 +68,21 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
         assert.equal(built - disposed, scene.children.length, id);
         const town = scene.children.find(mesh => mesh.name === name && mesh.visible);
         assert.ok(town, id);
+        const floor = (u,v) => (towns.floor(x+u*km/1000,z+v*km/1000)-town.position.y)*1000/km;
+        if (id === 'moria') {
+          // The bridge curves up over a 22 m void. Only its narrow crown
+          // should carry the camera, never an invisible deck over the drop.
+          const a = -165*Math.PI/180;
+          const across = (u,v) => floor(u*Math.cos(a)+v*Math.sin(a),v*Math.cos(a)-u*Math.sin(a));
+          for (let v=50;v<=72;v+=.125) assert.ok(across(0,v)>20);
+          assert.ok(Math.abs(across(0,61)-23.24)<.01);
+          assert.equal(across(1,61),-Infinity);
+        }
+        if (id === 'beorns-house') {
+          for (const [u,v] of [[0,10.5],[2.53,17],[3.04,24],[1.52,30],[-.91,36]]) {
+            assert.ok(Number.isFinite(floor(u,v)), 'approach has no walkable floor');
+          }
+        }
         const port = towns.harbour(id);
         if (id === 'grey-havens' || id === 'esgaroth') {
           assert.equal(port?.mesh, town);
@@ -115,6 +131,33 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
       assert.equal(batch.visible,false);
     } finally {
       smoke.dispose();
+    }
+    assert.equal(scene.children.length,0);
+  });
+}
+
+for (const units of [1,WORLD_KM_TO_M]) {
+  test('local flocks move in physical metres and dispose at scale ' + units, () => {
+    const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+    const wildlife = createWildlife(scene,units,(x,z,out) => Object.assign(out,{y:0}));
+    const metre = units===1 ? .001 : 1;
+    try {
+      for (const [id,name,count] of [['beorns-house','Bank swallows',3],['barrow-downs','Wheeling rooks',7]]) {
+        const site = sites.find(p => p.id===id);
+        camera.position.set(site.x*units,9*metre,site.z*units+30*metre);
+        const flock = scene.getObjectByName(name);
+        wildlife.update(camera,0);
+        assert.ok(flock.count >= count);
+        const start = new THREE.Matrix4(), end = new THREE.Matrix4();
+        flock.getMatrixAt(flock.count-1,start);
+        wildlife.update(camera,.05);
+        flock.getMatrixAt(flock.count-1,end);
+        const travel = new THREE.Vector3().setFromMatrixPosition(start)
+          .distanceTo(new THREE.Vector3().setFromMatrixPosition(end));
+        assert.ok(travel>.01 && travel<2, name);
+      }
+    } finally {
+      wildlife.dispose();
     }
     assert.equal(scene.children.length,0);
   });
