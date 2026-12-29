@@ -428,7 +428,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const district = districts.get(active);
       if (active === 'weathertop') fog.density *= 1 - close * .5;
       if (active === 'isengard') fog.density *= 1 - close * .38;
-      if (district) fog.density *= 1 + close * (active === 'barrow-downs' ? 4.2 : active === 'moria' ? 1.6 : .68);
+      if (district) fog.density *= 1 + close * (active === 'barrow-downs' ? 4.2 : active === 'moria' ? 5.1 : .68);
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
       if (mood) {

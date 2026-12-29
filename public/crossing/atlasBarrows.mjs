@@ -37,7 +37,19 @@ export function barrows(kit,id) {
     rise+=(.26-rise)*cut*(1-smooth(11,15,z));
     return ground(x,z)+rise*(1-smooth(110,143,r))-1.3*smooth(126,148,r);
   }
-  kit.registerFloor((x,z)=>hypot(x,z)<145 ? height(x,z) : -Infinity);
+  // The grassy roof slopes down over the portal, leaving a shadowed
+  // chamber underneath. Tuck the ragged front edge inside the capstone.
+  function lip(x) { return 9.24+.32*sin(3*x)+.2*cos(5*x)-.14*abs(x); }
+  function roof(x,z) {
+    const t=(z-5.5)/(lip(x)-5.5);
+    return ground(x,z)+5.45-2.6*t*t-.11*x*x
+      +.13*sin(3*x+z)+.07*sin(6*x-3*z);
+  }
+  function surface(x,z) {
+    const y=height(x,z);
+    return z>5.5 && abs(x)<3.2 && z<lip(x) ? max(y,roof(x,z)) : y;
+  }
+  kit.registerFloor((x,z)=>hypot(x,z)<145 ? surface(x,z) : -Infinity);
 
   // Widen the spacing beyond the burial field. The entire surface joins
   // into one sheet, including the view beyond the far row of stones.
@@ -123,19 +135,46 @@ export function barrows(kit,id) {
   for(let i=0;i<5;i++) slab(.17*sin(i),10+i*.74,height(0,10+i*.74)-.23,
     2.3+.28*roll(),1.05,.34,.16*roll(),0,0x797a72);
 
-  // Tufts follow the same height function as the turf, with pale bent
-  // seed heads on the windward side and shorter growth along the path.
-  for(let i=0;i<3200;i++) {
-    const x=52*roll()-24,z=44*roll()-12;
-    if(z>6 && (abs(x-track(z))<.68+roll()*.51 || z<11 && abs(x)<2.5)) continue;
-    const rush=.4+.17*cos(x*.72-z*.87)+.18*sin(1.3*z+x);
-    const color=roll()<.41 ? 0xa99e69 : 0x92934e;
-    const y=height(x,z);
-    for(let j=0;j<4;j++) {
-      const a=j*2.4, u=x+.19*sin(a), v=z+.19*cos(a);
-      const h=rush*(.62+.55*roll()), w=.028+.054*roll(), bend=h*(roll()*.63+.16);
-      quad(point(u-w,y-.26,v,color,.35),point(u+w,y-.26,v,color,.46),
-        point(u+bend+.017,y+h,v+.12,color,1.48),point(u+bend-.017,y+h*.95,v+.12,color,1.22));
+  previous=null;
+  for(let j=0;j<=18;j++) {
+    const row=[];
+    for(let i=0;i<=32;i++) {
+      const x=(i-16)*.2, z=5.5+(lip(x)-5.5)*j/18;
+      const color=j>15 ? 0x59543d : roll()<.75 ? 0x657347 : 0x77794a;
+      row.push(point(x,roof(x,z),z,color,.77+roll()*.42));
+      if(i && previous) quad(previous[i-1],row[i-1],row[i],previous[i]);
+    }
+    previous=row;
+  }
+  // Pieces of the older dry stone fill show through the eroded sod.
+  for(let i=0;i<22;i++) {
+    const x=roll()*4.2-2.1, z=lip(x)-roll()*.65;
+    slab(x,z,roof(x,z)-.43,.32+roll()*.7,.72,.31+roll()*.27,roll()-.5,0,0x747567);
+  }
+  for(let i=0;i<63;i++) {
+    const z=12+roll()*18, x=track(z)+(roll()<.5 ? 1 : -1)*(.58+roll()*.54);
+    const r=.06+roll()**3*.27;
+    slab(x,z,height(x,z)-r*.32,r*1.3,r,r*.65,roll()*3,0,0x767566);
+  }
+
+  // The blades spread out from a common root. Keep a prevailing wind
+  // across the ridge but vary the length and angle within each tussock.
+  for(let i=0;i<3590;i++) {
+    const near=i<240;
+    const x=near ? roll()*5-2.5 : 52*roll()-24;
+    const z=near ? 5.4+roll()*(lip(x)-5.56) : 44*roll()-12;
+    if(!near && z>6 && (abs(x-track(z))<.68+roll()*.51 || z<11 && abs(x)<2.5)) continue;
+    const rush=.27+.084*cos(x*.72-z*.87)+.095*sin(1.3*z+x);
+    const color=roll()<.16 ? 0x999260 : roll()<.6 ? 0x757f45 : 0x667544;
+    const y=surface(x,z);
+    const blades=4+Math.floor(roll()*5);
+    for(let j=0;j<blades;j++) {
+      const a=j*2.4+x+roll(), u=x+.065*sin(a), v=z+.065*cos(a);
+      const h=rush*(.52+.68*roll()), w=.009+.019*roll();
+      const bend=h*(.31+.79*sin(a)), dz=h*.65*cos(a);
+      const dx=w*cos(a*.64), dr=w*sin(a*.64);
+      quad(point(u-dx,y-.11,v-dr,color,.35),point(u+dx,y-.11,v+dr,color,.41),
+        point(u+bend+.003,y+h,v+dz,color,1.28),point(u+bend-.003,y+h,v+dz,color,1.1));
     }
   }
 }

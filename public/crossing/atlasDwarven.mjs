@@ -233,18 +233,56 @@ export function dwarven(kit,id) {
     box(0,-39,level,144,4,66,0x171a22);
     box(0,-11,level,28,3,55,soot);
     box(0,-8,level,12,4,26,black);
+    // A pair of studded bronze leaves, with each half of the star set
+    // into a separate leaf and a narrow strip of fire between the two.
+    box(0,-5.97,level+5.43,.12,.14,17.6,ember);
+    for(const k of sides) {
+      const x=k*2.29;
+      box(x,-5.91,level+5.43,4.41,.22,17.79,0x655349);
+      for(let i=-2;i<=2;i++) box(x+i*.86,-5.77,level+5.5,.79,.18,17.6,i%2?slate:0x45434b);
+      for(const y of [6.1,7.24,18.5,21.5,22.53]) {
+        box(x,-5.61,level+y,4.34,.19,.39,brass);
+        for(let i=-2;i<=2;i++) box(x+i*.82,-5.49,level+y+.065,.22,.12,.23,iron);
+      }
+      for(const u of [.18,4.41]) box(k*u,-5.49,level+5.6,.14,.17,17.63,trim);
+      for(const j of sides) {
+        strut(.12*k,level+13+j*5.2,-5.4,k*3.95,level+13,-5.4,.26,brass);
+        strut(.12*k,level+13+j*3.7,-5.4,k*1.15,level+13+j*.93,-5.4,.17,trim);
+        strut(k*1.15,level+13+j*.93,-5.4,k*3.2,level+13,-5.4,.17,trim);
+      }
+      jewel(x,level+19.96,-5.42,1.55,.95,brass,.17);
+      jewel(x,level+19.96,-5.38,.44,.55,ember,.12);
+    }
     for(let j=0;j<6;j++) {
       const v=-5+j*1.19, b=5.3+1.31*j, crown=level+26+j*2.1;
       const col=[brass,slate,trim,stone,soot,stone][j];
       for(const k of sides) {
         box(k*b,v,level,1.36,2,crown-level-b*.59,col);
         strut(k*b,crown-b*.59,v,k*b*.4,crown,v,1.36,col);
+        if(j===3 || j===5) {
+          const count=j===3?9:12;
+          const interval=(crown-level-b*.59-4)/count;
+          for(let n=0;n<count;n++) {
+            const y=level+4+n*interval;
+            box(k*b,v+1,y,1.29,.26,interval-.068,n%2?slate:stone);
+            if((n+j)%3===0) jewel(k*b,y+interval*.5,v+1.16,.49,.86,brass,.135);
+          }
+          for(const y of [level+3,crown-b*.59-.45]) {
+            box(k*b,v,y,1.97,2.82,.47,trim);
+            box(k*b,v,y+.47,1.62,2.54,.33,brass);
+          }
+        }
         if(j===1 || j===4) {
           box(k*b,v+1.05,level+6,.17,.14,crown-b*.59-level-6,ember);
           strut(k*b,crown-b*.59,v+1.05,k*b*.4,crown,v+1.05,.17,ember);
         }
       }
       box(0,v,crown-.63,b*.8+.73,1.78,1.28,col);
+    }
+    for(let j=-3;j<=3;j++) {
+      const x=j*1.2, y=level+36.5;
+      jewel(x,y,2.12,.53,j===0?1.09:.66,brass,.13);
+      box(x,2.13,y-.13,.24,.17,.26,ember);
     }
     for(let i=-4;i<=4;i++) {
       const h=14-abs(i)*2.62;
@@ -270,6 +308,21 @@ export function dwarven(kit,id) {
         const r=.09+rand()**4*.86;
         box(x,z,level-.09,r*1.5,r,.14+r*rand(),pick([stone,soot,trim],i),rand()*PI);
       }
+    }
+
+    // Shattered vault stones and a length of fallen moulding lie in
+    // fans below the damaged bays. Keep the centre route open.
+    for(const [x,z,size] of [[-10,76,1.44],[21,44,1.64],[-11,25,.99],[8,40,.56],[10,89,1.14]]) {
+      for(let i=0;i<76;i++) {
+        const a=rand()*PI*2, t=rand()**.67, r=size*(1-t)*(.25+rand());
+        const u=x+4.5*t*sin(a), v=z+3.7*t*cos(a);
+        const shade=pick([slate,stone,0x737176,0x595450],i);
+        if(i%4===0) crag(u,v,level-.12,r,r*1.4,level+r*1.84,shade,7);
+        else box(u,v,level-.08,r*1.47,r*.92,.15+r*.93,shade,a);
+      }
+      const k=x<0?-1:1;
+      strut(x-k*2.63,level+.39*size,z+1.04,x+k*1.25,level+1.1*size,z,.76*size,stone);
+      strut(x-k*2.63,level+.62*size,z+1.38,x+k*1.25,level+1.33*size,z+.34,.16*size,brass);
     }
 
     // Recess the lower apron behind the lip of each gallery. Irregular
@@ -303,9 +356,24 @@ export function dwarven(kit,id) {
       const t=i/44, z=far+(near-far)*t;
       const rise=4*t*(1-t), y=level+.06+2.18*rise;
       const width=.9+.51*(1-rise)**5, foot=y-1.29-7.51*(1-rise)**2;
-      const next=sides.flatMap(k=>[point(k*width,y,z,0x9d9994,1.09-.1*rand()),
+      const next=sides.flatMap(k=>[point(k*width,y-.18,z,0x393639),
         point(k*(width+.21),foot,z,0x964636)]);
       if(last) {
+        // Sloped voussoirs follow the crown. Leave a recessed joint and
+        // vary the chipped edges instead of overlaying a striped texture.
+        const shade=pick([0x8a847d,0x74747a,0x96918a,0x777982],Math.floor(rand()*4));
+        const end=f=>{
+          const p=(i-f)/44, h=4*p*(1-p), w=.9+.51*(1-h)**5;
+          const v=z-.5*f, height=level+.06+2.18*h;
+          return sides.flatMap(k=>{
+            const u=k*(w-.054*rand());
+            return [point(u,height,v,shade),point(u,height-.34,v,slate)];
+          });
+        };
+        const a=end(.96), b=end(.04);
+        kit.quad(a[0],b[0],b[2],a[2]);
+        for(const q of [a,b]) kit.quad(q[0],q[1],q[3],q[2]);
+        for(const j of [0,2]) kit.quad(a[j],b[j],b[j+1],a[j+1]);
         kit.quad(last[0],next[0],next[2],last[2]);
         kit.quad(last[1],next[1],next[3],last[3]);
         for(const j of [0,2]) kit.quad(last[j],next[j],next[j+1],last[j+1]);

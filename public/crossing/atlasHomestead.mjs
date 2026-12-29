@@ -45,6 +45,15 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
         if(!i || i===n) for(let j=0;j<3;j++) quad(row[j],row[j+1],row[6-j],row[7-j]);
         last=row;
       }
+      // Hazel spars bind the ridge and follow the dip of the reeds.
+      for(let i=0;i<16;i++) {
+        const a=i/16,b=(i+1)/16;
+        const tie=t=>y+rise*(1-.06)-sin(t*PI)*bulk*.88+.06;
+        const u=x+k*half*.108;
+        beam(u,tie(a),z+(a-.5)*depth,u,tie(b),z+(b-.5)*depth,bulk*.089,pine);
+        if(depth>10) beam(x,y+rise-sin(a*PI)*bulk*.88+.08,z+(a-.5)*depth,
+          u,tie(a),z+(a-.5)*depth,bulk*.068,oak);
+      }
       for(const side of sides) {
         const g=z+side*(depth/2+.025);
         beam(x+k*half,y-bulk*.45,g,x+k*half*.44,y+.48*rise-bulk*.45,g,bulk*.29,bark);
@@ -109,7 +118,27 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
       box(x+k*door*.54,f+.25,y,.26,.36,door+.61,pine);
       for(const lift of [.63,door-.21]) box(x+k*door*.33,f+.4,y+lift,door*.31,.1,.16,iron);
     }
+    for(const k of sides) {
+      box(x+k*.155,f+.49,y+door*.44,.094,.099,.27,honey);
+      beam(x+k*.08,y+.32,f+.39,x+k*door*.45,y+door-.41,f+.39,.07,pine);
+    }
+    box(x,f+.39,y+door+.44,door+.83,.39,.22,pine);
     if(!main) return;
+    // Iron-hooped rain barrels and the day's firewood under the eaves.
+    for(const [a,b,r] of [[-4.48,5.2,.58],[-5.53,5.42,.47],[3.18,5.23,.39]]) {
+      const base=a>0 ? y+.1 : ground(a,b)-.07;
+      lathe(a,b,base,r,r,[[0,.85],[1.31*r,1],[2.3*r,.88],[2.3*r,.76],[2.11*r,.75,.19]],oak,14);
+      for(const h of [.24,1.61,2.06]) {
+        const w=h<1?.95:h<2?1.04:.96;
+        lathe(a,b,base,r,r,[[h*r,w],[(h+.12)*r,w]],iron,14);
+      }
+    }
+    for(let i=0;i<5;i++) for(let j=0;j<11-i;j++) {
+      const u=4.06+(j+i*.5)*.32,v=4.79+.2*rand();
+      const h=ground(u,5)+.14+i*.266;
+      beam(u,h,4.1,u,h,v,.149,bark);
+      beam(u,h,v-.02,u,h,v+.013,.12,pick([pine,honey,oak]));
+    }
     // Deep entrance porch, splayed braces, iron bands and sheltered lamps.
     box(x,f+2,y-1.42,7.6,4,1.52,stone);
     for(let i=0;i<5;i++) box(x,f+4.23+i*.43,y-1.4,5.3+i*.11,.46,1.36-i*.16,stone);
@@ -145,6 +174,23 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
     }
     if(prev) for(let j=1;j<row.length;j++) quad(prev[j-1],prev[j],row[j],row[j-1]);
     prev=row;
+  }
+  // Branches of the worn earth track bend around the beds and skeps.
+  for(const k of sides) {
+    let prior;
+    for(let i=0;i<=46;i++) {
+      const t=i/46;
+      const x=k<0 ? 1-23*t : 1+20*sin(t*PI*.5);
+      const z=k<0 ? 7.21+7.4*max(0,1-5*t)**1.52 : 14-8*sin(t*2.74)-13*t**5;
+      const a=k<0 ? 0 : min(1,t**5)*1.56;
+      const row=[-1,-.6,.56,1].map(j=>{
+        const d=j*(.87+.41*rand()), u=x+d*sin(a),v=z+d*cos(a);
+        return point(u,ground(u,v)+(abs(j)<1?.074:-.033)-max(0,.13-i*.036),
+          v,abs(j)<1 ? 0x977d53 : 0x7f8045,.84+rand()*.29);
+      });
+      if(prior) for(let j=1;j<4;j++) quad(prior[j-1],prior[j],row[j],row[j-1]);
+      prior=row;
+    }
   }
   registerFloor((x,z)=>{
     if(abs(x)<8 && z>=-20 && z<=8) return ground(0,-8)+.82;
@@ -187,26 +233,37 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
   for(let j=0;j<6;j++) {
     const x=-15+j*1.74,z=14;
     box(x,z,ground(x,z)-.26,1.51,11,.61,0x644634);
-    for(let i=0;i<14;i++) {
-      const v=z+i*.74-4.8;
-      lathe(x,v,ground(x,z)+.26,.67,.44,[[0,.67,.57],[.28,.94],[.48+rand()*.39,0]],
-        pick([0x748444,0x838c4a,0x8da657,0x486849]),7);
+    for(let i=0;i<10;i++) {
+      const v=z+i*1.03-4.62,b=ground(x,z)+.33;
+      const u=x+.18*sin(i*4+j),r=.28+.14*rand();
+      const leaf=pick([0x74954b,0x668443,0x527242,0x90a63e]);
+      // Outer leaves curl up around a cabbage or a ripening squash.
+      for(let n=0;n<8;n++) {
+        const a=2.4*n+j,d=(.48+.32*rand())*(j%2?.63:.9);
+        const edge=(t,height,w)=>point(u+d*t*sin(a)+w*cos(a),b+height,v+d*t*cos(a)-w*sin(a),leaf,.67+height);
+        const h=.16+.26*rand();
+        quad(edge(.06,0,0),edge(.62,h,.12),edge(1,h*.91,0),edge(.61,h,-.13));
+      }
+      lathe(u,v,b,r,r,[[0,.62],[.17,.94],[.29,.89],[.37,.55],[.39,.21]],
+        j%3 ? leaf : pick([0xdc8932,0xaa5f22,0xdbad46]),8);
     }
   }
 
   // Pasture, a small orchard and a windbreak. Leave the eyeline from
   // the southern path open, with taller trees behind the farm.
-  for(let i=0;i<101;i++) {
+  for(let i=0;i<64;i++) {
     const a=-2.08+4.32*rand(),r=46+rand()*33;
-    tree(r*sin(a),-r*cos(a),12+rand()*18,pick([0x50713c,0x466634,0x86934a,0x547039]));
+    if(abs(a+.46)<.31 || abs(a-1.28)<.17) continue;
+    const h=6+rand()**1.7*15+3.85*cos(6.9*a);
+    tree(r*sin(a),-r*cos(a),max(5,h),pick([0x50713c,0x466634,0x86934a,0x547039]));
   }
   for(let i=0;i<15;i++) {
     const x=-29+6.1*(i%5),z=26+Math.floor(i/5)*4.52;
     tree(x+rand(),z+rand(),4.9+rand()*3.13,0x809844);
   }
-  for(let i=0;i<1280;i++) {
+  for(let i=0;i<1880;i++) {
     const x=rand()*58-29,z=5+rand()*37;
-    if(abs(x-lane(z))<2.24 || (z<10.5 && abs(x)<4) ||
+    if((z<10 && x>4) || abs(x-lane(z))<2.24 || (z<10.5 && abs(x)<4) ||
       (z<20 && x< -5 && x> -16) || (z<9 && x< -16)) continue;
     const y=ground(x,z)-.04;
     const col=pick([0x8c993f,0xa0a64c,0x728733,0xbca454]);
@@ -215,7 +272,7 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
       const u=x+j*.091,v=z+.21*sin(j*4),tip=y+h*(.58+rand()*.46);
       const t=point(u+j*.087,tip,v+.074,col,1.24);
       quad(point(u-.08,y,v,col,.44),point(u+.08,y,v,col,.48),t,t);
-      if(j===1 && i%4===0) lathe(u+.087,v+.074,tip-.05,.093,.076,
+      if(j===1 && i%3===0) lathe(u+.087,v+.074,tip-.05,.093,.076,
         [[0,.5],[.067,1],[.12,0]],pick([0xf4ce4a,0xefaa30,0xffefd3,0x9864a5]),5);
     }
   }

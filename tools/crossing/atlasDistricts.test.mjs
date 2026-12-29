@@ -77,6 +77,12 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
           for (let v=50;v<=72;v+=.125) assert.ok(across(0,v)>20);
           assert.ok(Math.abs(across(0,61)-23.24)<.01);
           assert.equal(across(1,61),-Infinity);
+          if (units !== 1) {
+            for (let i=-64;i<=64;i+=8) for (let j=-40;j<=48;j+=8) {
+              const u=x+i*Math.cos(a)+j*Math.sin(a), v=z+j*Math.cos(a)-i*Math.sin(a);
+              assert.ok(terrain(u,v,{}).y < town.position.y+21, 'peak clips through the far gallery');
+            }
+          }
         }
         if (id === 'beorns-house') {
           for (const [u,v] of [[0,10.5],[2.53,17],[3.04,24],[1.52,30],[-.91,36]]) {
@@ -127,6 +133,11 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
       smoke.update(camera,1/20,[town]);
       assert.ok(centres.every(Number.isFinite));
       assert.ok(start.some((v,i) => v !== centres[i]));
+      smoke.update(camera,1/20,[{id:'moria',mesh:town.mesh}]);
+      assert.ok(batch.visible && geometry.instanceCount > 0);
+      const heat = centres.slice(0,geometry.instanceCount*4);
+      smoke.update(camera,1/20,[{id:'moria',mesh:town.mesh}]);
+      assert.ok(heat.some((v,i) => v !== centres[i]));
       smoke.update(camera,1/20,[]);
       assert.equal(batch.visible,false);
     } finally {
