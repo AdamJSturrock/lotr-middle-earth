@@ -121,7 +121,10 @@ export function dwarven(kit,id) {
         const bed=sin(x*.051)+.26*sin(x*.118);
         const ridge=sin(x*.09)+.46*sin(x*.27)+.16*sin(x*.68);
         const summit=253-abs(u)*93+29*bed+18*ridge;
-        const y=-122+(summit+122)*v;
+        // Keep adjacent rows level over the exposed face. Displacing the
+        // whole grid with the summit made long sliver triangles at the gate.
+        const y=west ? -122+(summit+122)*v
+          : -122+375*v+(summit-253)*ease((v-.54)/.46);
         const t=x+.077*y+4.3*sin(y*.022+x*.017);
         const scar=abs(sin(t*.156+.21*cos(t*.25)));
         const fracture=abs(sin(.349*t+.035*y));
@@ -148,7 +151,7 @@ export function dwarven(kit,id) {
         const seam=dip*.073+.38*sin(x*.029);
         const slip=2.6*sin(seam)+1.4*sin(seam*2.03)+.82*cos(seam*4);
         const ledge=slip+1.26*shelf+.78*grain+2.91*fracture;
-        const depth=west ? z*face+delta*(.17+.83*face) : z+.22*grain+weathering*ledge;
+        const depth=west ? z*face+delta*(.17+.83*face) : z+.15*grain+weathering*.59*ledge;
         const shade=.78+.24*scar+.085*fracture+.055*shelf+.066*grain
           +(west ? 0 : weathering*(.053*slip+.096*sin(seam*2+.57)));
         const snow=king && y>169+25*ridge && shelf>.76;
@@ -455,7 +458,7 @@ export function dwarven(kit,id) {
       box(x,z,level+top,w*.45,9,1.4,band);
     }
     pier(k*w*.91,15,level,h*1.65,w*.17);
-    fire(k*w*.65,21,level,1.47);
+    fire(k*w*.65,21,level,eastern ? .84 : 1.47);
     sill(k*w*.65,21,level,3,3);
   }
   if(!king && !eastern) box(0,-11,level+h+1,w*1.17,37,h*1.36,rock);
@@ -475,28 +478,30 @@ export function dwarven(kit,id) {
       for(const k of sides) {
         const u=7.35*k;
         deck(u,z,y,3.92,3.52,max(12,y-ground(u,z)+6),step);
-        if(j) fire(u,z,y,1.14);
+        if(j) fire(u,z,y,.71);
       }
     }
     for (const k of sides) {
       let prev;
-      for(let i=0;i<=48;i++) {
+      // Start inside the gate wall and carry the slope past both spurs.
+      for(let i=-22;i<=54;i++) {
         const z=24+i*1.21;
         const row=[];
-        for(let j=0;j<=31;j++) {
+        for(let j=0;j<=55;j++) {
           const x=k*(5.1+j*1.67);
           const base=ground(x,z);
-          const edge=min(1,(48-i)/7,(31-j)/7);
-          const height=level-1-(z-24)*.62;
+          const edge=min(1,(54-i)/13,(55-j)/12);
+          const height=level-1-max(0,z-24)*.62;
           const rise=min(1,j/9)*(.34*j+1.16*sin(z*.17+k*j*.28)
             +.38*sin(z*.51+j*.49)+.73*rand());
-          const y=base-4+(height+rise-base+4)*edge;
+          const shoulder=max(0,j-15)*(.54+.36*sin(z*.2+k));
+          const y=base-4+(height+rise+shoulder-base+4)*edge;
           row.push(point(x,y,z,0x807e76,.78+.33*rand(),true));
-          if (j>3 && j<24 && rand()<.18) {
-            const r=.17+rand()**2*1.1;
+          if (j>3 && j<37 && rand()<.14 && (j>20 || i>0)) {
+            const r=.17+rand()**3*(j>12 ? 3.6 : .93);
             crag(x,z,y-r*1.7,r,r*1.56,y+r*.63,rock,6);
           }
-          if(j && i) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
+          if(j && prev) kit.quad(prev[j-1],prev[j],row[j],row[j-1]);
         }
         prev=row;
       }

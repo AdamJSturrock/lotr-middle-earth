@@ -79,12 +79,12 @@ export function sample(x, z, out, shore) {
   }
   // Beyond the watch the Weather Hills continue northward in staggered
   // ridges. Leave the ruined summit isolated above the southern saddle.
-  if (z < -550.25 && z > -558 && abs(x+368)<4 && out.water===-1) {
+  if (z < -551.25 && z > -558 && abs(x+368)<4 && out.water===-1) {
     const u=x+368,v=-550-z;
-    const falloff=smooth(.25,.85,v)*(1-smooth(4,8,v))*(1-smooth(2.7,4,abs(u)));
+    const falloff=smooth(1.25,2.63,v)*(1-smooth(4,8,v))*(1-smooth(2.7,4,abs(u)));
     const line=abs(u-.31*v+.24*noise(u*2,v*1.6));
     const spine=max(0,1-line*.93)+.28*noise(u*2.7,v*2)+.11*noise(6*u,8*v);
-    y+=falloff*max(0,.16+.17*spine+.065*sin(4*v+u));
+    y+=falloff*max(0,.128+.145*spine+.047*sin(4*v+u));
   }
   if (clearing === 1) out.water = -1;
   // The grate is 110 m west of the origin. The stream follows the north
