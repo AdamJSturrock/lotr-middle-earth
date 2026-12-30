@@ -17,10 +17,18 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
   // Carry a continuous road across tilted rock strata. The switchbacks
   // have a gentler grade than the projecting faces either side of them.
   const climb=v=>34-54*ease((v-32)/79);
-  const track=(u,v)=>{
-    if(v<32) return u;
-    return u-bend(v);
-  };
+  // Find the closest part of the hairpin, including its return leg.
+  // A single local tangent pinches the surrounding rock into spikes.
+  const winding=Array.from({length:221},(_,i)=>bend(32+i*.5));
+  function roadDistance(u,v) {
+    if(v<32) return abs(u);
+    let best=14*14;
+    for(let i=max(0,Math.floor(2*(v-46)));i<winding.length && 32+i*.5<=v+14;i++) {
+      const du=u-winding[i],dv=v-32-i*.5;
+      best=min(best,du*du+dv*dv);
+    }
+    return Math.sqrt(best);
+  }
   const half=78, size=half*2+1, grid=new Float32Array(size*size);
   for(let j=0;j<size;j++) {
     for(let i=0;i<size;i++) {
@@ -31,24 +39,29 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
       const ridge=sin(u*.075+v*.024)+.49*cos(.176*u-.09*v);
       const rim=36+2.1*ridge+2.8*sin(.147*u);
       const side=ease((abs(u)-63)/53);
-      const head=ease((-v-19+ridge*5+u*.067)/64);
+      const heel=-v-25+ridge*2.3+.047*u+1.2*joint;
+      const head=ease(heel/65);
       const rock=ease((v-rim)/16);
-      const road=abs(track(u,v))/hypot(1,v>32?4.28*cos((v-32)*.119):0);
+      const road=roadDistance(u,v);
       const spur=ease((road-2.8)/8)*ease((v-32)/9);
-      const rise=9*joint+17*ridge+6*facet;
+      // Broad buttresses with shallow bedding planes. Spend more of
+      // the relief in colour than in displacement on steep rock.
+      const vein=sin(.22*u+v*.11+1.53*ridge)+.32*joint;
+      const rise=3.4*vein+12*ridge+1.41*facet;
       let h=turf(u,v)*(1-side)+side*(base+8+5*ridge);
-      h+=head*(86+rise+24*cos(.044*u)+11*sin(v*.11));
+      h+=head*(86+rise+23*cos(.044*u)+7*sin(v*.082));
       if(v>32) {
         const lip=climb(v)+max(0,turf(u,v)-climb(v))*(1-rock);
-        h=climb(v)+spur*(lip-climb(v)+rock*(4*joint+5*ridge+2.6*facet));
+        h=climb(v)+spur*(lip-climb(v)+rock*(.91*vein+2.27*ridge+.49*facet));
       }
       const border=ease((156-max(abs(u),abs(v)))/40);
       const height=base-5+border*(max(base+3,h)-base+5);
-      const cliff=max(head,side,rock*spur);
-      const scree=cliff+.2*joint>.49;
-      const col=scree ? (facet>.83 ? 0x989488 : schist)
+      const cliff=max(ease(heel/16),side,ease((v-rim+2)/8)*ease((road-2.2)/4.6));
+      const scree=cliff+.145*joint>.38;
+      const seam=sin(height*.58+u*.14+.83*ridge)+.28*sin(height*1.2+u*.14);
+      const col=scree ? (seam>.86 ? 0x99998e : seam<-.63 ? 0x6d6c67 : schist)
         : pick([0x8b864e,0x737644,0x7d7846,0x888252]);
-      const light=.9+random()*.13+.06*facet+.085*joint+.09*ridge;
+      const light=.9+random()*.13+.071*facet+.085*joint+.09*ridge+(scree?.072*seam:0);
       const n=at(u,height,v,col,light,scree);
       grid[j*size+i]=height;
       if(i&&j) quad(n-size-1,n-1,n,n-size);
@@ -77,7 +90,7 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
         const u=cross ? t : c+d,v=cross ? 4+d : t-d*slope;
         const wheel=abs(j)===.37;
         return at(u,floor(u,v)+(abs(j)===1?-.07:.108),v,
-          abs(j)===1?0x938451:wheel?0x95734e:0xb3976c,.83+.2*random());
+          abs(j)===1?0x938451:wheel?0x95734e:0xb3976c,.83+.2*random(),true);
       });
       if(prev) for(let k=1;k<row.length;k++) quad(prev[k-1],prev[k],row[k],row[k-1]);
       prev=row;
@@ -142,7 +155,9 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
     for(const [f,w] of [[-1,1.3],[.08,1.06],[.72,.86],[.95,.78],[1,.59]]) {
       const row=shape.map((s,i)=>{
         const a=i*tau/n;
-        return at(u+r*s*w*sin(a)+skew*f,y+h*f+.19*r*sin(a+u),v+r*s*w*cos(a)*.77,
+        const x=u+r*s*w*sin(a)+skew*f,z=v+r*s*w*cos(a)*.77;
+        const base=f<0 ? min(y-h,floor(x,z)-r) : y+h*f;
+        return at(x,base+.19*r*sin(a+u),z,
           f===1 ? 0x918e79 : schist,.72+.16*f+.22*random(),true);
       });
       if(last) for(let j=0;j<n;j++) quad(last[j],last[(j+1)%n],row[(j+1)%n],row[j]);
@@ -156,11 +171,11 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
     for(let i=0;i<52;i++) {
       const u=k*(63+random()*32),v=random()*77-41;
       const y=floor(u,v);
-      if(abs(floor(u+2,v)-y)<2.1) tree(east(u,v),south(u,v),5+random()**2*14,0x586735,y-.41);
+      if(abs(floor(u+2,v)-y)+abs(floor(u,v+2)-y)<1.89) tree(east(u,v),south(u,v),5+random()**2*14,0x586735,y-.41);
     }
     for(let i=0;i<59;i++) {
-      const u=k*(8+55*random()),v=random()<.5 ? -23-random()*14 : 31+random()*14;
-      if(abs(track(u,v))<8) continue;
+      const u=k*(8+55*random()),v=random()<.5 ? -21-random()*7 : 30+random()*8;
+      if(roadDistance(u,v)<5 || abs(floor(u,v-1)-floor(u,v+1))>1.46) continue;
       const r=.21+random()**3*2.5;
       stone(u,v,r*(.8+random()),r);
     }
@@ -176,13 +191,21 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
       box(x+1.7,z,y-.23,.88,.9,.91,oak,.5);
     }
   }
+  for(let i=0;i<185;i++) {
+    const v=36+random()*66, u=bend(v)+(random()-.5)*26;
+    const d=roadDistance(u,v);
+    if(d<2.9||d>6) continue;
+    const r=.16+.69*random()**3;
+    stone(u,v,.7*r,r);
+  }
   for(let i=0;i<2250;i++) {
     const u=140*random()-70,v=57*random()-24;
-    if(abs(u)<3 || abs(v-4)<2) continue;
+    if(abs(u)<3 || abs(v-4)<2 || abs(floor(u,v-1)-floor(u,v+1))>1) continue;
     const y=floor(u,v)-.055,c=pick([0x91874d,0xb09b53,0xc1ae67,0x726c38]);
     for(const k of sides) {
-      const t=at(u+.36*k,y+.24+.42*random(),v+.25,c,1.33);
-      quad(at(u-.16,y,v,c,.52),at(u+.16,y,v+.14*k,c,.68),t,t);
+      const h=.17+.23*random();
+      const t=at(u+.13*k,y+h,v+.09,c,1.35);
+      quad(at(u-.064,y,v,c,.82),at(u+.064,y,v+.063*k,c,.93),t,t);
     }
   }
 }

@@ -323,6 +323,9 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       key: new THREE.Color(key), ambient, strength, elevation, cloud };
     for (const id of ids) moods.set(id, profile);
   }
+  const closeHaze = new Map([
+    ['barrow-downs',4.2], ['erech',3.2], ['moria',5.1], ['rhosgobel',5.1],
+  ]);
   light(['moria'], 0x35445c,0x09121e,0xb8daff,1.21,3.8,4.9,.035);
   light(['rhosgobel'], 0xb7b89a,0x455861,0xffd691,1.2,3.8,2.25,.13);
   light(['erech'], 0xb0bcc2,0x344659,0xffddab,.89,3.6,1.45,.105);
@@ -432,7 +435,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const district = districts.get(active);
       if (active === 'weathertop') fog.density *= 1 - close * .5;
       if (active === 'isengard') fog.density *= 1 - close * .38;
-      if (district) fog.density *= 1 + close * (active === 'barrow-downs' ? 4.2 : active === 'moria' || active === 'rhosgobel' ? 5.1 : .68);
+      if (district) fog.density *= 1 + close * (closeHaze.get(active) ?? .68);
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
       if (mood) {

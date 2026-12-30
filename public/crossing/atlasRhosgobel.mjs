@@ -21,9 +21,11 @@ export function rhosgobel(ctx) {
   function earth(x,z) {
     const r=hypot(x,z);
     const slope=ease(3,16,r);
-    const hollow=1-.6*ease(4,12,z)*(1-ease(.3,3,abs(x-path(z))));
+    // Broad downhill hollow all the way to the southern approach. Keep
+    // the wooded banks either side rather than crossing the sightline.
+    const hollow=ease(2,10,z)*(1-ease(5,12,abs(x-.16*z)));
     const bank=2.7+.83*cos(z*.52-x*.32)+.77*sin(x*.48)+5*ease(0,32,-z);
-    return ground(x,z)+(1-ease(35,53,r))*(1.18+slope*(bank*hollow-1.18)
+    return ground(x,z)+(1-ease(35,53,r))*(1.18+slope*(bank-1.18)*(1-hollow)-.39*hollow
       +.12*sin(x*1.25+z)*cos(z*.85))-.58*ease(42,54,r);
   }
   const floor=1.94;
@@ -39,7 +41,7 @@ export function rhosgobel(ctx) {
       const x=axis(i),y=earth(x,z),edge=abs(x-path(z))+.24*rand();
       const track=z>2 && z<34 && edge<1.18+.19*sin(z*2);
       const shade=.89+.23*rand()+.14*sin(z*2.31+x)*sin(x*.72);
-      row.push(point(x,y,z,track ? 0x966c48 : pick(moss),shade));
+      row.push(point(x,y,z,track ? 0x966c48 : pick(moss),shade,track));
       const k=i+76;
       if(prev && k) quad(prev[k-1],row[k-1],row[k],prev[k]);
     }
@@ -62,7 +64,7 @@ export function rhosgobel(ctx) {
         const t=j*tau/n+.08*i, size=r*ridge[j];
         const p=size*cos(t), q=size*sin(t)/len;
         const tint=bark ? .69+.47*(ridge[j]-.8)+.38*rand() : .93;
-        ring.push(point(x+u*p-v*dz*q,y+v*p+u*dz*q,z+(v*dx-u*dy)*q,col,tint));
+        ring.push(point(x+u*p-v*dz*q,y+v*p+u*dz*q,z+(v*dx-u*dy)*q,col,tint,bark));
       }
       if(last) for(let j=0;j<n;j++) quad(last[j],ring[j],ring[(j+1)%n],last[(j+1)%n]);
       if(i===0 || i===knots.length-1) for(let j=2;j<n;j++) quad(ring[0],ring[j-1],ring[j],ring[0]);
@@ -73,8 +75,28 @@ export function rhosgobel(ctx) {
   function trunk(x,z,h,w,count) {
     const y=earth(x,z);
     tree(x,z,h,0x556236,y);
+
+    // Part the old trunk into two uneven boughs. Narrow buttresses twist
+    // up from the root flare and fade into the bark under the crown.
     limb([[x,y-1,z,w*1.44],[x+.19,y+.7,z,w*1.19],[x-.28,y+2.64,z+.13,w],
-      [x+.18,y+5.7,z-.14,w*.8],[x,y+h*.38,z,w*.48]],0x503927,21,true);
+      [x+.18,y+5.7,z-.14,w*.8],[x-.17,y+7.54,z,w*.65],
+      [x+.18,y+9.1,z,w*.43],[x+.59,y+11.4,z-.24,w*.24],
+      [x+.18,y+13.43,z-.26,w*.034]],0x483727,26,true);
+    for(const k of sides) {
+      const a=x+k*2.75,b=z-1.61*k;
+      limb([[x,y+5.14,z,w*.56],[x+.78*k,y+6.49,z-.46*k,w*.45],
+        [a,y+8.23,b,w*.29],[a+k*.63,y+10.41,b-.51,w*.15],
+        [a+k*1.53,y+11.88,b-.23,w*.035]],0x423427,12,true);
+    }
+    for(let i=0;i<14;i++) {
+      const knots=[];
+      for(let j=0;j<14;j++) {
+        const a=i*tau/14+.32*sin(j*.43+i), r=w*(1.1-j*.044);
+        knots.push([x+r*sin(a)+.19*cos(j*.6),y-.14+j*.56,z+r*cos(a),w*(.21-j*.0145)]);
+      }
+      limb(knots,i%3 ? 0x463524 : 0x54542f,6,true);
+    }
+
     for(let i=0;i<count;i++) {
       const a=tau*i/count, d=2.95+rand()*3.17, r=w*(.34+.26*rand());
       const knots=[];
@@ -89,6 +111,8 @@ export function rhosgobel(ctx) {
   trunk(-4.5,1.34,23,1.49,9);
   trunk(7.96,-1.9,19,1.12,8);
   trunk(-10,7,17,.83,7);
+  // Seed the woodland separately so bark detail never shifts the trees.
+  state=36281;
   for(let i=0;i<68;i++) {
     const a=rand()*4.3-2.27,r=12+rand()*34;
     const x=r*sin(a),z=-r*cos(a),h=7+rand()**1.21*22;
@@ -170,6 +194,7 @@ export function rhosgobel(ctx) {
   // Carved arch and round, leaded casements.
   function round(x,y,z,r,col,door=false) {
     for(let i=0;i<32;i++) {
+      if(door && i>=8 && i<24) continue;
       const a=tau*i/32,b=tau*(i+1)/32;
       const v=(t,d,h,c)=>point(x+d*sin(t),y+d*cos(t),z+h,c);
       quad(v(a,r,0,col),v(b,r,0,col),v(b,0,0,col),v(a,0,0,col));
@@ -186,6 +211,10 @@ export function rhosgobel(ctx) {
   for(let i=-4;i<=4;i++) box(-.48+i*.198,2.71,floor,.183,.07,1.71+Math.sqrt(.91**2-(i*.198)**2),0x59613a);
   for(const k of sides) box(-.48+k*.98,2.64,floor,.176,.32,1.77,oak);
   for(const y of [2.24,3.64]) box(-1.01,2.78,y,.81,.073,.099,oak);
+  for(const k of sides) {
+    box(-.48+k*.68,2.77,2.05,.066,.068,1.91,0x798046);
+    for(const y of [2.24,3.64]) box(-1.02+k*.25,2.826,y,.048,.035,.048,0xc39950);
+  }
   box(.16,2.81,2.92,.126,.14,.126,0xe6b957);
   round(-.68,5.65,2.68,.68,amber);
   round(2.23,3.32,2.68,.783,amber);
@@ -218,20 +247,40 @@ export function rhosgobel(ctx) {
       pick([0x975637,0x766948,0x607168]));
   }
 
+  // A pair of little rain barrels, bound staves and a lid, nestle
+  // just inside the sheltered side of the workbench.
+  for(const [x,z,r] of [[2.04,3.18,.41],[2.94,3.44,.32]]) {
+    const y=earth(x,z)-.08;
+    lathe(x,z,y,r,r,[[0,.86],[1.13*r,1],[2.13*r,.87],[2.16*r,.77]],timber,14);
+    for(const h of [.34,1.64,2.02]) {
+      const d=h<1?.954:h>2?.91:.972;
+      lathe(x,z,y,r,r,[[h*r,d],[(h+.116)*r,d]],iron,14);
+    }
+    box(x,z,y+2.142*r,1.42*r,.28*r,.055,oak,.59);
+  }
+  for(let i=0;i<29;i++) {
+    const z=5.32+i*.39, x=path(z)+.58*sin(i*8.2);
+    lathe(x,z,earth(x,z)-.111,.15+.061*cos(i),.13,
+      [[0,.94],[.148,.81],[.159,.43]],rock[i%rock.length],7);
+  }
   // Ferns, mossy stones and caps of mushrooms follow the forest floor.
   for(let i=0;i<2200;i++) {
     const x=rand()*25-12,z=rand()*18-3;
     if((z<4.35 && x>-4.81 && x<6.84) || abs(x-path(z))<1.43) continue;
-    const y=earth(x,z),h=.18+rand()**1.4*.76;
+    const y=earth(x,z),h=.11+rand()**1.4*.41;
     for(let j=0;j<5;j++) {
-      const a=i+j*2.4,w=.044+.071*rand(),r=h*(.48+.38*rand()),c=pick(green);
+      const a=i+j*2.4,w=.015+.034*rand(),r=h*(.54+.51*rand()),c=pick(green);
       const v=(q,t,d)=>point(x+r*q*sin(a)+w*d*cos(a),y+t*h,z+r*q*cos(a)-w*d*sin(a),c,.57+t*.51);
-      quad(v(0,-.32,0),v(.47,.63,-1),v(1,.87,0),v(.47,.63,1));
+      // Curl the tip back toward the earth and vary the bend per frond.
+      const l=v(.43,.58,-1),b=v(.43,.58,1),tip=.54+.23*sin(i+j);
+      const p=v(.81,.72,-.69),q=v(.81,.72,.69);
+      quad(v(0,-.51,0),l,p,b);
+      quad(p,v(1,tip,0),q,b);
     }
     if(i%17===0) {
       lathe(x,z,y-.13,h*.55,h*.5,[[0,1],[.23,.78],[.32,.36]],pick(rock));
     } else if(i%13===0) {
-      const r=.083+.106*rand();
+      const r=.057+.097*rand();
       lathe(x,z,y-.04,r,r,[[0,.32],[r*1.82,.27]],0xcfbc8a,6);
       lathe(x,z,y+r*1.51,r,r,[[0,1],[r*.53,.76],[r*.88,0]],0xb84921);
     }

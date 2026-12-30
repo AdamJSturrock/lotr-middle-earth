@@ -181,7 +181,7 @@ export function createTownMaterial(clock) {
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   const rough = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);
-  material.roughnessNode = mix(rough, .23, polished);
+  material.roughnessNode = mix(rough, plaster.mul(.12).add(.39), polished);
 
   // Height variations bend the lighting along the two screen tangents. Keep
   // this in view space so world scale and longitude cannot change the relief.

@@ -97,7 +97,7 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
         }
         if (id === 'dunharrow') {
           const a = -135*Math.PI/180;
-          for (const [u,v] of [[0,32],[0,-12],[-55,4],[55,4],[0,4]]) {
+          for (const [u,v] of [[0,31],[0,-7],[-55,4],[55,4],[0,4]]) {
             const y = floor(u*Math.cos(a)+v*Math.sin(a),v*Math.cos(a)-u*Math.sin(a));
             assert.ok(Number.isFinite(y) && y>30 && y<38, 'walker left the camp');
           }

@@ -293,12 +293,12 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     for (let k=0;k<10;k++) {
       const a = time*(.71+.16*sin(k))+4.17*k, b = time*1.81+k*3.71;
       const x = site.x + (k%2 ? 1 : -1)*(3.4+1.72*sin(k*5.9))+1.1*cos(a)+.26*sin(b);
-      const z = site.z + 7.9+1.8*cos(k*4.1)+.72*sin(a)+.23*cos(b);
-      const y = ground(x,z) + 1.24+.56*sin(b*.84)+.17*sin(2*b);
+      const z = site.z + 9.2+1.8*cos(k*4.1)+.72*sin(a)+.23*cos(b);
+      const y = ground(x,z) + 1.52+.56*sin(b*.84)+.17*sin(2*b);
       const d = hypot(eye.x-x,eye.z-z,eye.y-y);
       if (d > 35) continue;
       rotation.set(.25*cos(b),atan2(-sin(a),cos(a)),.45*sin(a+b));
-      const span = (.09+.015*sin(k*7))*smooth((35-d)/14);
+      const span = (.113+.015*sin(k*7))*smooth((35-d)/14);
       const slot = mesh.count++;
       mesh.setMatrixAt(slot,matrix.makeRotationFromEuler(rotation).scale(size.setScalar(span)).setPosition(x-ox,y,z-oz));
       data.setX(slot,.4+.89*sin(time*tau*(6.4+.9*cos(k))+k)*smooth(.88+sin(a*3)));
