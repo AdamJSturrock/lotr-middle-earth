@@ -32,6 +32,7 @@ import { createDualEnvironmentRig } from './dualLightingIBL.mjs';
 import { buildCinemaRingWall, buildCinemaHeroUrukRidge } from './isengardArchitecture.mjs';
 import { createIsengardNightTorches, createMusterTorchOrder } from './nightTorches.mjs';
 import { createHelmsDeepMarch, MARCH_ANCHOR, MARCH_COUNT, MARCH_PRESETS, roadSoldier, roadHeading, roadGround } from './helmsDeepMarch.mjs';
+import { createWorks } from './isengardWorks.mjs';
 import { buildIsengardDamAndWater, buildFangornForestAndStumps } from './isengardLandscape.mjs';
 import { createEntsMarch, ENTS_CAMERA_PRESETS } from './entsMarch.mjs';
 import { buildVolumetricCloudSky, volumetricCloudShadowAt } from './volumetricClouds.mjs';
@@ -1090,11 +1091,11 @@ export function createMuster(count) {
   // Analytical Beer Shadow Map equivalent (@takram/three-clouds style): sweeping 3D cloud shadows synced to overcastSky wind!
   const cShadow = cloudShadowAt(positionWorld.xz, envTime);
 
-  // Exact 1:1 irregular asymmetric chasm ground cutout + outer Ring Wall radius clip (r < 606m, where
-  // isengardMountains is already >= +2.0m all around 360°) so the flat y=0 courtyard disk NEVER cuts across
-  // the incised River Isen riverbed outside the Ring Wall!
+  // The curtain is centred on 575 m and its outer footing reaches 585 m.
+  // Terminate the upper floor inside the wall, except under the south arch.
   const { mask, scorch, pitGlow } = createCavernGroundScorchAndGlow(positionWorld.xz, envTime, ENV_U, CAVERN_PITS);
-  const groundMask = mask.and(length(positionWorld.xz).lessThan(float(606.0)));
+  const gate = positionWorld.z.greaterThan(0).and(abs(positionWorld.x).lessThan(9));
+  const groundMask = mask.and(length(positionWorld.xz).lessThan(gate.select(float(593),float(578))));
   // Pale dry ash-dusted churned shale & crushed quarry earth band between the rear of the army
   // (z ~ 285..565m) and the Ring Wall (matches f_19.jpg!), plus subtle pale radial ash causeway
   // spokes & concentric inner ring road for the Weta aerial vista while keeping the army zone dark wet mud!
@@ -1139,7 +1140,14 @@ export function createMuster(count) {
 
   const cooling = createFurnaceCooling();
   const nightPitBoost = float(1.25).add(ENV_U.nightU.mul(1.75)).mul(cooling.heatAt(positionWorld.xz));
-  const shade = vec3(cShadow.mul(scorch).mul(groundLift)).mul(ashTint).add(vec3(1.4, 0.35, 0.05).mul(pitGlow.min(1.25).mul(nightPitBoost)));
+  // Restore contrast on the aerial approach. Keep the cinematic ground
+  // treatment and the close-up boot-level textures unchanged.
+  const aerial = smoothstep(410, 970, length(cameraPosition.sub(positionWorld))).mul(freeMode);
+  const soot = mix(vec3(.2,.158,.125), vec3(.51,.41,.32), quarryNoise)
+    .mul(shaleDetail.mul(.62).add(.69));
+  const worn = mix(soot, vec3(.79,.7,.56), aerialSpokeMask.mul(.88));
+  const tint = mix(ashTint, worn.mul(mix(1,.48,rearAshMask)), aerial);
+  const shade = vec3(cShadow.mul(scorch).mul(groundLift)).mul(tint).add(vec3(1.4, 0.35, 0.05).mul(pitGlow.min(1.25).mul(nightPitBoost)));
 
   return {
     layout, H, time, freeMode, liveClock, onRoad, roadCount: MARCH_COUNT, chantElapsed, chantDuration, chantSeed,
@@ -1623,6 +1631,10 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     distantFloor.material.colorNode = color(0x514f43).mul(plan.shade);
     distantFloor.material.maskNode = plan.groundMask;
   }
+  const works = createWorks(clock);
+  if (plan) plan.attachBanners(works);
+  else if (layout) _musterBannerBinders.get(layout)?.(works);
+  landscape.add(works);
   scene.add(valley, landscape);
   landscape.add(
     buildCinemaRingWall(575, wallSlateAlb, wallSlateNrm, clock, cloudShadowAt, ENV_U),
@@ -2254,6 +2266,7 @@ export async function dress({ scene, camera, light, hemisphere, renderer, loader
     } else {
       mountainsGroup.material = filmMountainMaterial;
     }
+    works.visible = !film && !envState.ents;
     distantFloor.visible = farBasin;
     chamber1to1.group.visible = inIsengard && !sideScene;
     forestGroup.userData.setCinema?.(film);
@@ -4747,6 +4760,11 @@ function isengardRearCourtyardProps(clock, timberAlb, timberNrm, earthAlb) {
     moundMat.colorNode = mix(color(0x303438), color(0x555c60), mDust).mul(cShad);
   }
 
+  // At flight distance the light dust averaged out into white islands.
+  // Carry the courtyard's soot over the low ridges of the slag heaps.
+  const soot = smoothstep(340,710,length(cameraPosition.sub(positionWorld)));
+  moundMat.colorNode = moundMat.colorNode.mul(mix(vec3(1),vec3(.21,.173,.13),soot));
+
   // Dark weathered timber excavation trestle / quarry fence section (14m long, 2.2m tall)
   const fenceParts = [];
   addBoxBeam(fenceParts, 14.0, 0.24, 0.22, 0, 1.95, 0);
@@ -5101,7 +5119,7 @@ function mountainHeightAt(x, z) {
   const r = Math.hypot(x, z);
   // Drop mountain base mesh cleanly down to -28m inside the Ring Wall so all 8 excavated -20m 3D mine shafts open wide with ZERO flat lid blocking them!
   if (r <= 560) return -28.0;
-  if (r <= 590) return lerp(-28.0, -1.5, smooth((r - 560) / 30));
+  if (r <= 590) return lerp(-28, -1.5, smooth(Math.min(1,(r-560)/15)));
   const d = r - 590;
   const k = Math.min(1, d / 2100);
   const peak = ridged(x * 0.00058, z * 0.00058, 5);
@@ -5602,7 +5620,14 @@ export function pitWalls() { return isengardMountains(); }
 // Blend into the continent, preserving the upper river on the northeast ridge.
 function valleyHeight(x, z, apron) {
   const radius = Math.hypot(x, z);
-  const y = mountainHeightAt(x, z);
+  let y = mountainHeightAt(x, z);
+  // Break the high faces into oblique ribs and cut gullies along them.
+  // Fade out before meeting the continental mesh and around the dam.
+  if (y > 216 && z < -470) {
+    const weight = ramp(y,216,810) * (1-ramp(radius,2950,4320)) * ramp(-z,470,1020);
+    const fold = x+.21*z+58*noise2(x*.0021,z*.0018);
+    y += weight*(128*(ridged(fold*.0065,z*.0026,3)-.38)+22*noise2(fold*.018,z*.012));
+  }
   if (radius < 2280) return southPassHeight(x, z, y);
   // Follow the bends, including the banks. A radial blend alone pulls the
   // banks below the waterline where the river crosses the outer apron.
@@ -5657,6 +5682,14 @@ function prepareValleyBiomes(geometry) {
     sampleMiddleEarth(x, z, sample);
     sample.y = position.getY(i);
     sample.isWater = false; // Water follows the carved channel on its own mesh.
+    // The compressed continental sample and the detailed valley have
+    // different summit heights. Re-evaluate snow on the actual shoulders.
+    if (sample.y > 420 && z<0) {
+      const high = ramp(sample.y,420,880)*(1-ramp(Math.hypot(x,z),3100,4700));
+      const line = 870+156*noise2(x*.003,z*.004)+53*noise2(x*.017,z*.014);
+      sample.snow = lerp(sample.snow,ramp(sample.y,line-70,line+155),high);
+      sample.rock = Math.max(sample.rock,high);
+    }
     const ny = normal.getY(i);
     const slope = Math.hypot(normal.getX(i), normal.getZ(i)) / Math.max(.001, ny);
     shadeCanopy(canopy, i * 4, x, z, sample);
@@ -5668,7 +5701,7 @@ function prepareValleyBiomes(geometry) {
 }
 
 function isengardMountains(earthAlb, alpineAlb, clock, alpineNrm) {
-  const N = 224;
+  const N = 320;
   const reach = 5200;
   const apron = {};
   const geometry = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2);

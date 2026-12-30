@@ -3,5 +3,5 @@
 3:I[68209,["/lotr-middle-earth/_next/static/chunks/6a143ec2d5fd2501.js"],"default"]
 4:I[97367,["/lotr-middle-earth/_next/static/chunks/2f236954d6a65e12.js"],"OutletBoundary"]
 :HL["/lotr-middle-earth/_next/static/chunks/e79b1853deb4011d.css","style"]
-0:{"buildId":"DL6LLO4j7X4uOuwOpOw5C","rsc":["$","$1","c",{"children":[["$","$2",null,{"children":["$","$L3",null,{}]}],[["$","link","0",{"rel":"stylesheet","href":"/lotr-middle-earth/_next/static/chunks/e79b1853deb4011d.css","precedence":"next"}],["$","script","script-0",{"src":"/lotr-middle-earth/_next/static/chunks/6a143ec2d5fd2501.js","async":true}]],["$","$L4",null,{"children":["$","$2",null,{"name":"Next.MetadataOutlet","children":"$@5"}]}]]}],"loading":null,"isPartial":false}
+0:{"buildId":"U_vObfRHD5Y0VlfJyyovd","rsc":["$","$1","c",{"children":[["$","$2",null,{"children":["$","$L3",null,{}]}],[["$","link","0",{"rel":"stylesheet","href":"/lotr-middle-earth/_next/static/chunks/e79b1853deb4011d.css","precedence":"next"}],["$","script","script-0",{"src":"/lotr-middle-earth/_next/static/chunks/6a143ec2d5fd2501.js","async":true}]],["$","$L4",null,{"children":["$","$2",null,{"name":"Next.MetadataOutlet","children":"$@5"}]}]]}],"loading":null,"isPartial":false}
 5:null
