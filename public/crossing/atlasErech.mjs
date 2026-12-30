@@ -7,7 +7,7 @@ function fade(a,b,x) {
 }
 
 export function erech(ctx) {
-  const {point,quad,ground}=ctx;
+  const {point,quad,ground,tree}=ctx;
   const slope=33*PI/180, c=cos(slope), s=sin(slope);
   const vertex=(x,y,z,hue,light=1,rock=false)=>
     point(c*x+s*z,y,c*z-s*x,hue,light,rock);
@@ -49,7 +49,8 @@ export function erech(ctx) {
       const dark=1-fade(.016,.112,abs(bed-.57+.07*sin(4*x)));
       const pale=1-fade(.012,.097,abs(bed-.71+.055*sin(3*x)));
       const fleck=.072*sin(9*bed+sin(4*x))+.043*cos(22*bed+sin(7*z));
-      const shade=(.33+.52*exposed+.44*sin(a)+ripple)*(1+fleck-.45*dark+.25*pale);
+      const pits=sin(46*x+9*y)*sin(39*y-17*z)*cos(52*z+7*x);
+      const shade=(.37+.64*exposed+.5*sin(a)+ripple)*(1+fleck-.59*dark+.44*pale-.34*fade(.44,.95,pits));
       row.push(vertex(x,y,z,0x182632,shade,2));
     }
     if(previous) for(let i=0;i<sides;i++) {
@@ -88,6 +89,18 @@ export function erech(ctx) {
     previous=row;
   }
 
+  // Low, wind-bent copses flank the saddle, leaving a gap under the
+  // snow line. The approach itself stays open across the whole crown.
+  for (const [u,v,n] of [[-24,-26,11],[30,-29,13],[-44,-31,9],[15,-47,5]]) {
+    for (let i=0;i<n;i++) {
+      const a=i*2.4+u, r=12*sqrt((i+.5)/n);
+      const x=u+r*cos(a), z=v+r*sin(a);
+      const h=7.6+4.4*sin(i*2+u)+2.5*cos(i*.72);
+      const y=surface(x,z);
+      tree(c*x+s*z,c*z-s*x,max(4,h),[0x728044,0x566642,0x758758][i%3],max(0,y)-.18);
+    }
+  }
+
   // Wind-split shale in overlapping beds. Keep the same fracture running
   // from the foot to the upper lip of each rock.
   function shard(x,z,y,w,d,h,angle,tint) {
@@ -108,7 +121,10 @@ export function erech(ctx) {
       }
       last=ring;
     }
-    for(let i=1;i<7;i+=2) quad(last[0],last[i],last[i+1],last[i+2]);
+    // Close the tilted upper face with an uneven crown, so the grazing
+    // light catches its centre as well as the fractured rim.
+    const cap=vertex(x-w*.11,y+h*1.14,z,tint,1,true);
+    for(let i=0;i<8;i++) quad(last[i],last[(i+1)%8],cap,cap);
   }
   for(let i=0;i<43;i++) {
     const a=.56+5.19*rand(), r=5+rand()**2*26;

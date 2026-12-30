@@ -47,7 +47,8 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
       // Broad buttresses with shallow bedding planes. Spend more of
       // the relief in colour than in displacement on steep rock.
       const vein=sin(.22*u+v*.11+1.53*ridge)+.32*joint;
-      const rise=3.4*vein+12*ridge+1.41*facet;
+      const ledge=sin(.41*v+.051*u+ridge*.32);
+      const rise=3.4*vein+12*ridge+1.41*facet+2.7*ledge;
       let h=turf(u,v)*(1-side)+side*(base+8+5*ridge);
       h+=head*(86+rise+23*cos(.044*u)+7*sin(v*.082));
       if(v>32) {
@@ -57,9 +58,10 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
       const border=ease((156-max(abs(u),abs(v)))/40);
       const height=base-5+border*(max(base+3,h)-base+5);
       const cliff=max(ease(heel/16),side,ease((v-rim+2)/8)*ease((road-2.2)/4.6));
-      const scree=cliff+.145*joint>.38;
-      const seam=sin(height*.58+u*.14+.83*ridge)+.28*sin(height*1.2+u*.14);
-      const col=scree ? (seam>.86 ? 0x99998e : seam<-.63 ? 0x6d6c67 : schist)
+      const scree=cliff+.145*joint>.38 || height>42 || (v< -21 && base>32);
+      const seam=sin(height*.58+u*.14+.83*ridge)+.28*sin(height*1.2+u*.14)
+        +.88*sin(height*.21+u*.041+.34*vein);
+      const col=scree ? (seam>.86 ? 0x98978d : seam<-.63 ? 0x545554 : schist)
         : pick([0x8b864e,0x737644,0x7d7846,0x888252]);
       const light=.9+random()*.13+.071*facet+.085*joint+.09*ridge+(scree?.072*seam:0);
       const n=at(u,height,v,col,light,scree);
@@ -195,8 +197,8 @@ export function dunharrow({ground,point,quad,lathe,box,tree,vent,moving,register
     const v=36+random()*66, u=bend(v)+(random()-.5)*26;
     const d=roadDistance(u,v);
     if(d<2.9||d>6) continue;
-    const r=.16+.69*random()**3;
-    stone(u,v,.7*r,r);
+    const r=.14+.45*random()**3;
+    if (abs(floor(u,v+1)-floor(u,v-1))<.65) stone(u,v,.7*r,r);
   }
   for(let i=0;i<2250;i++) {
     const u=140*random()-70,v=57*random()-24;

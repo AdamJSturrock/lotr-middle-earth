@@ -12,7 +12,7 @@ function group(kind, clearing, entries) {
 group('shire', 150, { hobbiton:[.17,5,9,.014], bywater:[.145,5,-13,.009] });
 add('rhosgobel','rhosgobel',[.020,11,12,.00425],90);
 add('erech','erech',[.014,5,33,.0108],165);
-add('dunharrow','dunharrow',[.153,15,-142,.035],160);
+add('dunharrow','dunharrow',[.131,12,-143,.035],160);
 add('withywindle','bombadil',[.023,7,14,.0049],87);
 add('homestead','beorns-house',[.05,8,24,.0059],90);
 add('barrows','barrow-downs',[.041,2,11,.0046],175);

@@ -142,7 +142,7 @@ export function createTownMaterial(clock) {
       .add(texture(rock,bed.xy).g.mul(w.z));
     erosion = grain.div(.056).max(.01).sqrt().sub(1).mul(.75).add(plaster.mul(.51)).clamp(-.54,.48);
   }
-  const finish = mix(built, erosion, natural).mul(polished.mul(-.94).add(1));
+  const finish = mix(built, erosion, natural).mul(polished.mul(-.54).add(1));
   const patina = weather.mul(.87).add(finish).add(1).clamp(.34,1.57);
   // Deepen the baked contact gradient around plinths and timber footings.
   // Relative vertex shade works on the sloping streets as well as flat sites.
@@ -181,7 +181,7 @@ export function createTownMaterial(clock) {
   material.colorNode = mix(dye, vec3(.38,.21,.08).mul(light), windows);
   const rough = mix(plaster.mul(.26).add(.85).sub(roof.mul(.1)), .31,
     stream.max(windows)).clamp(.26,.97);
-  material.roughnessNode = mix(rough, plaster.mul(.12).add(.39), polished);
+  material.roughnessNode = mix(rough, plaster.mul(.19).add(.65), polished);
 
   // Height variations bend the lighting along the two screen tangents. Keep
   // this in view space so world scale and longitude cannot change the relief.
@@ -195,6 +195,6 @@ export function createTownMaterial(clock) {
   const turf = canopy.mul(smoothstep(.46, .82, face.y));
   const facing = groundNormal.dot(normalViewGeometry).lessThan(0).select(groundNormal.negate(), groundNormal);
   const baseNormal = mix(normalViewGeometry, facing, turf.max(natural.mul(.56)).max(polished));
-  material.normalNode = baseNormal.sub(slope.mul(strength).mul(polished.oneMinus())).normalize();
+  material.normalNode = baseNormal.sub(slope.mul(strength).mul(polished.mul(-.76).add(1))).normalize();
   return material;
 }
