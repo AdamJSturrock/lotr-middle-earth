@@ -33,7 +33,7 @@ function checkGeometry(geometry, id) {
 for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,sampleMiddleEarth]]) {
   const km = units === 1 ? 1 : 1000;
   test(label + ' district tour loads every camera, animates moving parts and evicts stale geometry', () => {
-    assert.equal(districts.size, 82);
+    assert.equal(districts.size, 85);
     assert.equal(sites.length, districts.size);
     assert.equal(new Set(sites.map(p => p.id)).size, districts.size);
 
@@ -89,6 +89,19 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
             assert.ok(Number.isFinite(floor(u,v)), 'approach has no walkable floor');
           }
         }
+        if (id === 'erech') {
+          assert.ok(town.geometry.attributes.natural.array.includes(2), 'polished surface missing');
+          for (let u=-60; u<=60; u+=10) {
+            assert.ok(Math.abs(terrain(x+u*km/1000,z,{}).y-town.position.y)<.00001*km);
+          }
+        }
+        if (id === 'dunharrow') {
+          const a = -135*Math.PI/180;
+          for (const [u,v] of [[0,32],[0,-12],[-55,4],[55,4],[0,4]]) {
+            const y = floor(u*Math.cos(a)+v*Math.sin(a),v*Math.cos(a)-u*Math.sin(a));
+            assert.ok(Number.isFinite(y) && y>30 && y<38, 'walker left the camp');
+          }
+        }
         const port = towns.harbour(id);
         if (id === 'grey-havens' || id === 'esgaroth') {
           assert.equal(port?.mesh, town);
@@ -98,7 +111,7 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
         assert.deepEqual(town.position.toArray(), [x,terrain(x,z,{}).y,z], id);
         const {geometry} = town;
         const position = geometry.attributes.position;
-        const moves = id === 'hobbiton' || id === 'esgaroth' || id === 'grey-havens';
+        const moves = id === 'dunharrow' || id === 'erech' || id === 'hobbiton' || id === 'esgaroth' || id === 'grey-havens';
         const before = moves ? position.array.slice() : null;
         towns.update(x,z,range,camera,1/30);
         assert.ok(town.visible && town.parent === scene, id);
@@ -153,7 +166,8 @@ for (const units of [1,WORLD_KM_TO_M]) {
     const wildlife = createWildlife(scene,units,(x,z,out) => Object.assign(out,{y:0}));
     const metre = units===1 ? .001 : 1;
     try {
-      for (const [id,name,count] of [['beorns-house','Bank swallows',3],['barrow-downs','Wheeling rooks',7]]) {
+      for (const [id,name,count] of [['beorns-house','Bank swallows',3],['barrow-downs','Wheeling rooks',7],
+          ['rhosgobel','Woodland blues',10],['bombadil','Woodland blues',10]]) {
         const site = sites.find(p => p.id===id);
         camera.position.set(site.x*units,9*metre,site.z*units+30*metre);
         const flock = scene.getObjectByName(name);

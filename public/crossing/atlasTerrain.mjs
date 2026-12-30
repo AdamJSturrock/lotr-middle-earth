@@ -77,6 +77,11 @@ export function sample(x, z, out, shore) {
     clearing = 1 - smooth(.063,lip+max(0,v)*.29,r);
     y += (.55 - y) * clearing + shoulder*scree;
   }
+  // The burial hill at Erech supplies its own crown and footpath.
+  if (abs(x-36)<.26 && abs(z-176)<.26 && out.water===-1) {
+    const r = hypot(x-36,z-176);
+    y += (.67-y)*(1-smooth(.065,.26,r));
+  }
   // Pastures climb north and west from the edge of the homestead.
   // Leave the orchard floor and the river untouched at both scales.
   if (abs(x-181)<3.6 && z< -583 && z> -586.8 && out.water===-1) {

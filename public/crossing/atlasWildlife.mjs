@@ -85,6 +85,42 @@ function bird(kind) {
   return batch(geometry, material, beats, ['Gliding raptors','Wheeling rooks','Bank swallows'][kind]);
 }
 
+// Each forewing and hindwing pivots at the thorax. The dark borders
+// remain part of the silhouette when a wing folds upright.
+function butterflies() {
+  const points = [], colors = [], indices = [], tint = new THREE.Color();
+  function vertex(x,y,z,color) {
+    tint.setHex(color).toArray(colors,colors.length);
+    return points.push(x,y,z)/3 - 1;
+  }
+  for (const side of [-1,1]) {
+    for (const outline of [
+      [[.03,.09],[.29,.24],[.47,.29],[.5,.2],[.45,.04],[.24,-.06],[.02,-.08]],
+      [[.03,0],[.32,-.04],[.38,-.17],[.24,-.31],[.11,-.28],[.02,-.16]],
+    ]) {
+      const cx = .19, cz = outline[0][1] ? .072 : -.14;
+      let last;
+      for (const [scale,color] of [[1,0x201c23],[.84,0x282436],[.78,0x74b5d9],[.26,0x346499],[0,0x272238]]) {
+        const row = outline.map(([x,z])=>vertex(side*(cx+(x-cx)*scale),0,cz+(z-cz)*scale,color));
+        if (last) for (let i=0;i<row.length;i++) {
+          const j = (i+1)%row.length;
+          indices.push(last[i],last[j],row[i],row[i],row[j],last[j]);
+        }
+        last=row;
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points,3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors,3));
+  geometry.setIndex(indices);
+  const material = new THREE.MeshBasicNodeMaterial({ vertexColors:true, side:THREE.DoubleSide });
+  const flap = new THREE.InstancedBufferAttribute(new Float32Array(16),1);
+  const a = instancedBufferAttribute(flap), x = positionLocal.x;
+  material.positionNode = vec3(x.mul(a.cos()),x.abs().mul(a.sin()),positionLocal.z);
+  return batch(geometry, material, flap, 'Woodland blues');
+}
+
 function air(mist) {
   const alpha = new THREE.InstancedBufferAttribute(new Float32Array(192), 1);
   const material = new THREE.MeshBasicNodeMaterial({ transparent:true, depthWrite:false,
@@ -109,7 +145,7 @@ function batch(geometry, material, data, name) {
 export function createWildlife(scene, units = 1, terrain, townFloor = () => -Infinity) {
   const metre = units === 1 ? .001 : 1;
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-  const batches = [bird(0), bird(1), bird(2), air(true), air(false)];
+  const batches = [bird(0), bird(1), bird(2), air(true), air(false), butterflies()];
   const root = new THREE.Group();
   root.name = 'Wildlife';
   root.scale.setScalar(metre);
@@ -117,6 +153,8 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
   scene.add(root);
   // Keep these flights local to the landforms, independent of how the
   // continental terrain grid falls across a settlement at either scale.
+  const glades = extraPlaces.filter(p=>p.id==='rhosgobel'||p.id==='bombadil')
+    .map(p=>({x:p.x*units/metre,z:p.z*units/metre,wood:p.id==='rhosgobel'}));
   const downs = extraPlaces.find(p => p.id === 'barrow-downs');
   const hall = extraPlaces.find(p => p.id === 'beorns-house');
   const rooks = {kind:1, x:downs.x*units/metre-12, z:downs.z*units/metre-65,
@@ -238,6 +276,35 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     }
   }
 
+  function glade(camera, site) {
+    const distance = hypot(eye.x-site.x, eye.z-site.z);
+    if (distance>54) return;
+    const {mesh,data} = batches[5];
+    if (site.wood) {
+      // A shallow, moving layer behind the canopy separates the dark
+      // trunks without placing fog between the doorstep and the camera.
+      for (let k=0;k<6;k++) {
+        const phase = k*3.7 + time*.083;
+        const x=site.x+8*k-21+sin(phase)*4, z=site.z-14-7*sin(phase*.57);
+        drift(camera,x,ground(x,z)+2.8,z,27,7,.23*smooth((54-distance)/17),3);
+      }
+    }
+    // Feed in loose pairs near the flower beds, keeping the path clear.
+    for (let k=0;k<10;k++) {
+      const a = time*(.71+.16*sin(k))+4.17*k, b = time*1.81+k*3.71;
+      const x = site.x + (k%2 ? 1 : -1)*(3.4+1.72*sin(k*5.9))+1.1*cos(a)+.26*sin(b);
+      const z = site.z + 7.9+1.8*cos(k*4.1)+.72*sin(a)+.23*cos(b);
+      const y = ground(x,z) + 1.24+.56*sin(b*.84)+.17*sin(2*b);
+      const d = hypot(eye.x-x,eye.z-z,eye.y-y);
+      if (d > 35) continue;
+      rotation.set(.25*cos(b),atan2(-sin(a),cos(a)),.45*sin(a+b));
+      const span = (.09+.015*sin(k*7))*smooth((35-d)/14);
+      const slot = mesh.count++;
+      mesh.setMatrixAt(slot,matrix.makeRotationFromEuler(rotation).scale(size.setScalar(span)).setPosition(x-ox,y,z-oz));
+      data.setX(slot,.4+.89*sin(time*tau*(6.4+.9*cos(k))+k)*smooth(.88+sin(a*3)));
+    }
+  }
+
   function meadow(camera) {
     if (hypot(eye.x-swallows.x,eye.z-swallows.z)<185) {
       swallows.y = ground(swallows.x,swallows.z)+4.7;
@@ -282,6 +349,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
       }
     }
     meadow(camera);
+    for (const site of glades) glade(camera,site);
     if (altitude < 52) pollen(camera);
     for (const {mesh,data} of batches) {
       mesh.visible = mesh.count>0;
