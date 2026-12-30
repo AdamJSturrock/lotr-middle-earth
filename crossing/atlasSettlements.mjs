@@ -8,6 +8,9 @@ import { dwarven } from './atlasDwarven.mjs';
 import { gondor } from './atlasGondor.mjs';
 import { haven } from './atlasHavens.mjs';
 import { stronghold } from './atlasStrongholds.mjs';
+import { rhosgobel } from './atlasRhosgobel.mjs';
+import { erech } from './atlasErech.mjs';
+import { dunharrow } from './atlasDunharrow.mjs';
 import { withywindle } from './atlasWithywindle.mjs';
 import { homestead } from './atlasHomestead.mjs';
 import { barrows } from './atlasBarrows.mjs';
@@ -81,7 +84,7 @@ function miniature(site, build, material, units, terrain) {
   const ground = (x, z) => (terrain(cx + x * metre, cz + z * metre, surface).y - base) / metre;
   const natural = [];
   const point = (x, y, z, color, light = 1, rock = false) => {
-    natural.push(rock ? 1 : 0);
+    natural.push(rock === 2 ? 2 : rock ? 1 : 0);
     tint.setHex(color).multiplyScalar(light).toArray(colors, colors.length);
     return vertices.push(x / 1000, y / 1000, z / 1000) / 3 - 1;
   };
@@ -157,7 +160,21 @@ function miniature(site, build, material, units, terrain) {
     pos.clearUpdateRanges();
     for (const {type,x,y,z,start,rest} of motion) {
       const boat = type === 'boat', phase = t*1.47 + x*144 + z*41;
-      const angle = boat ? .016*sin(phase) : t*(type==='wheel' ? -.31 : .64);
+      // Wind travels down the fabric from the fixed edge. Separate
+      // wavelengths for the ripple along the hem and the larger billow.
+      if (type === 'banner') {
+        for (let i=0;i<rest.length;i+=3) {
+          const reach = Math.abs(rest[i]-x)*1000, drop = (y-rest[i+1])*1000;
+          const wave = t*4.7 - reach*3.1 + z*117 + drop*.5;
+          const wind = Math.min(1,reach)*.00017;
+          pos.array[start+i+2] = rest[i+2] + wind*(sin(wave)+.29*sin(wave*2.3-drop));
+          pos.array[start+i+1] = rest[i+1] + wind*.32*cos(wave);
+        }
+        pos.addUpdateRange(start,rest.length);
+        continue;
+      }
+      const angle = type === 'grass' ? .11*sin(t*1.97+x*135+z*81)
+        : boat ? .016*sin(phase) : t*(type==='wheel' ? -.31 : .64);
       const c = cos(angle), s = sin(angle), swell = boat ? .00013*sin(phase*.85) : 0;
       for (let i=0;i<rest.length;i+=3) {
         const dx=rest[i]-x, dy=rest[i+1]-y;
@@ -173,7 +190,7 @@ function miniature(site, build, material, units, terrain) {
   return {id:site.id, mesh, trees, floorAt, vents, animate, waterline};
 }
 
-const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet, homestead, barrows, withywindle };
+const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet, homestead, barrows, withywindle, rhosgobel, erech, dunharrow };
 
 export function createSettlements(scene, units = 1, terrain = sample, grown) {
   const loaded = new Map();

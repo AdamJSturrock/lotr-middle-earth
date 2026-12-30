@@ -323,7 +323,13 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       key: new THREE.Color(key), ambient, strength, elevation, cloud };
     for (const id of ids) moods.set(id, profile);
   }
+  const closeHaze = new Map([
+    ['barrow-downs',4.2], ['erech',3.2], ['moria',5.1], ['rhosgobel',5.1],
+  ]);
   light(['moria'], 0x35445c,0x09121e,0xb8daff,1.21,3.8,4.9,.035);
+  light(['rhosgobel'], 0xb7b89a,0x455861,0xffd691,1.2,3.8,2.25,.13);
+  light(['erech'], 0xb0bcc2,0x344659,0xffddab,.89,3.6,1.45,.105);
+  light(['dunharrow'], 0xd7ccba,0x465e75,0xffd599,1.08,4.02,2.72,.22);
   light(['bombadil'], 0xd3bca0,0x435779,0xffcf92,1.17,3.87,2.14,.18);
   light(['beorns-house'], 0xf4deae,0x597b97,0xffd394,1.07,4.25,1.94,.2);
   light(['barrow-downs'], 0xa2b5b5,0x243843,0xffe0b0,.84,3.5,1.27,.1);
@@ -429,7 +435,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       const district = districts.get(active);
       if (active === 'weathertop') fog.density *= 1 - close * .5;
       if (active === 'isengard') fog.density *= 1 - close * .38;
-      if (district) fog.density *= 1 + close * (active === 'barrow-downs' ? 4.2 : active === 'moria' ? 5.1 : .68);
+      if (district) fog.density *= 1 + close * (closeHaze.get(active) ?? .68);
       const mood = moods.get(active) ?? moods.get(district?.kind);
       cloudLight.value = lerp(.32, mood?.cloud ?? .32, close);
       if (mood) {
@@ -445,7 +451,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
       sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
-      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' || active === 'bombadil' ? 32 : -54)) * Math.PI / 180;
+      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' || active === 'bombadil' || active === 'rhosgobel' ? 32 : -54)) * Math.PI / 180;
       const local = district || mood ? close : 0;
       sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
         lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),

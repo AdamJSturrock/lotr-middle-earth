@@ -552,6 +552,13 @@ export function sampleMiddleEarth(wx, wz, out = {}) {
     h = lerp(min(h,1764), h, smooth(135,213,r));
   }
 
+  // After horizontal compression the eastern shoulder rises nearly
+  // a metre per metre. Blend beyond the hill plus a terrain cell.
+  if (abs(ax-36)<1.4 && abs(az-176)<1.4 && !isWater) {
+    const r = hypot(ax-36,az-176) * WORLD_KM_TO_M;
+    h = lerp(244, h, smooth(90,292,r));
+  }
+
   // Reconcile water state after all sculpting.
   if (isWater && h >= waterY) {
     isWater = false;
