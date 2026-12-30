@@ -74,3 +74,26 @@ test('each distant fir on the valley slopes is anchored at its own ground height
     woods.dispose();
   }
 });
+
+test('the flight workshops yield to wider musters without blocking the roads', async () => {
+  const { createWorks } = await import('../../public/crossing/isengardWorks.mjs');
+  const works = createWorks();
+  try {
+    for (const [filmCompact, fullCircle, batches] of [[true,false,2],[false,false,1],[false,true,0]]) {
+      works.setLayout({filmCompact,fullCircle});
+      assert.equal(works.children.filter(mesh=>mesh.visible).length,batches);
+    }
+    for (const mesh of works.children) {
+      const {position,heat} = mesh.geometry.attributes;
+      assert.equal(position.count,heat.count);
+      assert.ok(heat.array.some(h=>h>0));
+      for (let i=0;i<position.count;i++) {
+        const x=position.getX(i), z=position.getZ(i);
+        assert.ok(Math.hypot(x,z)<500);
+        assert.ok(z<0 || Math.abs(x)>150);
+      }
+    }
+  } finally {
+    releaseTree(works);
+  }
+});

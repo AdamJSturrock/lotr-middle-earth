@@ -324,6 +324,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     for (const id of ids) moods.set(id, profile);
   }
   light(['moria'], 0x35445c,0x09121e,0xb8daff,1.21,3.8,4.9,.035);
+  light(['bombadil'], 0xd3bca0,0x435779,0xffcf92,1.17,3.87,2.14,.18);
   light(['beorns-house'], 0xf4deae,0x597b97,0xffd394,1.07,4.25,1.94,.2);
   light(['barrow-downs'], 0xa2b5b5,0x243843,0xffe0b0,.84,3.5,1.27,.1);
   light(['doors-of-durin'], 0x67819a,0x102341,0xbedfff,.91,2.36,2.3,.068);
@@ -444,7 +445,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
       sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
-      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' ? 32 : -54)) * Math.PI / 180;
+      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' || active === 'bombadil' ? 32 : -54)) * Math.PI / 180;
       const local = district || mood ? close : 0;
       sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
         lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),

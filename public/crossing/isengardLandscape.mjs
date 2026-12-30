@@ -897,13 +897,11 @@ function buildAlpineWaterMaterial({
   cShad,
   isRiver = false,
 }) {
-  const mat = new THREE.MeshStandardNodeMaterial({
-    roughness: isRiver ? 0.22 : 0.18,
-    metalness: 0.04,
-    transparent: true,
-    depthWrite: !isRiver,
-    side: THREE.FrontSide,
-  });
+  // The channel already evaluates reflected sky and sun below. Applying
+  // the scene's specular lobe again bleaches it at grazing flight angles.
+  const mat = isRiver
+    ? new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false })
+    : new THREE.MeshStandardNodeMaterial({ roughness: .18, metalness: .04, transparent: true });
 
   // Per-vertex water metadata: aWaterMeta = vec2(depthMeters, foamOrRapidsWeight)
   const wMeta = attribute('aWaterMeta', 'vec2');
@@ -999,8 +997,7 @@ function buildAlpineWaterMaterial({
   const surfaceN = isRiver ? vec3(0, 1, 0) : normalWorldGeometry;
   const waterWorldN = normalize(surfaceN.add(vec3(dHdx.negate(), 0, dHdz.negate())));
 
-  // Inject perturbed view-space water normals into MeshStandardNodeMaterial lighting!
-  mat.normalNode = transformNormalByViewMatrix(waterWorldN, cameraViewMatrix);
+  if (!isRiver) mat.normalNode = transformNormalByViewMatrix(waterWorldN, cameraViewMatrix);
 
   // Physical Beer-Lambert depth absorption:
   // Reservoir: deep cold glacial abyss (#06131a) -> mid-fjord slate-teal (#0c212b) -> rocky mountain coves (#14262c)
@@ -1013,7 +1010,7 @@ function buildAlpineWaterMaterial({
   const absG = exp(depth.negate().mul(isRiver ? 0.40 : 0.15));
   const absB = exp(depth.negate().mul(isRiver ? 0.30 : 0.11));
   const beerT = vec3(absR, absG, absB);
-  const deepMix = mix(deepGlacialCol, midAlpineCol, smoothstep(float(16.0), float(2.2), depth));
+  const deepMix = mix(deepGlacialCol, midAlpineCol, smoothstep(2.2, 16, depth).oneMinus());
   // Subtle trough-darkening / crest-catching modulation so wave relief reads clearly even in diffuse overcast light
   const waveShade = mix(float(1), mix(float(0.74), float(1.30), clamp(hC.mul(0.50).add(0.5), float(0.0), float(1.0))), waveDetail);
   let waterBody = mix(deepMix, shallowBedCol, beerT.mul(0.70)).mul(waveShade);
@@ -1071,15 +1068,15 @@ function buildAlpineWaterMaterial({
     const bankCoord = bankDist.add(bankJitter);
 
     // Damp dark muddy/shingle bank-contact fringe right where shallow water meets the incised terrain slopes
-    const shallowZone = smoothstep(float(2.4), float(0.05), depth);
-    bankMask = clamp(smoothstep(float(0.68), float(0.08), depth).add(smoothstep(float(0.84), float(0.95), bankCoord)), float(0.0), float(1.0));
+    const shallowZone = smoothstep(.05, 2.4, depth).oneMinus();
+    bankMask = max(shallowZone, smoothstep(.59, .89, bankCoord));
 
     // Crisp animated bank-contact lapping foam lines (edgeFoam) hugging BOTH incised earthen/rocky riverbanks
     const depthLap = sin(depth.mul(4.8).sub(timeU.mul(3.1)).add(foamNoise.mul(3.8))).mul(0.5).add(0.5);
     const bankLap = sin(bankCoord.mul(30.0).sub(timeU.mul(2.7)).add(foamNoise.mul(3.2))).mul(0.5).add(0.5);
     const contactZone = max(
       shallowZone.mul(smoothstep(float(0.02), float(0.45), depth)),
-      smoothstep(float(0.88), float(0.75), bankCoord).mul(smoothstep(float(0.58), float(0.74), bankCoord)),
+      smoothstep(.75, .88, bankCoord).oneMinus().mul(smoothstep(.58, .74, bankCoord)),
     );
     const edgeFoam = contactZone
       .mul(smoothstep(float(0.30), float(0.76), depthLap.mul(0.55).add(bankLap.mul(0.45)).mul(foamNoise.add(0.30))))
@@ -1133,16 +1130,10 @@ function buildAlpineWaterMaterial({
       .mul(0.22);
 
     foamMask = clamp(edgeFoam.add(rapidFoam).add(plungeTailFroth).add(currentLine), float(0.0), float(0.95));
-    // Keep solid water alpha right through the incised shoreline (Z-buffer clips cleanly against sloped terrain banks!)
-    // and feather only the buried outermost tuck rim (bankCoord 0.92..1.0)
-    const outerTuckFade = smoothstep(float(1.0), float(0.91), bankCoord);
-    edgeAlpha = clamp(
-      smoothstep(float(0.0), float(0.18), depth).mul(0.97)
-        .add(foamMask.mul(0.35))
-        .add(float(0.88).mul(shallowZone)),
-      float(0.0),
-      float(0.99),
-    ).mul(outerTuckFade);
+    // Fade into the shingle over the last metre of water depth. Foam
+    // survives farther up the bank than the darker body of the current.
+    edgeAlpha = smoothstep(.03, 1.18, depth).mul(.84).add(.15)
+      .add(foamMask.mul(.37)).min(.99).mul(smoothstep(.81, .98, bankCoord).oneMinus());
   } else {
     // Lapping alpine shoreline foam along BOTH rocky mountain flanks + curved dam masonry face + wind-driven crest foam
     const shoreZone = smoothstep(.08, 5.2, depth).oneMinus();
@@ -1185,12 +1176,22 @@ function buildAlpineWaterMaterial({
     const dampBankCol = mix(color(0x0d1416), color(0x1c2420), bankNoise)
       .mul(mix(float(1.0), float(0.34), nightU))
       .mul(mix(float(0.74), float(1.0), cShad));
-    finalCol = mix(finalCol, dampBankCol, bankMask.mul(float(1.0).sub(foamMask.mul(0.65))));
+    // Long, bent streaks still resolve when each pixel spans metres.
+    // Broader pools alternate with bright shoals below the cascade.
+    const bend = sin(wUv.y.mul(.31)).mul(.54);
+    const drift = mx_noise_float(vec3(wUv.x.mul(5).add(bend), wUv.y.mul(.48).sub(timeU.mul(.056)), 4.7));
+    const streak = smoothstep(-.44, .57, drift);
+    const open = smoothstep(0, 3, depth);
+    const current = mix(color(0x163739), color(0x668d96), streak)
+      .mul(cShad).mul(mix(1, .24, nightU));
+    const farWater = mix(litWater, current, open.mul(.56))
+      .add(foamCol.mul(edgeOrRapids).mul(streak).mul(.42));
+    finalCol = mix(farWater, finalCol, waveDetail);
+    finalCol = mix(finalCol, dampBankCol, bankMask.mul(float(1.0).sub(foamMask.mul(.72))));
   }
 
   mat.colorNode = vec4(finalCol, edgeAlpha);
-  const waterRough = mix(float(.59), mix(float(isRiver ? 0.22 : 0.18), float(0.66), foamMask), waveDetail);
-  mat.roughnessNode = isRiver ? mix(waterRough, float(0.46), bankMask) : waterRough;
+  if (!isRiver) mat.roughnessNode = mix(float(.59), mix(float(.18), float(.66), foamMask), waveDetail);
   return mat;
 }
 
@@ -2299,6 +2300,35 @@ export function buildIsengardDamAndWater({
       vPos.set(bx, slot.y - sc * 0.22, bz);
       vSc.set(sc * (0.85 + randB() * 0.45), sc * (0.65 + randB() * 0.4), sc * (0.85 + randB() * 0.45));
       bMats.push(mTmp.clone().compose(vPos, qTmp, vSc));
+    }
+  }
+  // Low bars of fractured basalt accumulate on the inside of bends.
+  // Use the same instance batch as the rapids. Their submerged feet
+  // merge with the bed while dry facets interrupt the long foam line.
+  for (const slot of boulderSlots) {
+    if (slot.y > 0 || slot.z > 1670) continue;
+    for (const side of [-1, 1]) {
+      const weight = noise2(slot.z * .009, side * 2.31);
+      if (weight < -.32) continue;
+      const count = Math.floor(3 + (weight + .3) * 8);
+      for (let i = 0; i < count; i++) {
+        const along = (randB() - .5) * 38;
+        const across = side * (slot.halfW - 4 + randB() * 9 - weight * 7);
+        const bx = slot.x + across * slot.rx + along * slot.rz;
+        const bz = slot.z + across * slot.rz - along * slot.rx;
+        const scale = .58 + randB() ** 2 * (3.6 + weight * 2);
+        const bed = sampleRawTerrain(bx, bz);
+        if (bed > slot.y + 5 || Math.hypot(bx, bz) < 608) continue;
+        // The land sampler clamps underwater heights to zero. Continue
+        // the incised bed below that level so every bar reaches the bottom.
+        const widen = 8 * ramp(bz, 1300, 2600);
+        const depth = Math.max(0, 4.8 - 10 * ramp(Math.abs(across), 24 + widen, 58 + widen));
+        const perch = bed > 0 ? bed : slot.y;
+        vPos.set(bx, perch - .18 * scale - .5 * depth, bz);
+        vSc.set(scale * (.66 + randB() * .36), scale * (.44 + .46 * randB()) + depth, scale * 1.42);
+        eTmp.set((randB() - .5) * .29, Math.atan2(slot.rz, -slot.rx) + randB() - .5, randB() * .36);
+        bMats.push(mTmp.clone().compose(vPos, qTmp.setFromEuler(eTmp), vSc));
+      }
     }
   }
   const boulderInst = new THREE.InstancedMesh(boulderGeo, boulderMat, Math.max(1, bMats.length));

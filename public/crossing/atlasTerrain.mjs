@@ -77,6 +77,15 @@ export function sample(x, z, out, shore) {
     clearing = 1 - smooth(.063,lip+max(0,v)*.29,r);
     y += (.55 - y) * clearing + shoulder*scree;
   }
+  // Pastures climb north and west from the edge of the homestead.
+  // Leave the orchard floor and the river untouched at both scales.
+  if (abs(x-181)<3.6 && z< -583 && z> -586.8 && out.water===-1) {
+    const u=x-181, v=-583-z;
+    const weight=smooth(.085,.45,v)*(1-smooth(2.2,3.8,v))*(1-smooth(2.1,3.6,abs(u)));
+    const near=.021+.012*noise(u*4,v*3)+.006*noise(u*12,v*7);
+    const far=.132+.072*noise(u*1.67,v*2.2)+.025*noise(u*5,v*6);
+    y+=weight*max(0, near+smooth(.62,1.83,v+.19*sin(u*3.1))*far);
+  }
   // Beyond the watch the Weather Hills continue northward in staggered
   // ridges. Leave the ruined summit isolated above the southern saddle.
   if (z < -551.25 && z > -558 && abs(x+368)<4 && out.water===-1) {

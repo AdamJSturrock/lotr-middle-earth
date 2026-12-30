@@ -456,8 +456,13 @@ function createContinentTerrainMaterial({
   // The column, terrain and route camera use one road. Wear fades
   // through the verge and the trace is only lit while following it.
   const route = roadCoverage(mat, positionWorld.xz);
-  const worn = smoothstep(.25, .56, route.add(grain.mul(.08))).mul(landW);
-  const soil = vec3(1.31, .83, .58).mul(earthMod.x.add(.32)).mul(grain.mul(.15).add(1));
+  const approach = smoothstep(1350,2450,positionWorld.z).oneMinus();
+  const verge = route.add(grain.mul(.08)).add(broad.mul(.047).mul(approach));
+  const worn = smoothstep(.25,.56,verge.sub(approach.mul(.19))).mul(landW);
+  const ruts = smoothstep(.028,.09,abs(route.sub(.83))).oneMinus()
+    .mul(approach).mul(smoothstep(3,10,footprint).oneMinus());
+  const dust = mix(vec3(1.31,.83,.58), vec3(1.58,1.37,1.09), approach);
+  const soil = dust.mul(earthMod.x.add(.32)).mul(grain.mul(.15).add(1)).mul(ruts.mul(-.32).add(1));
   // Broken crown shadows and clustered treetops continue beyond the last
   // live stem. Filter each scale independently as the footprint grows.
   const wood = attribute('aCanopy', 'vec4'), cover = wood.w.mul(steepRock.oneMinus()).mul(landW);

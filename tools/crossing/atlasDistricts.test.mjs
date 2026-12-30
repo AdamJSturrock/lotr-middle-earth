@@ -33,7 +33,7 @@ function checkGeometry(geometry, id) {
 for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,sampleMiddleEarth]]) {
   const km = units === 1 ? 1 : 1000;
   test(label + ' district tour loads every camera, animates moving parts and evicts stale geometry', () => {
-    assert.equal(districts.size, 81);
+    assert.equal(districts.size, 82);
     assert.equal(sites.length, districts.size);
     assert.equal(new Set(sites.map(p => p.id)).size, districts.size);
 
