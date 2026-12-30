@@ -161,7 +161,7 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
 
   hall(0,-8,16,24,5.4,6.86,true);
   hall(21,-9,8,13,3.44,3.73,false);
-  hall(-22,1,7.6,12,3.19,3.4,false);
+  hall(-24,1,7.6,12,3.19,3.4,false);
 
   const lane=z=>3.17*sin((z-10)*.132)*min(1,max(0,(z-10)*.19));
   let prev;
@@ -180,7 +180,7 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
     let prior;
     for(let i=0;i<=46;i++) {
       const t=i/46;
-      const x=k<0 ? 1-23*t : 1+20*sin(t*PI*.5);
+      const x=k<0 ? 1-25*t : 1+20*sin(t*PI*.5);
       const z=k<0 ? 7.21+7.4*max(0,1-5*t)**1.52 : 14-8*sin(t*2.74)-13*t**5;
       const a=k<0 ? 0 : min(1,t**5)*1.56;
       const row=[-1,-.6,.56,1].map(j=>{
@@ -249,6 +249,22 @@ export function homestead({box,lathe,ground,tree,vent,point,quad,registerFloor},
     }
   }
 
+  // Small stands and low, broken hedges mark the grazing plots on the
+  // far side of the orchard. These follow each renderer's own hillside.
+  for (let i=0;i<4;i++) {
+    const start=-237+84*i, end=start+97;
+    for (let x=start;x<end;x+=3.3) {
+      const z=-124-37*i+27*sin(.021*x+2.3*i)+6*sin(x*.063);
+      if (cos(.174*x+2*i)>.77) continue;
+      const h=2.2+.74*sin(1.74*x)+.49*cos(x*.76);
+      const shade=greenShade(i,x);
+      lathe(x,z,ground(x,z)-1.4,3.4,2.6,[[0,.88,.49],[h,.93,.76],[h+1.2,.52,1],[h+1.5,.18]],shade,7);
+      if (sin(2.83*x)>.945) tree(x,z-4,9+4*cos(3*x),shade);
+    }
+  }
+  function greenShade(i,x) {
+    return [0x48542a,0x576330,0x3c5028,0x546333][(i+Math.floor(abs(x)*3))%4];
+  }
   // Pasture, a small orchard and a windbreak. Leave the eyeline from
   // the southern path open, with taller trees behind the farm.
   for(let i=0;i<64;i++) {

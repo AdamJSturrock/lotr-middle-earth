@@ -4760,6 +4760,11 @@ function isengardRearCourtyardProps(clock, timberAlb, timberNrm, earthAlb) {
     moundMat.colorNode = mix(color(0x303438), color(0x555c60), mDust).mul(cShad);
   }
 
+  // At flight distance the light dust averaged out into white islands.
+  // Carry the courtyard's soot over the low ridges of the slag heaps.
+  const soot = smoothstep(340,710,length(cameraPosition.sub(positionWorld)));
+  moundMat.colorNode = moundMat.colorNode.mul(mix(vec3(1),vec3(.21,.173,.13),soot));
+
   // Dark weathered timber excavation trestle / quarry fence section (14m long, 2.2m tall)
   const fenceParts = [];
   addBoxBeam(fenceParts, 14.0, 0.24, 0.22, 0, 1.95, 0);

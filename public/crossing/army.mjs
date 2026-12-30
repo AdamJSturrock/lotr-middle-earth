@@ -2198,7 +2198,9 @@ export async function mount(canvas, settings, report, signal, fail) {
     }
     // The dot is the area-weighted average of the same linear atlas samples.
     const dotBase = plan
-      ? tone.xyz.mul(musterPictureGain)
+      // Aerial formations keep the tonal variation of individual helmets
+      // even after mip filtering has reduced each figure to a single texel.
+      ? tone.xyz.mul(musterPictureGain).mul(mix(float(1), hash(dotId.add(uint(73))).mul(1.28).add(.5), plan.freeMode))
       : tone.xyz.mul(bakeScale).mul(hash(dotId.add(uint(31))).mul(0.24).add(0.88));
     const dotCol = plan
       ? dotBase

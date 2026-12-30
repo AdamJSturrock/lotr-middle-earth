@@ -113,7 +113,21 @@ export function withywindle(kit,id) {
   }
 
   // Main hall, deep western bay and a sunlit attic casement.
-  box(0,-2,-2,13.2,8.4,floor+1.14,0x807363);
+  // Tie the sill into a continuous footing. Box heights are relative
+  // to the underside, including the part buried in the bank.
+  const bottom=-2, sill=floor+.73;
+  box(0,-2,bottom,13.2,8.4,sill-bottom,0x807363);
+  for(let j=0;j<6;j++) {
+    const y=sill-.269*(j+1);
+    for(let i=0;i<14;i++) {
+      const x=-1.35+i*.573+(j%2)*.28;
+      box(x,2.19+.014*cos(i+j),y,.559,.181,.254,stone[(i*7+j*3)%5]);
+    }
+    for(const k of sides) for(let i=0;i<14;i++) {
+      const z=1.79-i*.576+(j%2)*.22;
+      box(k*6.59,z,y,.154,.568,.257,stone[(i*3+j*4)%5]);
+    }
+  }
   box(0,-2,floor+.65,13,8.2,2.52,plaster);
   for(const y of [floor+.73,floor+2.84]) box(0,-2,y,13.33,8.38,.18,oak);
   for(const x of [-6.44,-1.04,2.73,6.44]) box(x,2.14,floor+.44,.23,.25,2.62,oak);
@@ -161,13 +175,34 @@ export function withywindle(kit,id) {
   box(door,2.29,floor,1.97,.41,2.63,oak);
   for(let j=-4;j<=4;j++) box(door+.173*j,2.52,floor,.168,.11,2.45,blue);
   for(const h of [.47,1.96]) box(door-.41,2.61,floor+h,.76,.09,.083,iron);
-  box(door+.56,2.64,floor+1.23,.16,.19,.16,0xe4b44d);
+  // Leaded wicket with a diamond of lamplight behind the blue boards.
+  for(const k of sides) {
+    box(door+.78*k,2.61,floor,.085,.11,2.49,0x577884);
+    for(const y of [.28,2.19]) box(door+.49*k,2.61,floor+y,.48,.09,.084,0x577884);
+    for(const h of [.47,1.96]) box(door-.42+k*.23,2.666,floor+h,.052,.03,.052,0xb29057);
+  }
+  const cy=floor+1.61, r=.356;
+  quad(point(door,cy-r,2.61,lamp),point(door+r,cy,2.61,lamp),
+       point(door,cy+r,2.61,lamp),point(door-r,cy,2.61,lamp));
+  for(const k of sides) for(const l of sides)
+    brace(door+k*r,cy,2.63,door,cy+l*r,.039,timber);
+  box(door,2.646,cy-r,.03,.036,r*2,iron);
+  box(door,2.646,cy-.015,r*2,.036,.03,iron);
+  box(door+.56,2.64,floor+1.13,.16,.19,.16,0xe4b44d);
   box(door,3.61,1.26,3.45,2.86,1.24,0x928377);
   for(let j=0;j<4;j++) box(door,5.24+j*.384,1.45,3.26+.12*j,.4,.91-j*.153,pick(stone));
   for(const k of sides) {
     const x=door+1.47*k;
     box(x,4.52,floor,.22,.22,2.88,oak);
     brace(x,4.51,4.52,x-.63*k,5.19,.094);
+    // Warmth fades up the post, away from the lantern bracket.
+    let last;
+    for(const [y,t] of [[floor,.33],[3.65,.61],[4.2,1.72],[4.54,2.13],[4.93,1.51],[5.38,.42]]) {
+      const row=[[-1,1],[1,1],[1,-1],[-1,-1]].map(([i,j])=>
+        point(x+i*.116,y,4.52+j*.116,0xb56a35,t));
+      if(last) for(let i=0;i<4;i++) quad(last[i],last[(i+1)%4],row[(i+1)%4],row[i]);
+      last=row;
+    }
     box(x,4.79,4.3,.38,.37,.61,lamp);
     for(const h of [4.25,4.91]) box(x,4.79,h,.47,.46,.086,iron);
     for(const side of sides) box(x+.187*side,4.98,4.29,.045,.048,.63,iron);
@@ -175,6 +210,36 @@ export function withywindle(kit,id) {
   }
   box(door,4.5,5.17,3.4,.28,.23,timber);
   roof(door,3.45,5.24,3.86,2.05,1.7,true);
+
+  // Split hazel spars follow the sagging reed ridge. Their crossings
+  // secure the weathered cap well above the foot of the chimney.
+  const cap=x=>9.254-.28*cos(PI*x/14.6);
+  for(let i=0;i<42;i++) {
+    const x=-7.12+i*.345;
+    if(abs(x-3.27)<.84) continue;
+    for(const k of sides) {
+      const z=-2+.48*k;
+      brace(x-.187,cap(x-.187),z,x+.187,cap(x+.187),.039,timber);
+      box(x,z+.022*k,cap(x)-.095,.064,.057,.171,oak);
+    }
+    box(x,-2,cap(x)-.012,.061,1.02,.064,timber,.125*sin(i));
+  }
+
+  // Seasoned logs and a low oak bench under the kitchen casement.
+  const h=1.945;
+  for(let i=0;i<5;i++) for(let j=0;j<8-i;j++) {
+    const x=5.04+.205*(j+i*.5), y=h+.103+.176*i, z=3.23+.081*sin(i*12+j*31);
+    box(x,(z+2.24)*.5,y-.103,.199,z-2.24,.204,oak);
+    box(x,z,y-.081,.161,.047,.162,stone[(j+2*i)%5]);
+    box(x,z+.028,y-.041,.082,.018,.082,0xa76e43);
+  }
+  box(5.75,2.77,1.48,1.71,1.15,h-1.48,timber);
+  for(const k of sides) {
+    box(3.86+k*.71,3.04,1.51,.135,.54,.72,oak);
+    box(3.86+k*.71,2.84,2.05,.126,.113,.69,timber);
+  }
+  box(3.86,3.04,2.19,1.81,.56,.103,timber);
+  box(3.86,2.82,2.57,1.79,.135,.194,timber);
 
   // A low garden wall follows the shoulder of the lane and breaks at
   // the old gateposts. Hand-sized stones are laid in staggered courses.
@@ -221,7 +286,7 @@ export function withywindle(kit,id) {
     const h=6+rand()**1.52*17+2.3*cos(a*6);
     tree(x,z,h,pick([0x4b6440,0x627039,0x829448,0x4f6540]),turf(x,z));
   }
-  for(const [x,z,h] of [[-10,3,17.7],[12,-2,16],[-14,-12,23],[19,8,12]]) {
+  for(const [x,z,h] of [[-12.8,.8,15.2],[12,-2,16],[-14,-12,23],[19,8,12]]) {
     tree(x,z,h,0x6b793e,turf(x,z));
   }
 }

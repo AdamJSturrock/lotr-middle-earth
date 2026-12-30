@@ -342,7 +342,16 @@ function createContinentTerrainMaterial({
   const spine = ridge(q.mul(vec3(.0025, .00094, .0027)).add(vec3(4.7, 0, -1.3)));
   const ravine = spine.sub(.58).mul(.84).add(spur.sub(.58).mul(.6).mul(macroFade));
   const mass = ravine.mul(alpine);
-  const rockMod = vec3(0.78, 0.82, 0.87).mul(granite).mul(erosion.add(0.92).sub(mass.mul(.65)).max(.32));
+  // The upper walls behind the Isen need relief at the scale of whole
+  // strata. Break the beds at irregular gullies and shed the snow on
+  // the projecting lips. Filter away bands smaller than a screen pixel.
+  const vale = smoothstep(3200, 8700, length(cameraPosition)).oneMinus();
+  const faceWeight = vale.mul(alpine).mul(smoothstep(14,54,footprint).oneMinus());
+  const bedding = q.y.add(q.x.mul(.28)).sub(q.z.mul(.13)).add(grain.mul(16)).add(broad.mul(87));
+  const seam = ridge(vec3(q.x.mul(.0021),bedding.mul(.021),q.z.mul(.0029)));
+  const reliefBlue = seam.mul(.95).sub(.51).add(erosion.mul(.72)).sub(ravine.mul(.38));
+  const rockMod = vec3(0.78, 0.82, 0.87).mul(granite)
+    .mul(erosion.add(.92).sub(mass.mul(.65)).add(reliefBlue.mul(faceWeight)).clamp(.17,1.74));
 
   // Preserve the regional vertex palette under cool moss, dry tussock and soil.
   const patch = broad.mul(macroFade).add(grain.mul(gullyFade).mul(0.63));
@@ -362,7 +371,8 @@ function createContinentTerrainMaterial({
   const drift = smoothstep(-0.46, 0.49, patch.sub(erosion.mul(1.3)));
   const shelf = smoothstep(0.52, 0.88, groundN.y.add(drift.sub(0.5).mul(0.19)));
   const scour = smoothstep(0.46, 0.94, groundN.y.sub(ravine.mul(.48)).add(patch.mul(.15)));
-  const deposit = mix(shelf, scour, alpine).mul(drift.mul(0.38).add(0.62));
+  const deposit = mix(shelf, scour, alpine).mul(drift.mul(0.38).add(0.62))
+    .mul(faceWeight.mul(seam).mul(.59).oneMinus());
   const snowCover = snowW.mul(deposit);
   const powder = mix(vec3(0.52, 0.61, 0.72), vec3(0.81, 0.85, 0.88), drift)
     .mul(mix(float(1), granite, 0.21));
@@ -491,7 +501,7 @@ function createContinentTerrainMaterial({
   const litSurface = surfaceMod.mul(mix(dirRelief, float(1.0), waterW.mul(0.7)));
 
   // Apply continental aerial perspective cleanly: attenuate diffuse by (1 - aerial) and emit horizonCol * aerial
-  const haze = max(aerialAmt, varying(valleyInversion(camDist)));
+  const haze = max(aerialAmt, varying(valleyInversion(camDist))).mul(vale.mul(steepRock).mul(-.4).add(1));
   const hazeKeep = haze.oneMinus();
   mat.colorNode = litSurface.mul(hazeKeep);
   // Fade the guide at ground level and leave water to the stone ford.
@@ -2501,8 +2511,8 @@ export function createUnifiedMiddleEarth({
 
     if (place.id === 'isengard') {
       return {
-        pos: new THREE.Vector3(0, 235, 1260),
-        look: new THREE.Vector3(0, 88, 0),
+        pos: new THREE.Vector3(207, 302, 1175),
+        look: new THREE.Vector3(0, 103, 0),
         fov: 45,
         speed: 220,
         place,
