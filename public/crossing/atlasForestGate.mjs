@@ -48,7 +48,7 @@ export function forestGate(ctx) {
       const u=axis(i),x=u+path(z),d=abs(u)+rand()*.2;
       const light=.74+.21*rand()+.096*sin(2.13*x+.82*z);
       const color=d<1.24 ? 0xb08d63 : d<1.6 ? 0x866542 : pick(moss);
-      row.push(p(x,soil(x,z),z,color,light));
+      row.push(p(x,soil(x,z),z,color,light,d<1.46));
       if(i> -67 && previous) {
         const n=i+67;
         quad(previous[n-1],row[n-1],row[n],previous[n]);
@@ -93,11 +93,12 @@ export function forestGate(ctx) {
   function elder(x,z,h,r) {
     const y=soil(x,z),k=Math.sign(x),w=rand()*tau;
     ctx.tree(...at(x,z),h,0x47552f,y);
-    const trunk=[];
+    // Anchor the broad flare below the steepest part of the bank.
+    const trunk=[[x,y-r*2.3,z,r*1.54]];
     for(let i=0;i<=16;i++) {
       const t=i/16;
       trunk.push([x+k*.58*sin(9*t+w),y-1+t*h*.53,z+.39*cos(t*11+w),
-        r*(1.04+.63*(1-t)**9-.97*t+.09*sin(t*13))]);
+        r*(1.04+.51*(1-t)**9-.97*t+.09*sin(t*13))]);
     }
     shoot(trunk,bark,25);
     for(let i=0;i<10;i++) {

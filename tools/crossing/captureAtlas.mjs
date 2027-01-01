@@ -52,7 +52,15 @@ try {
   const base = 'http://127.0.0.1:' + server.address().port + prefix;
   if (flight) {
     await page.goto(base + 'muster-lab/?mode=fly&place=isengard&count=1000', {waitUntil:'domcontentloaded'});
-    await page.waitForFunction(() => typeof window.__musterWorldPlace === 'function', {timeout:160000});
+    try {
+      await page.waitForFunction(() => typeof window.__musterWorldPlace === 'function', {timeout:160000});
+    } catch (error) {
+      // A failed asset or shader can leave the HUD showing a useful error
+      // long before the flight controller becomes available.
+      const hud = await page.evaluate(() => document.body.innerText.slice(0, 600)).catch(() => '');
+      console.error('Flight startup failed', hud, errors.slice(0,6));
+      throw error;
+    }
     for (const [index,id] of ids.entries()) {
       await page.evaluate(place => window.__musterWorldPlace(place), id);
       await pause(index === 0 ? 7800 : 3200);

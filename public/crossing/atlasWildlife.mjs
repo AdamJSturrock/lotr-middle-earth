@@ -159,7 +159,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
   const glades = extraPlaces.filter(p=>openings.has(p.id)).map(p=>{
     const angle = openings.get(p.id)*PI/180;
     return {x:p.x*units/metre,z:p.z*units/metre,wood:p.id==='rhosgobel'||p.id==='forest-gate',
-      s:sin(angle), c:cos(angle), offset:p.id==='forest-gate' ? 5 : p.id==='crossroads' ? 3.8 : 9.2};
+      gate:p.id==='forest-gate', s:sin(angle), c:cos(angle), offset:p.id==='forest-gate' ? 5 : p.id==='crossroads' ? 3.8 : 9.2};
   });
   const downs = extraPlaces.find(p => p.id === 'barrow-downs');
   const hall = extraPlaces.find(p => p.id === 'beorns-house');
@@ -294,7 +294,7 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
         const phase = k*3.7 + time*.083;
         const u=8*k-21+sin(phase)*4, v=-14-7*sin(phase*.57);
         const x=site.x+c*u+s*v, z=site.z+c*v-s*u;
-        drift(camera,x,ground(x,z)+2.8,z,27,7,.23*smooth((54-distance)/17),3);
+        drift(camera,x,ground(x,z)+2.8,z,27,7,(site.gate ? .095 : .23)*smooth((54-distance)/17),3);
       }
     }
     // Feed in loose pairs near the flower beds, keeping the path clear.

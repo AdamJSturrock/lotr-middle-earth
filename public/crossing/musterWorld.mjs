@@ -327,7 +327,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
     ['beorns-house',32], ['bombadil',32], ['rhosgobel',32], ['forest-gate',38],
   ]);
   const closeHaze = new Map([
-    ['forest-gate',12], ['crossroads',3.5],
+    ['forest-gate',8.5], ['crossroads',3.5],
     ['barrow-downs',4.2], ['erech',3.2], ['moria',5.1], ['rhosgobel',5.1],
   ]);
   light(['forest-gate'], 0x93afa2,0x364653,0xffdea5,1.37,4.2,2.45,.14);

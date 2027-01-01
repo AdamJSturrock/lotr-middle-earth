@@ -105,6 +105,9 @@ export function crossroads(ctx) {
     const x=r*sin(a),z=r*cos(a);
     if(offset(x,z)<3.3 || (r<22 && x<0 && z>0)) continue;
     const h=i<12 ? 27+4*rand() : 9+rand()*14;
+    // Keep the sightline down the southern approach clear of low boughs.
+    const along=z*.899-x*.438, across=x*.899+z*.438;
+    if(along>0 && along<36 && abs(across)<h*.45+3.5) continue;
     tree(x,z,h,rand()<.41 ? 0x688046 : 0x849449,surface(x,z));
   }
 
