@@ -24,7 +24,12 @@ function exteriorStone(albedo, relief, { sunDirU, nightU }) {
   const facet = smoothstep(-.32, .41, fracture.add(stone.sub(.02).mul(6)));
   const chips = clamp(grain.mul(1.34).add(bed.mul(1.56)), -.32, .32);
   const N = normalize(n.add(vec3(chips.x.mul(n.z), chips.y, chips.x.mul(n.x).negate())));
-  const V = normalize(cameraPosition.sub(p));
+  // At aerial distances a pixel can cover an entire bevel. Attenuate
+  // the wide reflected cloud break as those faces merge, keeping the
+  // wet finish intact near the entrance and balcony.
+  const eye = cameraPosition.sub(p);
+  const distant = smoothstep(180, 660, eye.length());
+  const V = normalize(eye);
   const facing = clamp(dot(N, V), 0, 1);
   const grazing = pow(float(1).sub(facing), 3);
   const reflection = N.mul(facing.mul(2)).sub(V);
@@ -54,7 +59,10 @@ function exteriorStone(albedo, relief, { sunDirU, nightU }) {
     .mul(facet.mul(.49).add(.55));
   // Hold a faint blue reflection on unlit stone after the sun disappears.
   const moon = float(1).sub(nightU.mul(.52));
-  return base.add(blue).mul(moon).add(pale.mul(beam).mul(float(1).sub(nightU.mul(.97))));
+  const keyWeight = mix(float(1), grazing.mul(.085).add(.052), distant);
+  const skylight = blue.mul(distant.mul(-.48).add(1));
+  return base.add(skylight).mul(moon)
+    .add(pale.mul(beam).mul(keyWeight).mul(float(1).sub(nightU.mul(.97))));
 }
 
 function facadeGeometry() {

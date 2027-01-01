@@ -10,6 +10,8 @@ function group(kind, clearing, entries) {
   for (const [id, view] of Object.entries(entries)) add(kind, id, view, clearing);
 }
 group('shire', 150, { hobbiton:[.17,5,9,.014], bywater:[.145,5,-13,.009] });
+add('forestGate','forest-gate',[.025,5,-64,.0057],96);
+add('crossroads','crossroads',[.022,13,-26,.0031],80);
 add('rhosgobel','rhosgobel',[.020,11,12,.00425],90);
 add('erech','erech',[.014,5,33,.0108],165);
 add('dunharrow','dunharrow',[.131,12,-143,.035],160);

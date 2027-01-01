@@ -323,9 +323,15 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       key: new THREE.Color(key), ambient, strength, elevation, cloud };
     for (const id of ids) moods.set(id, profile);
   }
+  const sideLight = new Map([
+    ['beorns-house',32], ['bombadil',32], ['rhosgobel',32], ['forest-gate',38],
+  ]);
   const closeHaze = new Map([
+    ['forest-gate',12], ['crossroads',3.5],
     ['barrow-downs',4.2], ['erech',3.2], ['moria',5.1], ['rhosgobel',5.1],
   ]);
+  light(['forest-gate'], 0x93afa2,0x364653,0xffdea5,1.37,4.2,2.45,.14);
+  light(['crossroads'], 0xc6c7b2,0x445663,0xffdfaa,1.12,4.04,2.75,.17);
   light(['moria'], 0x35445c,0x09121e,0xb8daff,1.21,3.8,4.9,.035);
   light(['rhosgobel'], 0xb7b89a,0x455861,0xffd691,1.2,3.8,2.25,.13);
   light(['erech'], 0xb0bcc2,0x344659,0xffddab,.89,3.6,1.45,.105);
@@ -451,7 +457,7 @@ export async function mountWorld({canvas, paper, labels, place, fraction = 0, il
       sun.shadow.normalBias = clamp(span * .00068, .00005, .00048);
       sun.shadow.bias = -span * .000026;
       sun.target.position.copy(center);
-      const azimuth = ((district?.view[2] ?? 0) + (active === 'beorns-house' || active === 'bombadil' || active === 'rhosgobel' ? 32 : -54)) * Math.PI / 180;
+      const azimuth = ((district?.view[2] ?? 0) + (sideLight.get(active) ?? -54)) * Math.PI / 180;
       const local = district || mood ? close : 0;
       sun.position.set(lerp(lerp(-4.1, -4.6, ash), sin(azimuth)*4.5, local),
         lerp(3.75 - 1.36 * close, mood?.elevation ?? 2.39, local),

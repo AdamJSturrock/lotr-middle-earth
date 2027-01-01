@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { THREE } from '../../public/vendor/crossing-cf7c979f.mjs';
 import { districts, sites } from '../../public/crossing/atlasDistricts.mjs';
 import { createSettlements } from '../../public/crossing/atlasSettlements.mjs';
+import { createVillagers } from '../../public/crossing/atlasVillagers.mjs';
+import { woodlandTrail } from '../../public/crossing/atlasForestGate.mjs';
 import { createWildlife } from '../../public/crossing/atlasWildlife.mjs';
 import { createVapour } from '../../public/crossing/atlasVapour.mjs';
 import { sample } from '../../public/crossing/atlasTerrain.mjs';
@@ -33,7 +35,7 @@ function checkGeometry(geometry, id) {
 for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,sampleMiddleEarth]]) {
   const km = units === 1 ? 1 : 1000;
   test(label + ' district tour loads every camera, animates moving parts and evicts stale geometry', () => {
-    assert.equal(districts.size, 85);
+    assert.equal(districts.size, 87);
     assert.equal(sites.length, districts.size);
     assert.equal(new Set(sites.map(p => p.id)).size, districts.size);
 
@@ -88,6 +90,30 @@ for (const [label,units,terrain] of [['atlas',1,sample],['world',WORLD_KM_TO_M,s
           for (const [u,v] of [[0,10.5],[2.53,17],[3.04,24],[1.52,30],[-.91,36]]) {
             assert.ok(Number.isFinite(floor(u,v)), 'approach has no walkable floor');
           }
+        }
+        if (id === 'forest-gate' || id === 'crossroads') {
+          const walk = id === 'forest-gate' ? woodlandTrail : [[0,7],[.71,25],[3.7,45]];
+          for (const [u,v] of walk) {
+            const surface = terrain(x+u*km/1000,z+v*km/1000,{}).y;
+            const rise = floor(u,v)-(surface-town.position.y)*1000/km;
+            assert.ok(rise>0 && rise<6, id+' path leaves the ground');
+          }
+          const group = new THREE.Scene();
+          const people = createVillagers(group,units);
+          try {
+            const sites = [{id,mesh:town,floorAt:floor}];
+            people.update(camera,0,sites);
+            const walkers = group.getObjectByName('Villagers · '+id);
+            assert.ok(walkers.count>0, id+' has no travellers');
+            const initial = walkers.instanceMatrix.array.slice();
+            people.update(camera,.1,sites);
+            const next = walkers.instanceMatrix.array;
+            assert.ok(next.every(Number.isFinite));
+            assert.ok(next.some((value,index)=>value!==initial[index]), id+' travellers stopped moving');
+          } finally {
+            people.dispose();
+          }
+          assert.equal(group.children.length,0);
         }
         if (id === 'erech') {
           assert.ok(town.geometry.attributes.natural.array.includes(2), 'polished surface missing');
@@ -167,6 +193,7 @@ for (const units of [1,WORLD_KM_TO_M]) {
     const metre = units===1 ? .001 : 1;
     try {
       for (const [id,name,count] of [['beorns-house','Bank swallows',3],['barrow-downs','Wheeling rooks',7],
+          ['forest-gate','Woodland blues',10],['crossroads','Woodland blues',10],
           ['rhosgobel','Woodland blues',10],['bombadil','Woodland blues',10]]) {
         const site = sites.find(p => p.id===id);
         camera.position.set(site.x*units,9*metre,site.z*units+30*metre);
