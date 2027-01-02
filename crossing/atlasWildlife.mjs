@@ -153,8 +153,14 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
   scene.add(root);
   // Keep these flights local to the landforms, independent of how the
   // continental terrain grid falls across a settlement at either scale.
-  const glades = extraPlaces.filter(p=>p.id==='rhosgobel'||p.id==='bombadil')
-    .map(p=>({x:p.x*units/metre,z:p.z*units/metre,wood:p.id==='rhosgobel'}));
+  // Bearings orient the mist behind the trees and insects in the
+  // near clearing. They stay anchored to the terrain during an orbit.
+  const openings = new Map([['rhosgobel',0],['bombadil',0],['forest-gate',-68],['crossroads',-26]]);
+  const glades = extraPlaces.filter(p=>openings.has(p.id)).map(p=>{
+    const angle = openings.get(p.id)*PI/180;
+    return {x:p.x*units/metre,z:p.z*units/metre,wood:p.id==='rhosgobel'||p.id==='forest-gate',
+      gate:p.id==='forest-gate', s:sin(angle), c:cos(angle), offset:p.id==='forest-gate' ? 5 : p.id==='crossroads' ? 3.8 : 9.2};
+  });
   const downs = extraPlaces.find(p => p.id === 'barrow-downs');
   const hall = extraPlaces.find(p => p.id === 'beorns-house');
   const rooks = {kind:1, x:downs.x*units/metre-12, z:downs.z*units/metre-65,
@@ -280,20 +286,23 @@ export function createWildlife(scene, units = 1, terrain, townFloor = () => -Inf
     const distance = hypot(eye.x-site.x, eye.z-site.z);
     if (distance>54) return;
     const {mesh,data} = batches[5];
+    const {s,c,offset} = site;
     if (site.wood) {
       // A shallow, moving layer behind the canopy separates the dark
       // trunks without placing fog between the doorstep and the camera.
       for (let k=0;k<6;k++) {
         const phase = k*3.7 + time*.083;
-        const x=site.x+8*k-21+sin(phase)*4, z=site.z-14-7*sin(phase*.57);
-        drift(camera,x,ground(x,z)+2.8,z,27,7,.23*smooth((54-distance)/17),3);
+        const u=8*k-21+sin(phase)*4, v=-14-7*sin(phase*.57);
+        const x=site.x+c*u+s*v, z=site.z+c*v-s*u;
+        drift(camera,x,ground(x,z)+2.8,z,27,7,(site.gate ? .095 : .23)*smooth((54-distance)/17),3);
       }
     }
     // Feed in loose pairs near the flower beds, keeping the path clear.
     for (let k=0;k<10;k++) {
       const a = time*(.71+.16*sin(k))+4.17*k, b = time*1.81+k*3.71;
-      const x = site.x + (k%2 ? 1 : -1)*(3.4+1.72*sin(k*5.9))+1.1*cos(a)+.26*sin(b);
-      const z = site.z + 9.2+1.8*cos(k*4.1)+.72*sin(a)+.23*cos(b);
+      const u = (k%2 ? 1 : -1)*(3.4+1.72*sin(k*5.9))+1.1*cos(a)+.26*sin(b);
+      const v = offset+1.8*cos(k*4.1)+.72*sin(a)+.23*cos(b);
+      const x = site.x+c*u+s*v, z = site.z+c*v-s*u;
       const y = ground(x,z) + 1.52+.56*sin(b*.84)+.17*sin(2*b);
       const d = hypot(eye.x-x,eye.z-z,eye.y-y);
       if (d > 35) continue;

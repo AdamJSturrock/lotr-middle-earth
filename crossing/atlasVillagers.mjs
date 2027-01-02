@@ -2,6 +2,7 @@
 // round the ends in a semicircle. The same loop works at both world scales.
 import { THREE } from '../vendor/crossing-cf7c979f.mjs';
 
+import { woodlandTrail } from './atlasForestGate.mjs';
 import { hamletRoutes } from './atlasHamlets.mjs';
 import { havenPlans } from './atlasHavens.mjs';
 import { gondorBearings, pelargirPiers } from './atlasGondor.mjs';
@@ -10,6 +11,8 @@ const {sin, cos, hypot, abs, PI, floor, max, min} = Math;
 const tau = PI * 2;
 const roads = {
   ...hamletRoutes,
+  'forest-gate': [[3,.38,woodlandTrail]],
+  crossroads: [[3,.49,[[0,7],[.05,15],[.71,25],[1.85,34],[3.7,45]]]],
   dunharrow: localPaths(-135, [
     [11,.77,[[0,31],[0,17],[0,0],[0,-7]]],
     [19,.66,[[-55,4],[-20,4],[0,4],[30,4],[55,4]]],
@@ -161,6 +164,7 @@ function daleRoutes(units) {
 // above their ground meshes. The other sites supply their actual decks.
 function pavement(id,x,z) {
   if (id==='hobbiton' || id==='bywater' || Object.hasOwn(hamletRoutes,id)) return .13;
+  if (id==='forest-gate') return .048;
   if (id==='cerin-amroth') return .19;
   if (id!=='bree') return 0;
   if (x>6 && z>8) return .13;

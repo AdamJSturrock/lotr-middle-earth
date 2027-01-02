@@ -8,6 +8,8 @@ import { dwarven } from './atlasDwarven.mjs';
 import { gondor } from './atlasGondor.mjs';
 import { haven } from './atlasHavens.mjs';
 import { stronghold } from './atlasStrongholds.mjs';
+import { forestGate } from './atlasForestGate.mjs';
+import { crossroads } from './atlasCrossroads.mjs';
 import { rhosgobel } from './atlasRhosgobel.mjs';
 import { erech } from './atlasErech.mjs';
 import { dunharrow } from './atlasDunharrow.mjs';
@@ -190,7 +192,7 @@ function miniature(site, build, material, units, terrain) {
   return {id:site.id, mesh, trees, floorAt, vents, animate, waterline};
 }
 
-const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet, homestead, barrows, withywindle, rhosgobel, erech, dunharrow };
+const builders = { shire, bree, rivendell, dale, lakeTown, elven, dwarven, gondor, haven, stronghold, hamlet, homestead, barrows, withywindle, rhosgobel, erech, dunharrow, forestGate, crossroads };
 
 export function createSettlements(scene, units = 1, terrain = sample, grown) {
   const loaded = new Map();
